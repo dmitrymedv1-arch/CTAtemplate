@@ -5,6 +5,8 @@ import glob
 import os
 import io
 import re
+import copy
+import datetime
 import qrcode
 import docx
 import typst
@@ -16,6 +18,7 @@ TEMP_ASSETS_DIR = "_temp_assets"
 os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
 
 ARTICLE_TYPES = ["ARTICLE", "FOCUS REVIEW", "REVIEW"]
+LAYOUT_MODES = ["1 колонка (14 см)", "2 колонки"]
 
 BLOCK_ROLES = [
     "Ignore",
@@ -68,10 +71,11 @@ def init_session_state():
             st.session_state.theme = load_theme_json(themes[0])
         else:
             st.session_state.theme = {
-                "year": 2027,
-                "primary_color": "#1F4E79",
-                "bg_tint_color": "#EEF3F8",
-                "header_text_color": "#5B84A2",
+                "year": 2026,
+                "primary_color": "#6B1D1D",
+                "bg_tint_color": "#F7EFEF",
+                "header_text_color": "#6B1D1D",
+                "layout_mode": "2 колонки",
                 "logo_path": "assets/logo_cta.png",
                 "publisher": "published by Ural Federal University",
                 "eissn": "eISSN 2411-1414",
@@ -79,18 +83,18 @@ def init_session_state():
             }
 
     if "meta" not in st.session_state:
+        today = datetime.date.today()
         st.session_state.meta = {
-            "article_type": "ARTICLE",
-            "year": 2027,
-            "vol": "14(X)",
-            "issue": "Y",
-            "doi": "10.15826/chimtech.2027.14.X.Y",
-            "date_stamp": "2027-01-01",
-            "title": "Title of this manuscript (up to 20 words, including 2-3 keywords)",
-            "received": "XX.YY.2027",
-            "revised": "XX.YY.2027",
-            "accepted": "XX.YY.2027",
-            "available_online": "XX.YY.2027",
+            "article_type": "FOCUS REVIEW",
+            "year": today.year,
+            "vol": "13(4)",
+            "issue": "10434",
+            "doi": "10.15826/chimtech.10434",
+            "title": "Title of this manuscript",
+            "received": today.isoformat(),
+            "revised": today.isoformat(),
+            "accepted": today.isoformat(),
+            "available_online": today.isoformat(),
             "supp_url": "",
             "peer_review_url": "",
             "sdg_number": 7,
@@ -102,14 +106,26 @@ def init_session_state():
             {"letter": "b", "text": "School of Chemical Sciences, The University of Auckland, Auckland 1142, New Zealand", "colab_url": ""},
         ])
 
-    if "authors_df" not in st.session_state:
-        st.session_state.authors_df = pd.DataFrame([
-            {"first_name": "Firstname1", "middle_initial": "", "last_name": "Lastname1", "affil_letters": "a", "orcid": "0000-0000-0000-0001", "is_corr": True, "emails": "author1@urfu.ru"},
-            {"first_name": "Firstname2", "middle_initial": "", "last_name": "Lastname2", "affil_letters": "a, b", "orcid": "", "is_corr": False, "emails": ""},
-        ])
+    if "authors" not in st.session_state:
+        st.session_state.authors = [
+            {
+                "first_name": "Firstname1",
+                "middle_initial": "",
+                "last_name": "Lastname1",
+                "affil_letters": ["a"],
+                "orcid": "0000-0000-0000-0001",
+                "is_corr": True,
+                "email_1": "author1@urfu.ru",
+                "email_2": "",
+                "credit_roles": ["Conceptualization", "Writing – original draft"],
+            }
+        ]
 
     if "parsed_blocks" not in st.session_state:
-        st.session_state.parsed_blocks = pd.DataFrame(columns=["id", "role", "text", "width", "position"])
+        st.session_state.parsed_blocks = []
+
+    if "undo_stack" not in st.session_state:
+        st.session_state.undo_stack = []
 
     if "figures" not in st.session_state:
         st.session_state.figures = []
@@ -125,11 +141,6 @@ def init_session_state():
             "conflict_of_interest": "The authors declare no conflict of interest.",
             "additional_info": "",
         }
-
-    if "credit_df" not in st.session_state:
-        st.session_state.credit_df = pd.DataFrame([
-            {"role": r, "authors": ""} for r in CREDIT_ROLES
-        ])
 
     if "pdf_bytes" not in st.session_state:
         st.session_state.pdf_bytes = None
@@ -155,12 +166,11 @@ def export_article_project() -> str:
         "theme": st.session_state.theme,
         "meta": st.session_state.meta,
         "affiliations": st.session_state.affiliations_df.to_dict(orient="records"),
-        "authors": st.session_state.authors_df.to_dict(orient="records"),
-        "parsed_blocks": st.session_state.parsed_blocks.to_dict(orient="records"),
+        "authors": st.session_state.authors,
+        "parsed_blocks": st.session_state.parsed_blocks,
         "figures": st.session_state.figures,
         "tables": st.session_state.tables,
         "disclaimers": st.session_state.disclaimers,
-        "credit": st.session_state.credit_df.to_dict(orient="records"),
     }
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
@@ -170,22 +180,36 @@ def load_article_project(uploaded_file) -> None:
     st.session_state.theme = data.get("theme", st.session_state.theme)
     st.session_state.meta = data.get("meta", st.session_state.meta)
     st.session_state.affiliations_df = pd.DataFrame(data.get("affiliations", []))
-    st.session_state.authors_df = pd.DataFrame(data.get("authors", []))
-    st.session_state.parsed_blocks = pd.DataFrame(data.get("parsed_blocks", []))
+    st.session_state.authors = data.get("authors", [])
+    st.session_state.parsed_blocks = data.get("parsed_blocks", [])
     st.session_state.figures = data.get("figures", [])
     st.session_state.tables = data.get("tables", [])
     st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
-    st.session_state.credit_df = pd.DataFrame(data.get("credit", []))
+    st.session_state.undo_stack = []
 
 
-def build_crossmark_url(doi: str, date_stamp: str) -> str:
-    return f"https://crossmark.crossref.org/dialog/?doi={doi}&domain=pdf&date_stamp={date_stamp}"
+def parse_iso_date(val: str) -> datetime.date:
+    try:
+        return datetime.date.fromisoformat(str(val))
+    except Exception:
+        return datetime.date.today()
+
+
+def format_display_date(iso_str: str) -> str:
+    d = parse_iso_date(iso_str)
+    return d.strftime("%d.%m.%Y")
+
+
+def build_crossmark_url(doi: str, date_stamp_iso: str) -> str:
+    clean_doi = doi.replace("https://doi.org/", "").strip()
+    return f"https://crossmark.crossref.org/dialog/?doi=https://doi.org/{clean_doi}&domain=pdf&date_stamp={date_stamp_iso}"
 
 
 @st.cache_data
 def generate_qr_code(doi: str) -> bytes:
+    clean_doi = doi.replace("https://doi.org/", "").strip()
     qr = qrcode.QRCode(box_size=10, border=1)
-    qr.add_data(f"https://doi.org/{doi}")
+    qr.add_data(f"https://doi.org/{clean_doi}")
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white")
     buf = io.BytesIO()
@@ -248,13 +272,11 @@ def convert_runs_to_typst(paragraph) -> str:
 
 
 def parse_table_with_merges(table) -> dict:
-    rows_data = []
-    for row in table.rows:
-        rows_data.append([cell.text.strip() for cell in row.cells])
+    rows_data = [[cell.text.strip() for cell in row.cells] for row in table.rows]
     return {
         "caption": "Table caption",
         "rows": rows_data,
-        "width": "14 cm",
+        "span": "1 колонка",
         "position": "auto",
         "footnote": "",
     }
@@ -275,17 +297,13 @@ def auto_detect_role(text: str, style_name: str) -> str:
         return "Keywords"
     if low.startswith("funding"):
         return "Funding"
-    if low.startswith("figure ") or low.startswith("fig."):
-        return "Figure caption"
-    if low.startswith("table "):
-        return "Table caption"
     if re.match(r"^\[\d+\]", text):
         return "References"
     return "Body text"
 
 
 @st.cache_data
-def parse_docx(file_bytes: bytes) -> tuple[pd.DataFrame, list[dict]]:
+def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     document = docx.Document(io.BytesIO(file_bytes))
     blocks = []
     idx = 1
@@ -293,25 +311,40 @@ def parse_docx(file_bytes: bytes) -> tuple[pd.DataFrame, list[dict]]:
         raw = p.text.strip()
         if not raw:
             continue
-        typ_text = convert_runs_to_typst(p)
-        role = auto_detect_role(raw, p.style.name if p.style else "")
         blocks.append({
             "id": idx,
-            "role": role,
-            "text": typ_text,
-            "width": "14 cm",
-            "position": "auto",
+            "role": auto_detect_role(raw, p.style.name if p.style else ""),
+            "raw_text": raw,
+            "typst_text": convert_runs_to_typst(p),
         })
         idx += 1
-
     tables = [parse_table_with_merges(t) for t in document.tables]
-    return pd.DataFrame(blocks), tables
+    return blocks, tables
 
 
-def get_blocks_by_role(df: pd.DataFrame, role: str) -> list[str]:
-    if df.empty:
-        return []
-    return df[df["role"] == role]["text"].tolist()
+def get_blocks_by_role(blocks: list[dict], role: str) -> list[str]:
+    return [b["typst_text"] for b in blocks if b["role"] == role]
+
+
+def format_author_initials(author: dict) -> str:
+    parts = []
+    for k in ("first_name", "middle_initial", "last_name"):
+        val = str(author.get(k, "")).strip()
+        if val:
+            parts.append(f"{val[0].upper()}.")
+    return "".join(parts)
+
+
+def aggregate_credit_from_authors(authors: list[dict]) -> list[tuple[str, str]]:
+    role_map = {r: [] for r in CREDIT_ROLES}
+    for a in authors:
+        inits = format_author_initials(a)
+        if not inits:
+            continue
+        for r in a.get("credit_roles", []):
+            if r in role_map and inits not in role_map[r]:
+                role_map[r].append(inits)
+    return [(r, ", ".join(auths)) for r, auths in role_map.items() if auths]
 
 
 def render_typst_page_setup(theme: dict, meta: dict) -> str:
@@ -319,13 +352,13 @@ def render_typst_page_setup(theme: dict, meta: dict) -> str:
     hdr_col = theme.get("header_text_color", primary)
     journal_line = escape_typst(f"Chimica Techno Acta {meta['year']}, vol. {meta['vol']}, No. {meta['issue']}")
     art_type = escape_typst(meta["article_type"])
-    doi = escape_typst(meta["doi"])
-    doi_url = f"https://doi.org/{meta['doi']}"
+    clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
+    doi_esc = escape_typst(clean_doi)
 
     return f'''
 #set page(
   paper: "a4",
-  margin: (top: 2.2cm, bottom: 2.0cm, left: 1.5cm, right: 1.5cm),
+  margin: (top: 2.0cm, bottom: 1.9cm, left: 1.5cm, right: 1.5cm),
   header: context {{
     if counter(page).get().first() > 1 {{
       set text(size: 8.5pt, fill: rgb("{hdr_col}"))
@@ -349,30 +382,30 @@ def render_typst_page_setup(theme: dict, meta: dict) -> str:
         align: (left, center, right),
         [],
         [#curr of #total],
-        [#link("{doi_url}")[DOI: {doi}]]
+        [#link("https://doi.org/{clean_doi}")[DOI: {doi_esc}]]
       )
     }}
   }}
 )
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en")
-#set par(justify: true, leading: 0.65em)
+#set par(justify: true, leading: 0.6em)
 '''
 
 
 def render_typst_page1_header(theme: dict, meta: dict) -> str:
     hdr_col = theme.get("header_text_color", theme["primary_color"])
     logo_path = theme.get("logo_path", "")
-    if logo_path and os.path.exists(logo_path):
-        logo_block = f'#image("{logo_path}", height: 1.4cm)'
-    else:
-        logo_block = f'#box(stroke: 0.5pt + rgb("{hdr_col}"), inset: 6pt)[*Chimica Techno Acta*]'
-
+    logo_block = (
+        f'#image("{logo_path}", height: 1.4cm)'
+        if (logo_path and os.path.exists(logo_path))
+        else f'#box(stroke: 0.5pt + rgb("{hdr_col}"), inset: 6pt)[*Chimica Techno Acta*]'
+    )
     pub = escape_typst(theme.get("publisher", "published by Ural Federal University"))
     eissn = escape_typst(theme.get("eissn", "eISSN 2411-1414"))
     j_url = theme.get("journal_url", "chimicatechnoacta.ru")
     art_type = escape_typst(meta["article_type"])
     vol_line = escape_typst(f"{meta['year']}, vol. {meta['vol']}, No. {meta['issue']}")
-    doi = escape_typst(meta["doi"])
+    clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
 
     return f'''
 #set text(size: 8.5pt, fill: rgb("{hdr_col}"))
@@ -381,24 +414,16 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
   gutter: 10pt,
   align: (left + top, left + top, right + top),
   [{logo_block}],
-  [
-    {pub} \\
-    {eissn} \\
-    #link("https://{j_url}")[{escape_typst(j_url)}]
-  ],
-  [
-    {art_type} \\
-    {vol_line} \\
-    DOI: #link("https://doi.org/{meta['doi']}")[{doi}]
-  ]
+  [{pub} \\ {eissn} \\ #link("https://{j_url}")[{escape_typst(j_url)}]],
+  [{art_type} \\ {vol_line} \\ DOI: #link("https://doi.org/{clean_doi}")[{escape_typst(clean_doi)}]]
 )
 #set text(size: 9.5pt, fill: black)
-#v(0.3cm)
+#v(0.25cm)
 '''
 
 
 def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
-    cm_url = build_crossmark_url(meta["doi"], meta["date_stamp"])
+    cm_url = build_crossmark_url(meta["doi"], meta["available_online"])
     oa_path = "assets/icons/oa.svg"
     cm_path = "assets/icons/crossmark.svg"
 
@@ -412,58 +437,51 @@ def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
 
     return f'''
 #align(right)[
-  #grid(
-    columns: (auto, auto, auto),
-    gutter: 8pt,
-    align: horizon,
-    [{oa_el}], [{qr_el}], [{cm_el}]
-  )
+  #grid(columns: (auto, auto, auto), gutter: 8pt, align: horizon, [{oa_el}], [{qr_el}], [{cm_el}])
 ]
 #v(0.2cm)
 '''
 
 
-def render_typst_title_and_authors(theme: dict, meta: dict, authors_df: pd.DataFrame, blocks_df: pd.DataFrame) -> str:
+def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], blocks: list[dict]) -> str:
     primary = theme["primary_color"]
-    titles = get_blocks_by_role(blocks_df, "Title")
+    titles = get_blocks_by_role(blocks, "Title")
     title_str = titles[0] if titles else escape_typst(meta["title"])
 
     orcid_icon = "assets/icons/orcid.svg"
-    has_orcid_icon = os.path.exists(orcid_icon)
+    has_orcid = os.path.exists(orcid_icon)
 
-    author_chunks = []
-    for _, row in authors_df.iterrows():
-        name_parts = [str(row.get("first_name", "")).strip(), str(row.get("middle_initial", "")).strip(), str(row.get("last_name", "")).strip()]
+    chunks = []
+    for a in authors:
+        name_parts = [str(a.get("first_name", "")).strip(), str(a.get("middle_initial", "")).strip(), str(a.get("last_name", "")).strip()]
         full_name = escape_typst(" ".join([p for p in name_parts if p]))
         if not full_name:
             continue
-        affils = str(row.get("affil_letters", "")).strip()
-        is_corr = bool(row.get("is_corr", False))
+        affils = ", ".join(a.get("affil_letters", []))
+        is_corr = bool(a.get("is_corr", False))
         sup_str = affils + (", *" if (affils and is_corr) else ("*" if is_corr else ""))
         sup_typ = f"#super[{escape_typst(sup_str)}]" if sup_str else ""
 
-        orcid = str(row.get("orcid", "")).strip()
+        orcid = str(a.get("orcid", "")).strip()
         orcid_typ = ""
         if orcid:
             url = f"https://orcid.org/{orcid}"
-            if has_orcid_icon:
-                orcid_typ = f' #link("{url}")[#box(baseline: 20%, image("{orcid_icon}", height: 9pt))]'
-            else:
-                orcid_typ = f' #link("{url}")[#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]]'
-
-        author_chunks.append(f"*{full_name}*{sup_typ}{orcid_typ}")
-
-    authors_line = ", ".join(author_chunks)
+            orcid_typ = (
+                f' #link("{url}")[#box(baseline: 20%, image("{orcid_icon}", height: 9pt))]'
+                if has_orcid
+                else f' #link("{url}")[#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]]'
+            )
+        chunks.append(f"*{full_name}*{sup_typ}{orcid_typ}")
 
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title_str}]
-#v(0.25cm)
-#text(size: 10pt)[{authors_line}]
 #v(0.2cm)
+#text(size: 10pt)[{", ".join(chunks)}]
+#v(0.15cm)
 '''
 
 
-def render_typst_affiliations(affiliations_df: pd.DataFrame, authors_df: pd.DataFrame) -> str:
+def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]) -> str:
     colab_icon = "assets/icons/colab.svg"
     has_colab = os.path.exists(colab_icon)
     lines = []
@@ -476,55 +494,57 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors_df: pd.Data
             continue
         colab_typ = ""
         if colab_url:
-            if has_colab:
-                colab_typ = f' #link("{colab_url}")[#box(baseline: 20%, image("{colab_icon}", height: 9pt))]'
-            else:
-                colab_typ = f' #link("{colab_url}")[#text(size: 7pt, fill: blue)[\\[Colab.ws\\]]]'
+            colab_typ = (
+                f' #link("{colab_url}")[#box(baseline: 20%, image("{colab_icon}", height: 9pt))]'
+                if has_colab
+                else f' #link("{colab_url}")[#text(size: 7pt, fill: blue)[\\[Colab.ws\\]]]'
+            )
         lines.append(f"*{letter}:* {text}{colab_typ}")
 
     corr_emails = []
-    for _, row in authors_df.iterrows():
-        if bool(row.get("is_corr", False)):
-            raw_emails = str(row.get("emails", "")).strip()
-            for em in [e.strip() for e in raw_emails.split(",") if e.strip()]:
-                corr_emails.append(f'#link("mailto:{em}")[{escape_typst(em)}]')
+    for a in authors:
+        if bool(a.get("is_corr", False)):
+            for key in ("email_1", "email_2"):
+                em = str(a.get(key, "")).strip()
+                if em:
+                    corr_emails.append(f'#link("mailto:{em}")[{escape_typst(em)}]')
 
     if corr_emails:
         lines.append("*\\* Corresponding author:* " + ", ".join(corr_emails))
 
-    body = " \\\n".join(lines)
     return f'''
 #text(size: 8pt)[
-{body}
+{" \\\n".join(lines)}
 ]
-#v(0.35cm)
+#v(0.3cm)
 '''
 
 
-def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks_df: pd.DataFrame) -> str:
+def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
 
-    abstracts = get_blocks_by_role(blocks_df, "Abstract")
+    abstracts = get_blocks_by_role(blocks, "Abstract")
     abstract_text = " \\\n".join(abstracts) if abstracts else "Abstract text goes here."
 
     kf_items = []
     for i in range(1, 6):
-        kf_items.extend(get_blocks_by_role(blocks_df, f"Key finding {i}"))
+        kf_items.extend(get_blocks_by_role(blocks, f"Key finding {i}"))
     kf_bullets = "\n".join([f"- {item}" for item in kf_items]) if kf_items else "- Key finding 1."
 
-    kw_list = get_blocks_by_role(blocks_df, "Keywords")
-    keywords_text = ", ".join(kw_list) if kw_list else "keyword 1; keyword 2; keyword 3"
+    kw_list = get_blocks_by_role(blocks, "Keywords")
+    keywords_text = ", ".join(kw_list) if kw_list else "keyword 1; keyword 2"
 
-    fund_list = get_blocks_by_role(blocks_df, "Funding")
+    fund_list = get_blocks_by_role(blocks, "Funding")
     funding_text = " ".join(fund_list) if fund_list else "None."
 
     sdg_num = int(meta.get("sdg_number", 7))
     sdg_path = get_sdg_icon_path(sdg_num)
-    if sdg_path:
-        sdg_block = f'#image("{sdg_path}", width: 2cm, height: 2cm)'
-    else:
-        sdg_block = f'#box(width: 2cm, height: 2cm, stroke: 0.7pt + rgb("{primary}"), fill: rgb("{bg_tint}"), align(center + horizon)[*SDG {sdg_num}*])'
+    sdg_block = (
+        f'#image("{sdg_path}", width: 2cm, height: 2cm)'
+        if sdg_path
+        else f'#box(width: 2cm, height: 2cm, stroke: 0.7pt + rgb("{primary}"), fill: rgb("{bg_tint}"), align(center + horizon)[*SDG {sdg_num}*])'
+    )
 
     supp_btn = f'#link("{meta["supp_url"]}")[*\\[READ\\]*]' if meta.get("supp_url") else "None"
     peer_btn = f'#link("{meta["peer_review_url"]}")[*\\[READ\\]*]' if meta.get("peer_review_url") else "None"
@@ -538,7 +558,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks_df: pd.Da
       #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Abstract]
       #v(0.15cm)
       #text(size: 9pt)[{abstract_text}]
-      #v(0.35cm)
+      #v(0.3cm)
       #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
       #v(0.1cm)
       #text(size: 9pt)[
@@ -555,10 +575,10 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks_df: pd.Da
     #v(0.2cm)
     #text(size: 8pt)[
       #text(weight: "bold", fill: rgb("{primary}"))[Article history] \\
-      Received: {escape_typst(meta['received'])} \\
-      Revised: {escape_typst(meta['revised'])} \\
-      Accepted: {escape_typst(meta['accepted'])} \\
-      Available online: {escape_typst(meta['available_online'])}
+      Received: {format_display_date(meta['received'])} \\
+      Revised: {format_display_date(meta['revised'])} \\
+      Accepted: {format_display_date(meta['accepted'])} \\
+      Available online: {format_display_date(meta['available_online'])}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Keywords] \\
       {keywords_text}
@@ -581,15 +601,28 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks_df: pd.Da
 '''
 
 
-def render_typst_figure(fig: dict, fig_num: int) -> str:
-    width_val = "18cm" if fig.get("width") == "18 cm" else "14cm"
+def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool) -> str:
+    span = fig.get("span", "1 колонка")
     pos = fig.get("position", "auto")
-    place_arg = f", placement: {pos}" if pos in ("top", "bottom") else ""
     img_path = fig.get("path", "")
     caption = escape_typst(fig.get("caption", ""))
     img_el = f'#image("{img_path}", width: 100%)' if (img_path and os.path.exists(img_path)) else '#box(width: 100%, height: 3cm, stroke: 0.5pt)[Missing image]'
 
-    return f'''
+    if is_two_col:
+        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
+        place_val = pos if pos in ("top", "bottom") else ("top" if scope_arg else "auto")
+        place_arg = f", placement: {place_val}" if place_val != "auto" else ""
+        return f'''
+#figure(
+  {img_el},
+  caption: [*Figure {fig_num} •* {caption}],
+  supplement: none{place_arg}{scope_arg}
+)
+'''
+    else:
+        width_val = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+        place_arg = f", placement: {pos}" if pos in ("top", "bottom") else ""
+        return f'''
 #align(center)[
   #block(width: {width_val})[
     #figure(
@@ -599,14 +632,12 @@ def render_typst_figure(fig: dict, fig_num: int) -> str:
     )
   ]
 ]
-#v(0.25cm)
 '''
 
 
-def render_typst_table(theme: dict, tbl: dict, tbl_num: int) -> str:
+def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
-    width_val = "18cm" if tbl.get("width") == "18 cm" else "14cm"
     rows = tbl.get("rows", [])
     if not rows:
         return ""
@@ -616,117 +647,106 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int) -> str:
         padded = row + [""] * (ncols - len(row))
         for c in padded:
             txt = escape_typst(c)
-            if r_idx == 0:
-                cells_typ.append(f"[*{txt}*]")
-            else:
-                cells_typ.append(f"[{txt}]")
-    cells_str = ", ".join(cells_typ)
+            cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
     caption = escape_typst(tbl.get("caption", ""))
     footnote = escape_typst(tbl.get("footnote", ""))
     fn_block = f'#text(size: 8pt)[{footnote}]' if footnote else ""
 
-    return f'''
-#align(center)[
-  #block(width: {width_val})[
-    #align(left)[#text(size: 9pt)[*Table {tbl_num} •* {caption}]]
-    #v(0.1cm)
-    #table(
-      columns: ({", ".join(["1fr"] * ncols)}),
-      stroke: (x, y) => (
-        top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-        bottom: if y == {len(rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-      ),
-      fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
-      inset: 5pt,
-      {cells_str}
-    )
-    #align(left)[{fn_block}]
-  ]
-]
-#v(0.25cm)
+    table_core = f'''
+#align(left)[#text(size: 8.5pt)[*Table {tbl_num} •* {caption}]]
+#v(0.1cm)
+#table(
+  columns: ({", ".join(["1fr"] * ncols)}),
+  stroke: (x, y) => (
+    top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+    bottom: if y == {len(rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+  ),
+  fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
+  inset: 4pt,
+  {", ".join(cells_typ)}
+)
+#align(left)[{fn_block}]
 '''
+    span = tbl.get("span", "1 колонка")
+    if is_two_col and span == "2 колонки (вся ширина)":
+        pos = tbl.get("position", "top")
+        place_val = pos if pos in ("top", "bottom") else "top"
+        return f'#place({place_val}, scope: "parent", float: true)[{table_core}]'
+    elif not is_two_col:
+        w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+        return f'#align(center)[#block(width: {w})[{table_core}]]'
+    return f'#block(above: 6pt, below: 6pt)[{table_core}]'
 
 
-def render_typst_equation(eq_text: str, eq_num: int) -> str:
-    return f'''
-#align(center)[
-  #block(width: 14cm)[
-    #grid(
-      columns: (1fr, auto),
-      align: (center + horizon, right + horizon),
-      [#text(style: "italic")[{eq_text}]],
-      [({eq_num})]
-    )
-  ]
-]
-#v(0.2cm)
-'''
-
-
-def render_typst_body_and_headings(theme: dict, blocks_df: pd.DataFrame, figures: list[dict], tables: list[dict]) -> str:
+def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: list[dict], tables: list[dict]) -> str:
     primary = theme["primary_color"]
+    is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
     out = []
     eq_counter = 1
 
-    for _, row in blocks_df.iterrows():
-        role = row["role"]
-        txt = row["text"]
+    def wrap_w(content: str) -> str:
+        return content if is_two_col else f"#align(center)[#block(width: 14cm)[{content}]]"
+
+    for b in blocks:
+        role = b["role"]
+        txt = b["typst_text"]
         if role == "H1 (Section)":
-            out.append(f'''
-#align(center)[
-  #block(width: 14cm, align(left)[
-    #v(0.25cm)
-    #text(size: 11.5pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
-    #v(-0.2cm)
-    #line(length: 100%, stroke: 1.5pt + rgb("{primary}"))
-    #v(0.1cm)
-  ])
-]''')
+            h = f'''
+#block(above: 8pt, below: 4pt, width: 100%)[
+  #align(left)[
+    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
+  ]
+]'''
+            out.append(wrap_w(h))
         elif role == "H2 (Subsection)":
-            out.append(f'''
-#align(center)[
-  #block(width: 14cm, align(left)[
-    #v(0.15cm)
-    #text(size: 10.5pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
-    #v(-0.2cm)
+            h = f'''
+#block(above: 6pt, below: 3pt, width: 100%)[
+  #align(left)[
+    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
+    #v(-0.22cm)
     #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
-    #v(0.1cm)
-  ])
-]''')
+  ]
+]'''
+            out.append(wrap_w(h))
         elif role == "H3 (Sub-subsection)":
-            out.append(f'''
-#align(center)[
-  #block(width: 14cm, align(left)[
-    #v(0.1cm)
+            h = f'''
+#block(above: 5pt, below: 3pt, width: 100%)[
+  #align(left)[
     #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
-    #v(-0.2cm)
+    #v(-0.22cm)
     #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
-    #v(0.05cm)
-  ])
-]''')
+  ]
+]'''
+            out.append(wrap_w(h))
         elif role == "Body text":
-            out.append(f'#align(center)[#block(width: 14cm)[#par(first-line-indent: 0.75cm)[{txt}]]]')
+            p = f'#block(above: 3pt, below: 3pt)[#par(first-line-indent: 0.5cm)[{txt}]]'
+            out.append(wrap_w(p))
         elif role == "Equation":
-            out.append(render_typst_equation(txt, eq_counter))
+            eq = f'''
+#block(above: 4pt, below: 4pt)[
+  #grid(columns: (1fr, auto), align: (center + horizon, right + horizon), [#text(style: "italic")[{txt}]], [({eq_counter})])
+]'''
+            out.append(wrap_w(eq))
             eq_counter += 1
 
     for i, fig in enumerate(figures, start=1):
-        out.append(render_typst_figure(fig, i))
+        out.append(render_typst_figure(fig, i, is_two_col))
 
     for i, tbl in enumerate(tables, start=1):
-        out.append(render_typst_table(theme, tbl, i))
+        out.append(render_typst_table(theme, tbl, i, is_two_col))
 
-    return "\n".join(out)
+    body_joined = "\n".join(out)
+    if is_two_col:
+        return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]"
+    return body_joined
 
 
-def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, credit_df: pd.DataFrame) -> str:
+def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
     primary = theme["primary_color"]
-    credit_lines = []
-    for _, row in credit_df.iterrows():
-        auths = str(row.get("authors", "")).strip()
-        if auths:
-            credit_lines.append(f"*{escape_typst(row['role'])}:* {escape_typst(auths)}")
-    credit_block = " \\\n".join(credit_lines) if credit_lines else "Not specified."
+    credit_pairs = aggregate_credit_from_authors(authors)
+    credit_block = " \\\n".join([f"*{escape_typst(r)}:* {escape_typst(a)}" for r, a in credit_pairs]) if credit_pairs else "Not specified."
 
     def sec(title, body):
         if not body.strip():
@@ -755,17 +775,17 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, credit_df: 
 '''
 
 
-def render_typst_references_two_col(theme: dict, blocks_df: pd.DataFrame) -> str:
+def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
-    refs = get_blocks_by_role(blocks_df, "References")
+    refs = get_blocks_by_role(blocks, "References")
     if not refs:
         return ""
     ref_body = "\n\n".join([f"#par(hanging-indent: 0.5cm)[{r}]" for r in refs])
     return f'''
 #v(0.3cm)
-#text(size: 11.5pt, weight: "bold", fill: rgb("{primary}"))[References]
+#text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[References]
 #v(-0.2cm)
-#line(length: 100%, stroke: 1.5pt + rgb("{primary}"))
+#line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
 #v(0.15cm)
 #columns(2, gutter: 14pt)[
   #set text(size: 8pt)
@@ -774,7 +794,7 @@ def render_typst_references_two_col(theme: dict, blocks_df: pd.DataFrame) -> str
 '''
 
 
-def build_typst_document(theme, meta, authors_df, affiliations_df, blocks_df, figures, tables, disclaimers, credit_df) -> str:
+def build_typst_document(theme, meta, authors, affiliations_df, blocks, figures, tables, disclaimers) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
     qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_current.png").replace("\\", "/")
     with open(qr_path, "wb") as f:
@@ -784,12 +804,12 @@ def build_typst_document(theme, meta, authors_df, affiliations_df, blocks_df, fi
         render_typst_page_setup(theme, meta),
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
-        render_typst_title_and_authors(theme, meta, authors_df, blocks_df),
-        render_typst_affiliations(affiliations_df, authors_df),
-        render_typst_page1_asymmetric_grid(theme, meta, blocks_df),
-        render_typst_body_and_headings(theme, blocks_df, figures, tables),
-        render_typst_disclaimers_two_col(theme, disclaimers, credit_df),
-        render_typst_references_two_col(theme, blocks_df),
+        render_typst_title_and_authors(theme, meta, authors, blocks),
+        render_typst_affiliations(affiliations_df, authors),
+        render_typst_page1_asymmetric_grid(theme, meta, blocks),
+        render_typst_body_and_headings(theme, blocks, figures, tables),
+        render_typst_disclaimers_two_col(theme, disclaimers, authors),
+        render_typst_references_two_col(theme, blocks),
     ]
     return "\n".join(parts)
 
@@ -814,13 +834,15 @@ def render_tab_theme():
 
     with st.form("form_theme"):
         c1, c2, c3 = st.columns(3)
-        year = c1.number_input("Год темы", value=int(st.session_state.theme.get("year", 2027)), step=1)
-        primary = c2.color_picker("Основной цвет", st.session_state.theme.get("primary_color", "#1F4E79"))
-        bg_tint = c3.color_picker("Цвет подложки", st.session_state.theme.get("bg_tint_color", "#EEF3F8"))
+        year = c1.number_input("Год темы", value=int(st.session_state.theme.get("year", 2026)), step=1)
+        primary = c2.color_picker("Основной цвет", st.session_state.theme.get("primary_color", "#6B1D1D"))
+        bg_tint = c3.color_picker("Цвет подложки", st.session_state.theme.get("bg_tint_color", "#F7EFEF"))
 
-        c4, c5 = st.columns(2)
-        hdr_col = c4.color_picker("Цвет колонтитулов", st.session_state.theme.get("header_text_color", "#5B84A2"))
-        logo_file = c5.file_uploader("Логотип журнала (PNG/SVG)", type=["png", "svg", "jpg"])
+        c4, c5, c6 = st.columns(3)
+        hdr_col = c4.color_picker("Цвет колонтитулов", st.session_state.theme.get("header_text_color", "#6B1D1D"))
+        curr_layout = st.session_state.theme.get("layout_mode", "2 колонки")
+        layout_mode = c5.selectbox("Верстка основного текста", LAYOUT_MODES, index=LAYOUT_MODES.index(curr_layout))
+        logo_file = c6.file_uploader("Логотип журнала (PNG/SVG)", type=["png", "svg", "jpg"])
 
         if st.form_submit_button("Apply", type="primary"):
             st.session_state.theme.update({
@@ -828,10 +850,11 @@ def render_tab_theme():
                 "primary_color": primary,
                 "bg_tint_color": bg_tint,
                 "header_text_color": hdr_col,
+                "layout_mode": layout_mode,
             })
             if logo_file is not None:
                 st.session_state.theme["logo_path"] = save_uploaded_asset(logo_file)
-            st.success("Тема применена.")
+            st.success("Тема и режим верстки применены.")
 
     st.download_button(
         "Скачать theme.json",
@@ -842,6 +865,21 @@ def render_tab_theme():
 
 
 def render_tab_metadata():
+    col_add, col_del = st.columns([1, 5])
+    if col_add.button("+ Добавить автора"):
+        st.session_state.authors.append({
+            "first_name": "",
+            "middle_initial": "",
+            "last_name": "",
+            "affil_letters": [],
+            "orcid": "",
+            "is_corr": False,
+            "email_1": "",
+            "email_2": "",
+            "credit_roles": [],
+        })
+        st.rerun()
+
     with st.form("form_meta"):
         m = st.session_state.meta
         c1, c2, c3, c4 = st.columns(4)
@@ -850,18 +888,18 @@ def render_tab_metadata():
         vol = c3.text_input("Том (vol.)", value=m["vol"])
         issue = c4.text_input("Номер (No.)", value=m["issue"])
 
-        c5, c6, c7 = st.columns([2, 1, 1])
-        doi = c5.text_input("DOI", value=m["doi"])
-        date_stamp = c6.text_input("Дата CrossMark (YYYY-MM-DD)", value=m["date_stamp"])
-        sdg = c7.selectbox("SDG (1–17)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
+        c5, c6 = st.columns([3, 1])
+        doi = c5.text_input("DOI (без https://doi.org/)", value=m["doi"])
+        sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
 
-        title = st.text_input("Название статьи (если не задано в парсере)", value=m["title"])
+        title = st.text_input("Название статьи", value=m["title"])
 
         d1, d2, d3, d4 = st.columns(4)
-        rec = d1.text_input("Received", value=m["received"])
-        rev = d2.text_input("Revised", value=m["revised"])
-        acc = d3.text_input("Accepted", value=m["accepted"])
-        avl = d4.text_input("Available online", value=m["available_online"])
+        rec = d1.date_input("Received", value=parse_iso_date(m["received"]))
+        rev = d2.date_input("Revised", value=parse_iso_date(m["revised"]))
+        acc = d3.date_input("Accepted", value=parse_iso_date(m["accepted"]))
+        avl = d4.date_input("Available online (= CrossMark date)", value=parse_iso_date(m["available_online"]))
+        st.caption(f"CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
 
         s1, s2 = st.columns(2)
         supp_url = s1.text_input("Ссылка Supplementary materials", value=m["supp_url"])
@@ -869,9 +907,39 @@ def render_tab_metadata():
 
         st.subheader("Аффилиации")
         ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
+        avail_letters = [str(x).strip() for x in ed_affils["letter"].dropna().tolist() if str(x).strip()]
 
-        st.subheader("Авторы (аффилиации и email можно указывать через запятую)")
-        ed_authors = st.data_editor(st.session_state.authors_df, num_rows="dynamic", use_container_width=True, key="ed_authors")
+        st.subheader("Авторы (аффилиации, CRediT и до 2 email)")
+        updated_authors = []
+        for idx, auth in enumerate(st.session_state.authors):
+            with st.expander(f"Автор {idx + 1}: {auth.get('first_name', '')} {auth.get('last_name', '')}", expanded=True):
+                r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
+                fn = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
+                mi = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
+                ln = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
+                orcid = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
+
+                r2c1, r2c2 = st.columns(2)
+                default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
+                sel_aff = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
+                sel_cred = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
+
+                r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
+                is_corr = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
+                em1 = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
+                em2 = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
+
+                updated_authors.append({
+                    "first_name": fn,
+                    "middle_initial": mi,
+                    "last_name": ln,
+                    "affil_letters": sel_aff,
+                    "orcid": orcid,
+                    "is_corr": is_corr,
+                    "email_1": em1,
+                    "email_2": em2,
+                    "credit_roles": sel_cred,
+                })
 
         if st.form_submit_button("Apply", type="primary"):
             st.session_state.meta.update({
@@ -880,87 +948,117 @@ def render_tab_metadata():
                 "vol": vol,
                 "issue": issue,
                 "doi": doi,
-                "date_stamp": date_stamp,
                 "sdg_number": sdg,
                 "title": title,
-                "received": rec,
-                "revised": rev,
-                "accepted": acc,
-                "available_online": avl,
+                "received": rec.isoformat(),
+                "revised": rev.isoformat(),
+                "accepted": acc.isoformat(),
+                "available_online": avl.isoformat(),
                 "supp_url": supp_url,
                 "peer_review_url": peer_url,
             })
             st.session_state.affiliations_df = ed_affils
-            st.session_state.authors_df = ed_authors
-            st.success("Метаданные, авторы и аффилиации сохранены.")
+            st.session_state.authors = updated_authors
+            st.success("Метаданные, авторы и CRediT сохранены.")
 
 
 def render_tab_parser_and_tagging():
     up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
     if up_docx and st.button("Распарсить .docx"):
-        df_blocks, parsed_tables = parse_docx(up_docx.getvalue())
-        st.session_state.parsed_blocks = df_blocks
+        blocks, parsed_tables = parse_docx(up_docx.getvalue())
+        st.session_state.parsed_blocks = blocks
         st.session_state.tables = parsed_tables
-        st.success(f"Найдено фрагментов: {len(df_blocks)}, таблиц: {len(parsed_tables)}.")
+        st.session_state.undo_stack = []
+        st.success(f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}.")
 
-    if not st.session_state.parsed_blocks.empty:
-        with st.form("form_tagging"):
-            edited = st.data_editor(
-                st.session_state.parsed_blocks,
-                use_container_width=True,
-                num_rows="dynamic",
-                column_config={
-                    "role": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True),
-                    "width": st.column_config.SelectboxColumn("Ширина", options=["14 cm", "18 cm"]),
-                    "position": st.column_config.SelectboxColumn("Позиция", options=["auto", "top", "bottom", "here"]),
-                },
-            )
-            if st.form_submit_button("Apply", type="primary"):
-                st.session_state.parsed_blocks = edited
-                st.success("Разметка применена.")
+    blocks = st.session_state.parsed_blocks
+    if not blocks:
+        return
+
+    col_ctrl, col_doc = st.columns([1, 2])
+
+    with col_ctrl:
+        st.subheader("Назначение роли фрагменту")
+        with st.form("form_assign_fragment"):
+            max_id = len(blocks)
+            start_id = st.number_input("С абзаца №", min_value=1, max_value=max_id, value=1, step=1)
+            end_id = st.number_input("По абзац №", min_value=1, max_value=max_id, value=1, step=1)
+            target_role = st.selectbox("Присвоить элемент:", BLOCK_ROLES)
+
+            if st.form_submit_button("Apply (Назначить)", type="primary"):
+                st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                lo, hi = min(start_id, end_id), max(start_id, end_id)
+                for b in st.session_state.parsed_blocks:
+                    if lo <= b["id"] <= hi:
+                        b["role"] = target_role
+                st.success(f"Абзацы #{lo}–#{hi} → {target_role}")
+                st.rerun()
+
+        if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0):
+            st.session_state.parsed_blocks = st.session_state.undo_stack.pop()
+            st.rerun()
+
+    with col_doc:
+        st.subheader("Текст документа (как в файле)")
+        with st.container(height=550, border=True):
+            for b in blocks:
+                st.markdown(f"**`#{b['id']}`** `[{b['role']}]` {b['raw_text']}")
 
 
 def render_tab_media_and_tables():
+    is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
+    span_opts = ["1 колонка", "2 колонки (вся ширина)"] if is_two_col else ["14 см", "18 см (широкий)"]
+
     with st.form("form_add_figure"):
-        st.subheader("Добавить рисунок")
-        fig_file = st.file_uploader("Файл рисунка (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
+        st.subheader("Добавить рисунок / схему")
+        fig_file = st.file_uploader("Файл (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
         c1, c2 = st.columns(2)
-        f_width = c1.selectbox("Ширина", ["14 cm", "18 cm"])
-        f_pos = c2.selectbox("Позиция", ["auto", "top", "bottom", "here"])
-        f_cap = st.text_input("Подрисуночная подпись")
+        f_span = c1.selectbox("Расположение по ширине", span_opts)
+        f_pos = c2.selectbox("Позиция", ["auto", "top", "bottom"])
+        f_cap = st.text_input("Подпись (Figure / Scheme)")
 
         if st.form_submit_button("Apply (Добавить рисунок)", type="primary"):
             if fig_file is not None:
                 ok_dpi, dpi_val = validate_image_dpi(fig_file.getvalue())
                 if not ok_dpi and dpi_val > 0:
-                    st.warning(f"Разрешение рисунка {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
+                    st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
                 path = save_uploaded_asset(fig_file)
+                norm_span = "2 колонки (вся ширина)" if "2 колонки" in f_span or "18 см" in f_span else "1 колонка"
                 st.session_state.figures.append({
                     "path": path,
-                    "width": f_width,
+                    "span": norm_span,
                     "position": f_pos,
                     "caption": f_cap,
                 })
                 st.success("Рисунок добавлен.")
 
     if st.session_state.figures:
-        st.write("Загруженные рисунки:", pd.DataFrame(st.session_state.figures))
+        st.dataframe(pd.DataFrame(st.session_state.figures), use_container_width=True)
 
     if st.session_state.tables:
         with st.form("form_tables"):
-            st.subheader("Настройки распознанных таблиц")
+            st.subheader("Таблицы из документа")
             for idx, tbl in enumerate(st.session_state.tables):
                 st.markdown(f"**Table {idx + 1}**")
                 c1, c2 = st.columns(2)
-                tbl["width"] = c1.selectbox(f"Ширина Table {idx + 1}", ["14 cm", "18 cm"], index=0 if tbl["width"] == "14 cm" else 1)
-                tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["auto", "top", "bottom", "here"])
-                tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl["caption"])
-                tbl["footnote"] = st.text_input(f"Сноска под Table {idx + 1}", value=tbl["footnote"])
+                t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, key=f"ts_{idx}")
+                tbl["span"] = "2 колонки (вся ширина)" if "2 колонки" in t_span or "18 см" in t_span else "1 колонка"
+                tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["auto", "top", "bottom"], key=f"tp_{idx}")
+                tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl["caption"], key=f"tc_{idx}")
+                tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl["footnote"], key=f"tf_{idx}")
             if st.form_submit_button("Apply (Сохранить таблицы)", type="primary"):
                 st.success("Настройки таблиц сохранены.")
 
 
 def render_tab_disclaimers():
+    credit_pairs = aggregate_credit_from_authors(st.session_state.authors)
+    st.subheader("Автоматически собранный CRediT (из вкладки Авторы)")
+    if credit_pairs:
+        for role, auths in credit_pairs:
+            st.markdown(f"- **{role}:** {auths}")
+    else:
+        st.info("Выберите роли CRediT в карточках авторов на вкладке 2.")
+
     with st.form("form_disclaimers"):
         d = st.session_state.disclaimers
         d_supp = st.text_area("Supplementary materials", value=d["supplementary"], height=70)
@@ -968,9 +1066,6 @@ def render_tab_disclaimers():
         d_ack = st.text_area("Acknowledgments", value=d["acknowledgments"], height=70)
         d_coi = st.text_area("Conflict of interest", value=d["conflict_of_interest"], height=70)
         d_add = st.text_area("Additional information", value=d["additional_info"], height=70)
-
-        st.subheader("Author contributions (CRediT)")
-        ed_credit = st.data_editor(st.session_state.credit_df, use_container_width=True, key="ed_credit")
 
         if st.form_submit_button("Apply", type="primary"):
             st.session_state.disclaimers = {
@@ -980,14 +1075,13 @@ def render_tab_disclaimers():
                 "conflict_of_interest": d_coi,
                 "additional_info": d_add,
             }
-            st.session_state.credit_df = ed_credit
-            st.success("Дисклеймеры и CRediT сохранены.")
+            st.success("Дисклеймеры сохранены.")
 
 
 def render_tab_preview_and_export():
     c1, c2 = st.columns(2)
     with c1:
-        proj_up = st.file_uploader("Загрузить сохраненный проект (article.json)", type=["json"])
+        proj_up = st.file_uploader("Загрузить проект (article.json)", type=["json"])
         if proj_up and st.button("Восстановить проект"):
             load_article_project(proj_up)
             st.success("Проект загружен.")
@@ -1004,13 +1098,12 @@ def render_tab_preview_and_export():
         typ_src = build_typst_document(
             st.session_state.theme,
             st.session_state.meta,
-            st.session_state.authors_df,
+            st.session_state.authors,
             st.session_state.affiliations_df,
             st.session_state.parsed_blocks,
             st.session_state.figures,
             st.session_state.tables,
             st.session_state.disclaimers,
-            st.session_state.credit_df,
         )
         st.session_state.typst_source = typ_src
         try:
@@ -1023,7 +1116,7 @@ def render_tab_preview_and_export():
         st.download_button(
             "Скачать готовый PDF",
             data=st.session_state.pdf_bytes,
-            file_name=f"CTA_{st.session_state.meta['year']}.pdf",
+            file_name=f"CTA_{st.session_state.meta['year']}_{st.session_state.meta['issue']}.pdf",
             mime="application/pdf",
         )
 
@@ -1036,7 +1129,7 @@ def main():
     init_session_state()
     st.title("Chimica Techno Acta — Typesetter")
     tabs = st.tabs([
-        "1. Тема (JSON)",
+        "1. Тема и верстка (JSON)",
         "2. Метаданные и Авторы",
         "3. Парсер и Разметка",
         "4. Рисунки и Таблицы",
