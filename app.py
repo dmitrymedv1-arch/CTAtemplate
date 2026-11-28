@@ -901,19 +901,18 @@ def render_tab_metadata():
         vol = c3.text_input("Том (vol.)", value=m["vol"])
         issue = c4.text_input("Номер (No.)", value=m["issue"])
 
-        c5, c6 = st.columns([3, 1])
-        doi = c5.text_input("DOI (без https://doi.org/)", value=m["doi"])
-        sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
+        doi = f"10.15826/chimtech.{issue.strip()}"
 
-        title = st.text_input("Название статьи", value=m["title"])
+        c5, c6 = st.columns([3, 1])
+        title = c5.text_input("Название статьи", value=m["title"])
+        sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
 
         d1, d2, d3, d4 = st.columns(4)
         rec = d1.date_input("Received", value=parse_iso_date(m["received"]))
         rev = d2.date_input("Revised", value=parse_iso_date(m["revised"]))
         acc = d3.date_input("Accepted", value=parse_iso_date(m["accepted"]))
         avl = d4.date_input("Available online (= CrossMark date)", value=parse_iso_date(m["available_online"]))
-        st.caption(f"CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
-
+        st.caption(f"DOI: `{doi}` | CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
         s1, s2 = st.columns(2)
         supp_url = s1.text_input("Ссылка Supplementary materials", value=m["supp_url"])
         peer_url = s2.text_input("Ссылка Transparent peer-review", value=m["peer_review_url"])
