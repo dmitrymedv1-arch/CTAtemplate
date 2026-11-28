@@ -283,13 +283,18 @@ def parse_table_with_merges(table) -> dict:
 
 
 def auto_detect_role(text: str, style_name: str) -> str:
-    low = text.lower().strip()
+    stripped = text.strip()
+    low = stripped.lower()
     st_low = style_name.lower()
-    if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", text):
+    if re.match(r"^(?:Figure|Fig\.)\s+\d+\.", stripped, re.IGNORECASE):
+        return "Figure caption"
+    if re.match(r"^Table\s+\d+\.", stripped, re.IGNORECASE):
+        return "Table caption"
+    if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
         return "H1 (Section)"
-    if "heading 2" in st_low or re.match(r"^\d+\.\d+\.\s+", text):
+    if "heading 2" in st_low or re.match(r"^\d+\.\d+\.\s+", stripped):
         return "H2 (Subsection)"
-    if "heading 3" in st_low or re.match(r"^\d+\.\d+\.\d+\.\s+", text):
+    if "heading 3" in st_low or re.match(r"^\d+\.\d+\.\d+\.\s+", stripped):
         return "H3 (Sub-subsection)"
     if low.startswith("abstract"):
         return "Abstract"
@@ -297,7 +302,7 @@ def auto_detect_role(text: str, style_name: str) -> str:
         return "Keywords"
     if low.startswith("funding"):
         return "Funding"
-    if re.match(r"^\[\d+\]", text):
+    if re.match(r"^\[\d+\]", stripped):
         return "References"
     return "Body text"
 
