@@ -954,25 +954,36 @@ def render_tab_metadata():
                 })
 
         if st.form_submit_button("Apply", type="primary"):
-            st.session_state.meta.update({
-                "article_type": a_type,
-                "year": year,
-                "vol": vol,
-                "issue": issue,
-                "doi": doi,
-                "sdg_number": sdg,
-                "title": title,
-                "received": rec.isoformat(),
-                "revised": rev.isoformat(),
-                "accepted": acc.isoformat(),
-                "available_online": avl.isoformat(),
-                "supp_url": supp_url,
-                "peer_review_url": peer_url,
-            })
-            st.session_state.affiliations_df = ed_affils
-            st.session_state.authors = updated_authors
-            st.success("Метаданные, авторы и CRediT сохранены.")
+            errors = []
+            if rev < rec:
+                errors.append("Дата Revised не может быть раньше Received.")
+            if acc < rev:
+                errors.append("Дата Accepted не может быть раньше Revised.")
+            if avl < acc:
+                errors.append("Дата Available online не может быть раньше Accepted (может быть равна или позже).")
 
+            if errors:
+                for err in errors:
+                    st.error(err)
+            else:
+                st.session_state.meta.update({
+                    "article_type": a_type,
+                    "year": year,
+                    "vol": vol,
+                    "issue": issue,
+                    "doi": doi,
+                    "sdg_number": sdg,
+                    "title": title,
+                    "received": rec.isoformat(),
+                    "revised": rev.isoformat(),
+                    "accepted": acc.isoformat(),
+                    "available_online": avl.isoformat(),
+                    "supp_url": supp_url,
+                    "peer_review_url": peer_url,
+                })
+                st.session_state.affiliations_df = ed_affils
+                st.session_state.authors = updated_authors
+                st.success("Метаданные, авторы и CRediT сохранены.")
 
 def render_tab_parser_and_tagging():
     up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
