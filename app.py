@@ -606,7 +606,7 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool) -> str:
     pos = fig.get("position", "auto")
     img_path = fig.get("path", "")
     caption = escape_typst(fig.get("caption", ""))
-    img_el = f'#image("{img_path}", width: 100%)' if (img_path and os.path.exists(img_path)) else '#box(width: 100%, height: 3cm, stroke: 0.5pt)[Missing image]'
+    img_el = f'image("{img_path}", width: 100%)' if (img_path and os.path.exists(img_path)) else 'box(width: 100%, height: 3cm, stroke: 0.5pt)[Missing image]'
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
