@@ -824,13 +824,26 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
 
 
 def render_tab_theme():
+    uploaded_theme = st.file_uploader("Загрузить theme.json (свойства применятся автоматически)", type=["json"], key="theme_json_uploader")
+    if uploaded_theme is not None:
+        if st.session_state.get("last_uploaded_theme_id") != uploaded_theme.file_id:
+            try:
+                loaded_data = json.load(uploaded_theme)
+                st.session_state.theme.update(loaded_data)
+                st.session_state.last_uploaded_theme_id = uploaded_theme.file_id
+                st.success(f"Тема из файла {uploaded_theme.name} автоматически применена.")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Ошибка чтения JSON: {e}")
+
     themes = discover_theme_files()
     if themes:
         col_a, col_b = st.columns([3, 1])
         chosen = col_a.selectbox("Темы в корне репозитория:", themes)
         if col_b.button("Загрузить тему", use_container_width=True):
-            st.session_state.theme = load_theme_json(chosen)
+            st.session_state.theme.update(load_theme_json(chosen))
             st.success(f"Загружено: {chosen}")
+            st.rerun()
 
     with st.form("form_theme"):
         c1, c2, c3 = st.columns(3)
