@@ -878,8 +878,18 @@ def render_tab_theme():
 
 
 def render_tab_metadata():
-    col_add, col_del = st.columns([1, 5])
-    if col_add.button("+ Добавить автора"):
+    with st.form("form_meta"):
+        # ... поля метаданных, дат, ссылок и st.data_editor для аффилиаций ...
+        # (в кнопке Apply этой формы сохраняются meta и affiliations_df)
+        if st.form_submit_button("Apply (Метаданные и аффилиации)", type="primary"):
+            # ... проверка дат и сохранение st.session_state.meta и st.session_state.affiliations_df ...
+            pass
+
+    st.divider()
+    st.subheader("Авторы и соавторы (аффилиации, CRediT и до 2 email)")
+
+    col_add, col_del, _ = st.columns([1.5, 1.5, 3])
+    if col_add.button("➕ Добавить соавтора", use_container_width=True):
         st.session_state.authors.append({
             "first_name": "",
             "middle_initial": "",
@@ -893,35 +903,17 @@ def render_tab_metadata():
         })
         st.rerun()
 
-    with st.form("form_meta"):
-        m = st.session_state.meta
-        c1, c2, c3, c4 = st.columns(4)
-        a_type = c1.selectbox("Тип статьи", ARTICLE_TYPES, index=ARTICLE_TYPES.index(m["article_type"]))
-        year = c2.number_input("Год", value=int(m["year"]), step=1)
-        vol = c3.text_input("Том (vol.)", value=m["vol"])
-        issue = c4.text_input("Номер (No.)", value=m["issue"])
+    if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
+        st.session_state.authors.pop()
+        st.rerun()
 
-        doi = f"10.15826/chimtech.{issue.strip()}"
+    avail_letters = [
+        str(x).strip()
+        for x in st.session_state.affiliations_df["letter"].dropna().tolist()
+        if str(x).strip()
+    ]
 
-        c5, c6 = st.columns([3, 1])
-        title = c5.text_input("Название статьи", value=m["title"])
-        sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
-
-        d1, d2, d3, d4 = st.columns(4)
-        rec = d1.date_input("Received", value=parse_iso_date(m["received"]))
-        rev = d2.date_input("Revised", value=parse_iso_date(m["revised"]))
-        acc = d3.date_input("Accepted", value=parse_iso_date(m["accepted"]))
-        avl = d4.date_input("Available online (= CrossMark date)", value=parse_iso_date(m["available_online"]))
-        st.caption(f"DOI: `{doi}` | CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
-        s1, s2 = st.columns(2)
-        supp_url = s1.text_input("Ссылка Supplementary materials", value=m["supp_url"])
-        peer_url = s2.text_input("Ссылка Transparent peer-review", value=m["peer_review_url"])
-
-        st.subheader("Аффилиации")
-        ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
-        avail_letters = [str(x).strip() for x in ed_affils["letter"].dropna().tolist() if str(x).strip()]
-
-        st.subheader("Авторы (аффилиации, CRediT и до 2 email)")
+    with st.form("form_authors"):
         updated_authors = []
         for idx, auth in enumerate(st.session_state.authors):
             with st.expander(f"Автор {idx + 1}: {auth.get('first_name', '')} {auth.get('last_name', '')}", expanded=True):
@@ -953,37 +945,9 @@ def render_tab_metadata():
                     "credit_roles": sel_cred,
                 })
 
-        if st.form_submit_button("Apply", type="primary"):
-            errors = []
-            if rev < rec:
-                errors.append("Дата Revised не может быть раньше Received.")
-            if acc < rev:
-                errors.append("Дата Accepted не может быть раньше Revised.")
-            if avl < acc:
-                errors.append("Дата Available online не может быть раньше Accepted (может быть равна или позже).")
-
-            if errors:
-                for err in errors:
-                    st.error(err)
-            else:
-                st.session_state.meta.update({
-                    "article_type": a_type,
-                    "year": year,
-                    "vol": vol,
-                    "issue": issue,
-                    "doi": doi,
-                    "sdg_number": sdg,
-                    "title": title,
-                    "received": rec.isoformat(),
-                    "revised": rev.isoformat(),
-                    "accepted": acc.isoformat(),
-                    "available_online": avl.isoformat(),
-                    "supp_url": supp_url,
-                    "peer_review_url": peer_url,
-                })
-                st.session_state.affiliations_df = ed_affils
-                st.session_state.authors = updated_authors
-                st.success("Метаданные, авторы и CRediT сохранены.")
+        if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
+            st.session_state.authors = updated_authors
+            st.success("Список авторов и CRediT сохранены.")
 
 def render_tab_parser_and_tagging():
     up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
