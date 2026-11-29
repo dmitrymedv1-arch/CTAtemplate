@@ -2170,7 +2170,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     if not refs:
         return ""
 
-    ref_lines = []
+    ref_items_typst = []
     doi_tail_pattern = re.compile(
         r"""(?:\s*[.,;]\s*|\s+)"""
         r"""(?:doi\s*:\s*)?"""
@@ -2197,11 +2197,11 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
             body = cleaned.rstrip(" .,;")
             formatted_ref = body if body.endswith(")") else f"{body}."
 
-        ref_lines.append(
-            f'#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
+        ref_items_typst.append(
+            f'[#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>]'
         )
 
-    ref_items_joined = "\n".join(ref_lines)
+    items_array = ",\n    ".join(ref_items_typst)
     return f'''
 #v(0.3cm)
 #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[References]
@@ -2212,16 +2212,74 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
   set text(size: 8pt, hyphenate: false)
   set par(justify: true, leading: 0.48em)
   let col_w = (avail.width - 14pt) / 2
-  let content = [
-{ref_items_joined}
-  ]
-  let total_h = measure(width: col_w, content).height
-  let target_h = calc.max(total_h / 2 + 6pt, 24pt)
-  if target_h <= avail.height {{
-    block(height: target_h, columns(2, gutter: 14pt, content))
-  }} else {{
-    columns(2, gutter: 14pt, content)
+  let items = (
+    {items_array}
+  )
+  let heights = items.map(it => measure(width: col_w, it).height + 4.5pt)
+  let full_page_h = page.height - 3.9cm
+
+  // 1. Заполняем все предшествующие полные страницы (если References занимает >1 страницы)
+  let idx = 0
+  let n = items.len()
+  let cur_avail = avail.height
+  let pages = ()
+
+  while idx < n {{
+    let rem_h = heights.slice(idx).sum()
+    if rem_h <= cur_avail * 2 {{
+      // Остаток умещается на текущей странице — балансируем его пополам
+      let half_h = rem_h / 2
+      let acc = 0pt
+      let split = idx + 1
+      while split < n {{
+        let next_acc = acc + heights.at(split - 1)
+        if calc.abs(next_acc - half_h) <= calc.abs(acc - half_h) {{
+          acc = next_acc
+          split += 1
+        }} else {{
+          break
+        }}
+      }}
+      let left_items = items.slice(idx, split)
+      let right_items = items.slice(split, n)
+      pages.push(grid(
+        columns: (1fr, 1fr),
+        gutter: 14pt,
+        align: (left + top, left + top),
+        [#left_items.join()],
+        [#right_items.join()],
+      ))
+      idx = n
+    }} else {{
+      // Ссылки не помещаются на текущую страницу целиком — набиваем левую и правую колонки текущей страницы до низа
+      let acc_l = 0pt
+      let mid = idx
+      while mid < n and acc_l + heights.at(mid) <= cur_avail {{
+        acc_l += heights.at(mid)
+        mid += 1
+      }}
+      if mid == idx {{ mid += 1 }}
+
+      let acc_r = 0pt
+      let end_p = mid
+      while end_p < n and acc_r + heights.at(end_p) <= cur_avail {{
+        acc_r += heights.at(end_p)
+        end_p += 1
+      }}
+      let left_items = items.slice(idx, mid)
+      let right_items = items.slice(mid, end_p)
+      pages.push(grid(
+        columns: (1fr, 1fr),
+        gutter: 14pt,
+        align: (left + top, left + top),
+        [#left_items.join()],
+        [#right_items.join()],
+      ))
+      idx = end_p
+      cur_avail = full_page_h
+    }}
   }}
+  pages.join()
 }})
 '''
 
