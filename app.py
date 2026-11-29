@@ -1613,7 +1613,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
         is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
         if is_corr:
-            sup_payload = f"{aff_joined}, *" if aff_joined else "*"
+            sup_payload = f"{aff_joined} *" if aff_joined else "*"
             short_name = escape_typst(_format_short_author_name(a))
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
@@ -1630,8 +1630,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         orcid_str = ""
         if orcid_val:
             orcid_clean = re.sub(r"^https?://orcid\.org/", "", orcid_val, flags=re.IGNORECASE).strip()
-            orcid_spacer = "~" if not sup_str else ""
-            orcid_str = f'{orcid_spacer}#link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
+            orcid_str = f'~#link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
 
         comma = "," if idx < len(authors) - 1 else ""
         author_chunks.append(f"#box[*{name}*{sup_str}{orcid_str}{comma}]")
