@@ -1390,8 +1390,8 @@ def render_tab_metadata():
         st.caption(f"DOI: `{doi}` | CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
 
         s1, s2 = st.columns(2)
-        supp_url = s1.text_input("Ссылка Supplementary materials", value=m["supp_url"])
-        peer_url = s2.text_input("Ссылка Transparent peer-review", value=m["peer_review_url"])
+        has_supp = s1.checkbox("Показать Supplementary materials", value=bool(m.get("has_supp", False)))
+        has_peer = s2.checkbox("Показать Transparent peer-review", value=bool(m.get("has_peer_review", False)))
 
         st.subheader("Аффилиации")
         ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
@@ -1420,8 +1420,8 @@ def render_tab_metadata():
                     "revised": rev.isoformat(),
                     "accepted": acc.isoformat(),
                     "available_online": avl.isoformat(),
-                    "supp_url": supp_url,
-                    "peer_review_url": peer_url,
+                    "has_supp": has_supp,
+                    "has_peer_review": has_peer,
                 })
                 st.session_state.affiliations_df = ed_affils
                 st.success("Метаданные и аффилиации сохранены.")
