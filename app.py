@@ -1244,33 +1244,80 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
     primary = theme["primary_color"]
-    credit_pairs = aggregate_credit_from_authors(authors)
-    credit_block = " \\\n".join([f"*{escape_typst(r)}:* {escape_typst(a)}" for r, a in credit_pairs]) if credit_pairs else "Not specified."
+    credit_lines = []
+    for a in authors:
+        roles = a.get("credit_roles", [])
+        if roles:
+            name_parts = a["name"].strip().split()
+            initials = "".join([p[0].upper() + "." for p in name_parts if p])
+            for r in roles:
+                credit_lines.append((r, initials))
 
-    def sec(title, body):
+    grouped_roles: dict[str, list[str]] = {}
+    for role_name, ini in credit_lines:
+        grouped_roles.setdefault(role_name, []).append(ini)
+
+    credit_formatted = (
+        " \\\n".join([f"*{escape_typst(r)}:* {', '.join(inis)}" for r, inis in grouped_roles.items()])
+        if grouped_roles
+        else "All authors contributed equally."
+    )
+
+    sections = [
+        ("Supplementary materials", bind_units_nbsp(escape_typst(disclaimers.get("supplementary", "")))),
+        ("Data availability statement", bind_units_nbsp(escape_typst(disclaimers.get("data_availability", "")))),
+        ("Acknowledgments", bind_units_nbsp(escape_typst(disclaimers.get("acknowledgments", "")))),
+        ("Author contributions", credit_formatted),
+        ("Conflict of interest", bind_units_nbsp(escape_typst(disclaimers.get("conflict_of_interest", "")))),
+        ("Additional information", bind_units_nbsp(escape_typst(disclaimers.get("additional_info", "")))),
+    ]
+
+    rendered_blocks = []
+    for title, body in sections:
         if not body.strip():
-            return ""
-        return f'''
-#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
-#v(0.05cm)
-#text(size: 8.5pt, hyphenate: true)[{body}]
-#v(0.2cm)
-'''
+            continue
+        rendered_blocks.append((
+            len(body) + 80,  # примерный вес блока по высоте
+            f'''#block(width: 100%, above: 2pt, below: 6pt)[
+  #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
+  #v(0.05cm)
+  #align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{body}]]]
+]'''
+        ))
 
-    content = "".join([
-        sec("Supplementary materials", escape_typst(disclaimers.get("supplementary", ""))),
-        sec("Data availability statement", escape_typst(disclaimers.get("data_availability", ""))),
-        sec("Acknowledgments", escape_typst(disclaimers.get("acknowledgments", ""))),
-        sec("Author contributions", credit_block),
-        sec("Conflict of interest", escape_typst(disclaimers.get("conflict_of_interest", ""))),
-        sec("Additional information", escape_typst(disclaimers.get("additional_info", ""))),
-    ])
+    if not rendered_blocks:
+        return ""
+
+    # Оптимально делим блоки между левой и правой колонками по суммарной высоте
+    total_weight = sum(w for w, _ in rendered_blocks)
+    half_weight = total_weight / 2.0
+
+    left_col, right_col = [], []
+    curr_weight = 0
+    for idx, (w, blk) in enumerate(rendered_blocks):
+        # Оставляем хотя бы один блок для правой колонки, если блоков >= 2
+        if idx > 0 and (curr_weight + w * 0.5 > half_weight or idx == len(rendered_blocks) - 1 and not right_col):
+            right_col.append(blk)
+        else:
+            left_col.append(blk)
+            curr_weight += w
+
+    left_str = "\n".join(left_col)
+    right_str = "\n".join(right_col)
 
     return f'''
 #v(0.3cm)
-#columns(2, gutter: 14pt)[
-{content}
-]
+#grid(
+  columns: (1fr, 1fr),
+  gutter: 14pt,
+  align: (left + top, left + top),
+  [
+{left_str}
+  ],
+  [
+{right_str}
+  ]
+)
 '''
 
 
