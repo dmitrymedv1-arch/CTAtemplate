@@ -1937,6 +1937,14 @@ def render_typst_body_and_headings(
         toc_block = '''
 #heading(level: 1, outlined: false)[0. Contents]
 #block(above: 4pt, below: 8pt, width: 100%)[
+  #show outline.entry: it => {
+    let is_h1 = it.level == 1
+    let pad_left = (it.level - 1) * 1em
+    link(it.element.location(), box(width: 100%, inset: (left: pad_left))[
+      #set text(size: 8.5pt, weight: if is_h1 { "bold" } else { "regular" }, hyphenate: false)
+      #it.prefix() #it.body() #box(width: 1fr, repeat[.]) #it.page()
+    ])
+  }
   #outline(title: none, indent: 1em, depth: 3)
 ]'''
         out.append(wrap_w(toc_block))
