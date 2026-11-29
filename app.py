@@ -292,9 +292,9 @@ def _run_xml_to_typst(r_el) -> str:
         if va is not None:
             val = va.get(qn("w:val"))
             if val == "subscript":
-                txt = f'#sub("{raw.replace(chr(34), chr(92) + chr(34))}")'
+                txt = f'#sub("{raw.replace(chr(34), chr(92) + chr(34))}");'
             elif val == "superscript":
-                txt = f'#super("{raw.replace(chr(34), chr(92) + chr(34))}")'
+                txt = f'#super("{raw.replace(chr(34), chr(92) + chr(34))}");'
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
             if b_val != "0" and b_val != "false":
@@ -533,7 +533,7 @@ def process_text_crossrefs(
 ) -> str:
     cleaned_in = typst_text.replace("\u200b", "")
     # 1. Заменяем #super[\*] на безопасный строковый вызов #super("*")
-    cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*")')
+    cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*");')
     # 2. Чиним стыки _X_#sub[...] -> #emph[X]#sub[...]
     cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
     cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
@@ -1513,6 +1513,8 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
     # 4. Сырые _X_ -> #emph[X]
     src = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", src)
+    # 4.1. Явно закрываем #sub("...") и #super("...") точкой с запятой, чтобы избежать слияния со скобками
+    src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     # 5. Проверка всех #image("...")
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
