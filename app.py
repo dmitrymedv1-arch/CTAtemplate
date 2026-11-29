@@ -1658,7 +1658,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 #text(size: 8pt)[
 {" \\\n".join(aff_lines)}
 ]
-#v(0.3cm)
+#v(0.1cm)
 '''
 
 
