@@ -96,7 +96,7 @@ def init_session_state():
         today = datetime.date.today()
         st.session_state.meta = {
             "article_type": "FOCUS REVIEW",
-            "year": today.year,
+            "year": int(st.session_state.theme.get("year", today.year)),
             "vol": "13(4)",
             "issue": "10434",
             "doi": "10.15826/chimtech.10434",
@@ -1506,6 +1506,8 @@ def render_tab_theme():
             try:
                 loaded_data = json.load(uploaded_theme)
                 st.session_state.theme.update(loaded_data)
+                if "year" in loaded_data:
+                    st.session_state.meta["year"] = int(loaded_data["year"])
                 st.session_state.last_uploaded_theme_id = uploaded_theme.file_id
                 st.success(f"Тема из файла {uploaded_theme.name} автоматически применена.")
                 st.rerun()
@@ -1518,6 +1520,7 @@ def render_tab_theme():
         chosen = col_a.selectbox("Темы в корне репозитория:", themes)
         if col_b.button("Загрузить тему", use_container_width=True):
             st.session_state.theme.update(load_theme_json(chosen))
+            st.session_state.meta["year"] = int(st.session_state.theme.get("year", st.session_state.meta["year"]))
             st.success(f"Загружено: {chosen}")
             st.rerun()
 
@@ -1541,6 +1544,7 @@ def render_tab_theme():
                 "bg_tint_color": bg_tint,
                 "layout_mode": layout_mode,
             })
+            st.session_state.meta["year"] = int(year)
             if logo_file is not None:
                 st.session_state.theme["logo_path"] = save_uploaded_asset(logo_file)
             st.success("Тема и режим верстки применены.")
