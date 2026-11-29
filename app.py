@@ -366,11 +366,19 @@ def omml_to_latex(el) -> str:
     return "".join(omml_to_latex(c) for c in el)
 
 
+def _cell_to_typst(cell) -> str:
+    paras = [convert_paragraph_with_links_to_typst(p) for p in cell.paragraphs]
+    paras = [p for p in paras if p]
+    return " \\\n".join(paras) if paras else escape_typst(cell.text.strip())
+
+
 def parse_table_with_merges(table) -> dict:
-    rows_data = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+    raw_rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+    typst_rows = [[_cell_to_typst(cell) for cell in row.cells] for row in table.rows]
     return {
         "caption": "Table caption",
-        "rows": rows_data,
+        "rows": typst_rows,
+        "raw_rows": raw_rows,
         "span": "1 колонка",
         "position": "top",
         "footnote": "",
@@ -1170,13 +1178,16 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     rows = tbl.get("rows", [])
     if not rows:
         return ""
+    has_typst_rows = "raw_rows" in tbl
+    raw_rows = tbl.get("raw_rows", rows)
     ncols = max(len(r) for r in rows)
     padded_rows = [r + [""] * (ncols - len(r)) for r in rows]
+    padded_raw = [r + [""] * (ncols - len(r)) for r in raw_rows]
 
-    # Умный расчёт ширин колонок: короткие числовые колонки по содержимому (auto), длинные текстовые растягиваются (fr)
+    # Умный расчёт ширин колонок по чистому тексту без Typst-тегов
     col_max_lens = []
     for c_idx in range(ncols):
-        max_len = max((len(str(r[c_idx]).strip()) for r in padded_rows), default=1)
+        max_len = max((len(str(r[c_idx]).strip()) for r in padded_raw), default=1)
         col_max_lens.append(max(max_len, 1))
 
     long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
@@ -1195,7 +1206,8 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     cells_typ = []
     for r_idx, row in enumerate(padded_rows):
         for c in row:
-            txt = bind_units_nbsp(escape_typst(c))
+            base_txt = str(c) if has_typst_rows else escape_typst(str(c))
+            txt = bind_units_nbsp(base_txt)
             cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
 
     raw_cap = escape_typst(tbl.get("caption", ""))
