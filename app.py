@@ -815,32 +815,42 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
 '''
+    
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+def resolve_asset(*rel_paths: str) -> str:
+    for rel in rel_paths:
+        abs_p = os.path.join(BASE_DIR, rel)
+        if os.path.exists(abs_p):
+            return rel.replace("\\", "/")
+    return ""
 
 def render_typst_page1_header(theme: dict, meta: dict) -> str:
-    hdr_col = theme.get("header_text_color", theme["primary_color"])
-    logo_path = theme.get("logo_path", "")
-    logo_block = (
+    primary = theme["primary_color"]
+    accent = theme.get("accent_color", primary)
+    logo_path = resolve_asset("assets/logo_cta.png", "assets/logo.png")
+    logo_el = (
         f'#image("{logo_path}", height: 1.4cm)'
-        if (logo_path and os.path.exists(logo_path))
-        else f'#box(stroke: 0.5pt + rgb("{hdr_col}"), inset: 6pt)[*Chimica Techno Acta*]'
+        if logo_path
+        else f'#box(stroke: 0.5pt + rgb("{accent}"), inset: 6pt)[*Chimica Techno Acta*]'
     )
-    pub = escape_typst(theme.get("publisher", "published by Ural Federal University"))
-    eissn = escape_typst(theme.get("eissn", "eISSN 2411-1414"))
-    j_url = theme.get("journal_url", "chimicatechnoacta.ru")
-    art_type = escape_typst(meta["article_type"])
-    vol_line = escape_typst(f"{meta['year']}, vol. {meta['vol']}, No. {meta['issue']}")
-    clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
+
+    art_type = escape_typst(meta.get("article_type", "ARTICLE").upper())
+    year = escape_typst(str(meta.get("year", "2026")))
+    vol = escape_typst(str(meta.get("volume", "13(4)")))
+    art_num = escape_typst(str(meta.get("article_number", "10434")))
+    doi_raw = str(meta.get("doi", "10.15826/chimtech.10434")).strip()
+    doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi_raw, flags=re.IGNORECASE).strip()
 
     return f'''
-#set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
+#set text(size: 8.5pt, fill: rgb("{accent}"), hyphenate: false)
 #grid(
   columns: (auto, 1fr, auto),
   gutter: 10pt,
   align: (left + top, left + top, right + top),
-  [{logo_block}],
-  [{pub} \\ {eissn} \\ #link("https://{j_url}")[{escape_typst(j_url)}]],
-  [{art_type} \\ {vol_line} \\ DOI: #link("https://doi.org/{clean_doi}")[{escape_typst(clean_doi)}]]
+  [{logo_el}],
+  [published by Ural Federal University \\ eISSN 2411-1414 \\ #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]],
+  [{art_type} \\ {year}, vol. {vol}, No. {art_num} \\ DOI: #link("https://doi.org/{doi_clean}")[{escape_typst(doi_clean)}]]
 )
 #set text(size: 9.5pt, fill: black, hyphenate: false)
 #v(0.25cm)
@@ -849,14 +859,18 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
 
 def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
     cm_url = build_crossmark_url(meta["doi"], meta["available_online"])
-    oa_path = "assets/icons/oa.svg"
-    cm_path = "assets/icons/crossmark.svg"
+    oa_path = resolve_asset("assets/oa_icon.png", "assets/icons/oa.svg", "assets/oa.png")
+    cm_path = resolve_asset("assets/crossmark.png", "assets/icons/crossmark.svg")
 
-    oa_el = f'#image("{oa_path}", height: 1.2cm)' if os.path.exists(oa_path) else '#box(stroke: 0.5pt, inset: 4pt)[OA]'
-    qr_el = f'#image("{qr_path}", height: 1.3cm)' if os.path.exists(qr_path) else '#box(stroke: 0.5pt, inset: 4pt)[QR]'
+    oa_el = f'#image("{oa_path}", height: 1.2cm)' if oa_path else '#box(stroke: 0.5pt, inset: 4pt)[OA]'
+    qr_el = (
+        f'#image("{qr_path.replace(chr(92), "/")}", height: 1.3cm)'
+        if (qr_path and os.path.exists(qr_path))
+        else '#box(stroke: 0.5pt, inset: 4pt)[QR]'
+    )
     cm_el = (
         f'#link("{cm_url}")[#image("{cm_path}", height: 1.2cm)]'
-        if os.path.exists(cm_path)
+        if cm_path
         else f'#link("{cm_url}")[#box(stroke: 0.5pt, inset: 4pt)[Check for updates]]'
     )
 
@@ -868,41 +882,77 @@ def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
 '''
 
 
-def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], blocks: list[dict]) -> str:
+def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], affiliations: list[dict]) -> str:
     primary = theme["primary_color"]
-    titles = [b["typst_text"] for b in blocks if b["role"] == "Title"]
-    title_str = titles[0] if titles else escape_typst(meta["title"])
+    title = escape_typst(meta.get("title", "Title of this manuscript"))
 
-    orcid_icon = "assets/icons/orcid.svg"
-    has_orcid = os.path.exists(orcid_icon)
+    orcid_path = resolve_asset("assets/orcid.png")
+    orcid_icon = (
+        f'#box(baseline: 20%)[#image("{orcid_path}", height: 0.32cm)]'
+        if orcid_path
+        else '#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]'
+    )
 
-    chunks = []
-    for a in authors:
-        name_parts = [str(a.get("first_name", "")).strip(), str(a.get("middle_initial", "")).strip(), str(a.get("last_name", "")).strip()]
-        full_name = escape_typst(" ".join([p for p in name_parts if p]))
-        if not full_name:
+    ror_path = resolve_asset("assets/ror.png")
+    ror_icon = (
+        f'#box(baseline: 20%)[#image("{ror_path}", height: 0.32cm)]'
+        if ror_path
+        else '#text(size: 7pt, fill: gray)[[ROR]]'
+    )
+
+    author_chunks = []
+    corr_emails = []
+    for idx, a in enumerate(authors):
+        name = escape_typst((a.get("name") or a.get("full_name") or "").strip())
+        if not name:
             continue
-        affils = ", ".join(a.get("affil_letters", []))
-        is_corr = bool(a.get("is_corr", False))
-        sup_str = affils + (", *" if (affils and is_corr) else ("*" if is_corr else ""))
-        sup_typ = f"#super[{escape_typst(sup_str)}]" if sup_str else ""
+        aff_letters = [str(x).strip() for x in a.get("affiliations", []) if str(x).strip()]
+        is_corr = bool(a.get("is_corresponding", False))
+        if is_corr:
+            aff_letters.append("\\*")
+            em = str(a.get("email", "")).strip()
+            if em:
+                corr_emails.append(em)
 
-        orcid = str(a.get("orcid", "")).strip()
-        orcid_typ = ""
-        if orcid:
-            url = f"https://orcid.org/{orcid}"
-            orcid_typ = (
-                f' #link("{url}")[#box(baseline: 20%, image("{orcid_icon}", height: 9pt))]'
-                if has_orcid
-                else f' #link("{url}")[#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]]'
-            )
-        chunks.append(f"*{full_name}*{sup_typ}{orcid_typ}")
+        sup_str = f'#super[{", ".join(aff_letters)}]' if aff_letters else ""
+        orcid_val = str(a.get("orcid", "")).strip()
+        orcid_str = ""
+        if orcid_val:
+            orcid_clean = re.sub(r"^https?://orcid\.org/", "", orcid_val, flags=re.IGNORECASE).strip()
+            orcid_str = f' #link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
+
+        sep = ", " if idx < len(authors) - 1 else ""
+        author_chunks.append(f"*{name}*{sup_str}{orcid_str}{sep}")
+
+    authors_line = "".join(author_chunks)
+
+    aff_lines = []
+    for aff in affiliations:
+        letter = escape_typst(str(aff.get("letter", "")).strip())
+        text_aff = escape_typst(str(aff.get("text", "")).strip())
+        ror_url = str(aff.get("ror", "")).strip()
+        ror_part = ""
+        if ror_url:
+            full_ror = ror_url if ror_url.startswith("http") else f"https://ror.org/{ror_url}"
+            ror_part = f' #link("{full_ror}")[{ror_icon}]'
+        if letter and text_aff:
+            aff_lines.append(f"*{letter}:* {text_aff}{ror_part}")
+
+    if corr_emails:
+        em_links = ", ".join([f'#link("mailto:{e}")[{escape_typst(e)}]' for e in corr_emails])
+        aff_lines.append(f"*\\* Corresponding author:* {em_links}")
+
+    aff_block = " \\\n".join(aff_lines)
 
     return f'''
-#text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title_str}]
+#text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
 #v(0.2cm)
-#text(size: 10pt)[{", ".join(chunks)}]
+#text(size: 10pt)[{authors_line}]
 #v(0.15cm)
+#text(size: 8pt)[
+{aff_block}
+]
+#v(0.3cm)
 '''
 
 
@@ -945,38 +995,47 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]
 '''
 
 
-def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
+def render_typst_page1_asymmetric_grid(theme: dict, meta: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
+    year = escape_typst(str(meta.get("year", "2026")))
 
-    abstract_text = bind_units_nbsp(escape_typst(front_matter.get("abstract", "")))
-    kf_items = [bind_units_nbsp(escape_typst(x.strip())) for x in front_matter.get("key_findings", []) if x.strip()]
-    kf_bullets = "\n".join([f"- {item}" for item in kf_items]) if kf_items else "- Key finding 1."
-    keywords_text = escape_typst(front_matter.get("keywords", ""))
-    funding_text = escape_typst(front_matter.get("funding", "None."))
+    abstract_text = bind_units_nbsp(escape_typst(meta.get("abstract", "")))
+    kf_list = [bind_units_nbsp(escape_typst(k.strip())) for k in meta.get("key_findings", []) if k.strip()]
+    kf_bullets = "\n".join([f"- {k}" for k in kf_list]) if kf_list else "- Key finding 1."
 
-    sdg_num = int(meta.get("sdg_number", 7))
-    sdg_path = get_sdg_icon_path(sdg_num)
-    sdg_block = (
-        f'#image("{sdg_path}", width: 2cm, height: 2cm)'
-        if sdg_path
-        else f'#box(width: 2cm, height: 2cm, stroke: 0.7pt + rgb("{primary}"), fill: rgb("{bg_tint}"), align(center + horizon)[*SDG {sdg_num}*])'
+    rec = escape_typst(str(meta.get("received_date", "")))
+    rev = escape_typst(str(meta.get("revised_date", "")))
+    acc = escape_typst(str(meta.get("accepted_date", "")))
+    ava = escape_typst(str(meta.get("available_date", "")))
+    kw = escape_typst(str(meta.get("keywords", "")))
+    funding = bind_units_nbsp(escape_typst(str(meta.get("funding", "None."))))
+
+    read_path = resolve_asset("assets/read_btn.png", "assets/read.png")
+    read_el = (
+        f'#box(baseline: 20%)[#image("{read_path}", height: 0.32cm)]'
+        if read_path
+        else '#text(size: 7.5pt, weight: "bold", fill: rgb("#2c7aa7"))[[READ]]'
     )
 
-    supp_link = f"https://chimicatechnoacta.ru/rt/suppFiles/{str(meta['issue']).strip()}/0"
-    supp_lines = []
-    if meta.get("has_supp", False):
-        supp_lines.append(f'Supplementary materials: #link("{supp_link}")[*\\[READ\\]*]')
-    if meta.get("has_peer_review", False):
-        supp_lines.append(f'Transparent peer-review: #link("{supp_link}")[*\\[READ\\]*]')
+    supp_url = str(meta.get("supp_url", "")).strip()
+    peer_url = str(meta.get("peer_review_url", "")).strip()
+    supp_block = ""
+    if supp_url or peer_url:
+        s_lines = [f'#text(weight: "bold", fill: rgb("{primary}"))[Supplementary information]']
+        if supp_url:
+            s_lines.append(f'Supplementary materials: #link("{supp_url}")[{read_el}]')
+        if peer_url:
+            s_lines.append(f'Transparent peer-review: #link("{peer_url}")[{read_el}]')
+        supp_block = "#v(0.2cm)\n" + " \\\n".join(s_lines)
 
-    supp_section = ""
-    if supp_lines:
-        supp_section = (
-            '\n      #v(0.2cm)\n'
-            f'      #text(weight: "bold", fill: rgb("{primary}"))[Supplementary information] \\\n'
-            '      ' + ' \\\n      '.join(supp_lines)
-        )
+    sdg_num = str(meta.get("sdg", "7")).strip()
+    sdg_path = resolve_asset(f"assets/sdg/sdg_{sdg_num}.png", f"assets/sdg/{sdg_num}.png")
+    sdg_el = (
+        f'#image("{sdg_path}", width: 2.0cm)'
+        if sdg_path
+        else f'#box(width: 2cm, height: 2cm, stroke: 0.7pt + rgb("{primary}"), fill: rgb("{bg_tint}"), align(center + horizon)[*SDG {escape_typst(sdg_num)}*])'
+    )
 
     return f'''
 #grid(
@@ -998,7 +1057,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     ]
     #v(0.15cm)
     #text(size: 7.5pt, fill: rgb("{primary}"))[
-      © {meta['year']}, the Authors. This article is published in open access under the terms and conditions of the Creative Commons Attribution (CC BY) license (#link("http://creativecommons.org/licenses/by/4.0/")[http://creativecommons.org/licenses/by/4.0/]).
+      © {year}, the Authors. This article is published in open access under the terms and conditions of the Creative Commons Attribution (CC BY) license (#link("http://creativecommons.org/licenses/by/4.0/")[http://creativecommons.org/licenses/by/4.0/]).
     ]
   ],
   [
@@ -1006,21 +1065,22 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     #v(0.2cm)
     #text(size: 8pt)[
       #text(weight: "bold", fill: rgb("{primary}"))[Article history] \\
-      Received: {format_display_date(meta['received'])} \\
-      Revised: {format_display_date(meta['revised'])} \\
-      Accepted: {format_display_date(meta['accepted'])} \\
-      Available online: {format_display_date(meta['available_online'])}
+      Received: {rec} \\
+      Revised: {rev} \\
+      Accepted: {acc} \\
+      Available online: {ava}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Keywords] \\
-      {keywords_text}
+      {kw}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Funding] \\
-      {funding_text}{supp_section}
+      {funding}
+      {supp_block}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Sustainable Development Goals] \\
-      No. {sdg_num} \\
+      No. {escape_typst(sdg_num)} \\
       #v(0.1cm)
-      {sdg_block}
+      {sdg_el}
     ]
   ]
 )
