@@ -2201,17 +2201,28 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
             f'#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
         )
 
+    ref_items_joined = "\n".join(ref_lines)
     return f'''
 #v(0.3cm)
 #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[References]
 #v(-0.2cm)
 #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
 #v(0.15cm)
-#columns(2, gutter: 14pt)[
-  #set text(size: 8pt, hyphenate: false)
-  #set par(justify: true, leading: 0.48em)
-{"\n".join(ref_lines)}
-]
+#layout(avail => {{
+  set text(size: 8pt, hyphenate: false)
+  set par(justify: true, leading: 0.48em)
+  let col_w = (avail.width - 14pt) / 2
+  let content = [
+{ref_items_joined}
+  ]
+  let total_h = measure(width: col_w, content).height
+  let target_h = calc.max(total_h / 2 + 6pt, 24pt)
+  if target_h <= avail.height {{
+    block(height: target_h, columns(2, gutter: 14pt, content))
+  }} else {{
+    columns(2, gutter: 14pt, content)
+  }}
+}})
 '''
 
 
