@@ -269,10 +269,15 @@ def escape_typst(text: str) -> str:
 
 
 def bind_units_nbsp(typst_text: str) -> str:
-    # Неразрывный пробел между числом и единицей измерения (включая составные вида W/cm2, L mol-1 h-1)
+    # Неразрывный пробел между числом и единицей измерения (включая составные вида mW cm-2, L mol-1 h-1)
+    def _repl_unit(m):
+        num = m.group(1)
+        unit_chain = re.sub(r"\s+", "~", m.group(2).strip())
+        return f"{num}~{unit_chain}"
+
     txt = re.sub(
-        rf"(\d)\s+({UNITS_PATTERN}(?:[/·\s\-–—]*(?:{UNITS_PATTERN}|#super\[[^\]]+\]|-?\d+))*)\b",
-        r"\1~\2",
+        rf"(\d)\s+({UNITS_PATTERN}(?:(?:[/·\-–—]|\s+)(?:{UNITS_PATTERN}|#(?:super|sub)\(\"[^\"]*\"\);?|-?\d+))*)",
+        _repl_unit,
         typst_text,
     )
     # Неразрывный пробел после знаков ±, ×, =, <, > перед числом
@@ -1570,6 +1575,8 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", src)
     # 4.1. Явно закрываем #sub("...") и #super("...") точкой с запятой, чтобы избежать слияния со скобками
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
+    # 4.2. Запрещаем перенос строки внутри отрицательных верхних индексов (#super("–2") -> #super("−2"))
+    src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
     # 5. Проверка всех #image("...")
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
