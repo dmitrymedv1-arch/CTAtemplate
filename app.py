@@ -930,7 +930,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
                 if em and em not in corr_emails:
                     corr_emails.append(em)
 
-        sup_str = f'#super[{", ".join(aff_letters)}]' if aff_letters else ""
+        sup_str = f'#super("{", ".join(aff_letters)}")' if aff_letters else ""
 
         orcid_val = str(a.get("orcid", "")).strip()
         orcid_str = ""
