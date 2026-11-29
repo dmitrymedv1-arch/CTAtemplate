@@ -995,19 +995,22 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]
 '''
 
 
-def render_typst_page1_asymmetric_grid(theme: dict, meta: dict) -> str:
+def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
     year = escape_typst(str(meta.get("year", "2026")))
 
-    abstract_text = bind_units_nbsp(escape_typst(meta.get("abstract", "")))
-    kf_list = [bind_units_nbsp(escape_typst(k.strip())) for k in meta.get("key_findings", []) if k.strip()]
+    raw_abs = front_matter.get("abstract") or meta.get("abstract", "")
+    abstract_text = bind_units_nbsp(escape_typst(raw_abs))
+
+    raw_kf = front_matter.get("key_findings") or meta.get("key_findings", [])
+    kf_list = [bind_units_nbsp(escape_typst(k.strip())) for k in raw_kf if str(k).strip()]
     kf_bullets = "\n".join([f"- {k}" for k in kf_list]) if kf_list else "- Key finding 1."
 
-    rec = escape_typst(str(meta.get("received_date", "")))
-    rev = escape_typst(str(meta.get("revised_date", "")))
-    acc = escape_typst(str(meta.get("accepted_date", "")))
-    ava = escape_typst(str(meta.get("available_date", "")))
+    rec = escape_typst(str(meta.get("received_date") or meta.get("received", "")))
+    rev = escape_typst(str(meta.get("revised_date") or meta.get("revised", "")))
+    acc = escape_typst(str(meta.get("accepted_date") or meta.get("accepted", "")))
+    ava = escape_typst(str(meta.get("available_online") or meta.get("available_date", "")))
     kw = escape_typst(str(meta.get("keywords", "")))
     funding = bind_units_nbsp(escape_typst(str(meta.get("funding", "None."))))
 
@@ -1018,7 +1021,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict) -> str:
         else '#text(size: 7.5pt, weight: "bold", fill: rgb("#2c7aa7"))[[READ]]'
     )
 
-    supp_url = str(meta.get("supp_url", "")).strip()
+    supp_url = str(meta.get("supp_url") or meta.get("supplementary_url", "")).strip()
     peer_url = str(meta.get("peer_review_url", "")).strip()
     supp_block = ""
     if supp_url or peer_url:
