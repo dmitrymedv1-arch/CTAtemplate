@@ -1489,7 +1489,12 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
     ]
-    return "\n".join(parts)
+    raw_doc = "\n".join(parts)
+    # Очистка от недопустимых escape-последовательностей и невидимых символов
+    raw_doc = raw_doc.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
+    raw_doc = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
+    raw_doc = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", raw_doc)
+    return raw_doc
 
 
 def sanitize_typst_source(src: str) -> str:
