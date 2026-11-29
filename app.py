@@ -395,7 +395,6 @@ def auto_detect_role(text: str, style_name: str) -> str:
     return "Body text"
 
 
-@st.cache_data
 def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     document = docx.Document(io.BytesIO(file_bytes))
     blocks = []
@@ -532,7 +531,11 @@ def process_text_crossrefs(
     valid_eqs: set[str],
     valid_ref_count: int,
 ) -> str:
-    txt = bind_units_nbsp(typst_text)
+    # Убираем невидимые пробелы и чиним стыки курсива/жирного с #sub/#super из старых версий парсера
+    cleaned_in = typst_text.replace("\u200b", "")
+    cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
+    cleaned_in = re.sub(r"\*([^\*\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#strong[\1#\2[\3]]", cleaned_in)
+    txt = bind_units_nbsp(cleaned_in)
 
     # 1. Supplementary Figures
     def repl_sfig_pair(m):
@@ -911,8 +914,10 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         name = escape_typst(re.sub(r"\s+", " ", raw_name).strip())
         if not name:
             continue
+
         aff_source = a.get("affil_letters") if "affil_letters" in a else a.get("affiliations", [])
         aff_letters = [str(x).strip() for x in aff_source if str(x).strip()]
+
         is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
         if is_corr:
             aff_letters.append("\\*")
@@ -922,6 +927,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
                     corr_emails.append(em)
 
         sup_str = f'#super[{", ".join(aff_letters)}]' if aff_letters else ""
+
         orcid_val = str(a.get("orcid", "")).strip()
         orcid_str = ""
         if orcid_val:
@@ -937,7 +943,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     for aff in affiliations:
         letter = escape_typst(str(aff.get("letter", "")).strip())
         text_aff = escape_typst(str(aff.get("text", "")).strip())
-        ror_url = str(aff.get("ror", "")).strip()
+        ror_url = str(aff.get("colab_url") or aff.get("ror") or "").strip()
         ror_part = ""
         if ror_url:
             full_ror = ror_url if ror_url.startswith("http") else f"https://ror.org/{ror_url}"
@@ -1460,11 +1466,13 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         f.write(qr_bytes)
 
     has_eqs = any(b["role"] == "Equation" for b in blocks)
+    affiliations_list = affiliations_df.to_dict(orient="records") if isinstance(affiliations_df, pd.DataFrame) else affiliations_df
+
     parts = [
         render_typst_page_setup(theme, meta, has_equations=has_eqs),
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
-        render_typst_title_and_authors(theme, meta, authors, affiliations_df.to_dict(orient="records")),
+        render_typst_title_and_authors(theme, meta, authors, affiliations_list),
         render_typst_page1_asymmetric_grid(theme, meta, front_matter),
         render_typst_body_and_headings(theme, blocks, figures, tables),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
@@ -1935,7 +1943,8 @@ def render_tab_preview_and_export():
             st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
             st.success("PDF успешно собран!")
         except Exception as e:
-            st.error(f"Ошибка компиляции Typst: {e}")
+            err_lines = [line for line in str(e).splitlines() if line.strip()][:8]
+            st.error("Ошибка компиляции Typst:\n" + "\n".join(err_lines))
 
     if st.session_state.diagnostics:
         st.subheader("Диагностика ссылок, рисунков, таблиц и уравнений")
