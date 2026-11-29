@@ -1833,6 +1833,7 @@ def _inject_inline_maths(txt: str, inline_maths: list[dict]) -> str:
         ph = f"@@INLINEMATH_{im['idx']}@@"
         raw_ltx = clean_mathtype_latex(im.get("latex", ""))
         if raw_ltx:
+            raw_ltx = raw_ltx.replace(r"\rightleftharpoons", "⇌")
             ltx_esc = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
             txt = txt.replace(ph, f'#mi("{ltx_esc}");')
         else:
@@ -1934,6 +1935,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             eq_lbl = str(b.get("eq_label", eq_counter)).strip()
             raw_ltx = clean_mathtype_latex(b.get("latex", ""))
             if raw_ltx:
+                raw_ltx = raw_ltx.replace(r"\rightleftharpoons", "⇌")
                 latex_src = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
                 eq_body = f'#mitex("{latex_src}")'
             else:
