@@ -1141,7 +1141,7 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
   caption: [#align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]],
   supplement: none,
   placement: {pos}{scope_arg},
-  gap: 0.25cm
+  gap: 0.12cm
 ) <fig-{fig_num}>
 '''
     else:
@@ -1150,10 +1150,13 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
   #block(width: 100%)[
     #align(center)[
       #block(width: 14cm)[
-        #align(center)[#{img_el}]
-        #v(0.15cm)
-        #align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-        #v(0.15cm)
+        #stack(
+          dir: ttb,
+          spacing: 0.12cm,
+          align(center)[#{img_el}],
+          align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+        )
+        #v(0.1cm)
       ] <fig-{fig_num}>
     ]
   ]
