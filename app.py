@@ -998,7 +998,9 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]
 def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
-    year = escape_typst(str(meta.get("year", "2026")))
+    rec_raw = meta.get("received_date") or meta.get("received")
+    copyright_year = parse_iso_date(str(rec_raw)).year if rec_raw else meta.get("year", "2026")
+    year = escape_typst(str(copyright_year))
 
     raw_abs = front_matter.get("abstract") or meta.get("abstract", "")
     abstract_text = bind_units_nbsp(escape_typst(raw_abs))
