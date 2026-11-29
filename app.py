@@ -1248,10 +1248,16 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     for a in authors:
         roles = a.get("credit_roles", [])
         if roles:
-            name_parts = a["name"].strip().split()
+            full_name = (
+                a.get("name")
+                or a.get("full_name")
+                or f"{a.get('first_name', '')} {a.get('last_name', '')}"
+            ).strip()
+            name_parts = full_name.split()
             initials = "".join([p[0].upper() + "." for p in name_parts if p])
-            for r in roles:
-                credit_lines.append((r, initials))
+            if initials:
+                for r in roles:
+                    credit_lines.append((r, initials))
 
     grouped_roles: dict[str, list[str]] = {}
     for role_name, ini in credit_lines:
