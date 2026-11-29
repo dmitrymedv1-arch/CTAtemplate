@@ -521,7 +521,7 @@ class _MTEFReader:
             s2 = slots[2].strip() if len(slots) > 2 else ""
 
             if selector == 0:    # angle
-                return f"\\left\\langle {s0} \\right\\rangle"
+                return f"\\left\\langle {s0} \\right\\rangle "
             if selector == 1:    # paren
                 return f"\\left({s0}\\right)"
             if selector == 2:    # brace
@@ -740,6 +740,7 @@ def clean_mathtype_latex(raw_str: str) -> str:
 
     # 5. Мелкие правки совместимости с mitex/KaTeX
     s = s.replace(r"\[", "").replace(r"\]", "")
+    s = re.sub(r"(\\(?:rangle|langle))(?=[A-Za-z])", r"\1 ", s)
     s = re.sub(r"\\kai\b", r"\\kappa", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
