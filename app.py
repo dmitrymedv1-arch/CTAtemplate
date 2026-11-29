@@ -1277,11 +1277,39 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     refs = [b["typst_text"] for b in blocks if b["role"] == "References"]
     if not refs:
         return ""
+
     ref_lines = []
+    # Ищем DOI в конце ссылки (как в виде готового #link(...), так и обычным текстом)
+    doi_tail_pattern = re.compile(
+        r"""(?:\s*[.,;]\s*|\s+)"""
+        r"""(?:doi\s*:\s*)?"""
+        r"""(?:#link\("https?://(?:dx\.)?doi\.org/([^"]+)"\)\[[^\]]+\]|"""
+        r"""(?:https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[^\s\]]+))"""
+        r"""\s*\.?\s*$""",
+        re.IGNORECASE,
+    )
+
     for idx, r in enumerate(refs, start=1):
         cleaned = re.sub(r"^\\\[\d+\\\]\s*", "", r).strip()
         cleaned = cleaned.replace("__", "").replace("**", "")
-        ref_lines.append(f'#block(above: 2pt, below: 2pt)[#par(hanging-indent: 0.65cm)[\\[{idx}\\] {cleaned}]] <ref-{idx}>')
+
+        m = doi_tail_pattern.search(cleaned)
+        if m:
+            raw_doi = (m.group(1) or m.group(2) or "").strip()
+            # Убираем случайное экранирование и завершающую точку из самого DOI
+            clean_doi = raw_doi.replace("\\", "").rstrip(".").strip()
+            body = cleaned[:m.start()].rstrip(" .,;")
+            formatted_ref = f'{body}. #link("https://doi.org/{clean_doi}")[doi:{escape_typst(clean_doi)}]'
+        else:
+            body = cleaned.rstrip(" .,;")
+            if body.endswith(")"):
+                formatted_ref = body
+            else:
+                formatted_ref = f"{body}."
+
+        ref_lines.append(
+            f'#block(above: 2pt, below: 2pt)[#par(hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
+        )
 
     ref_body = "\n".join(ref_lines)
     return f'''
