@@ -1046,20 +1046,21 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
         scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
         return f'''
 #figure(
-  align(center)[{img_el}],
-  caption: block(width: 100%)[#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
+  {img_el},
+  caption: [#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
   supplement: none,
   placement: {pos}{scope_arg}
 ) <fig-{fig_num}>
 '''
     else:
         return f'''
-#figure(
-  align(center)[{img_el}],
-  caption: block(width: 14cm)[#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
-  supplement: none,
-  placement: {pos}
-) <fig-{fig_num}>
+#place({pos}, float: true, align(center)[
+  #block(width: 14cm)[
+    #align(center)[#{img_el}]
+    #v(0.15cm)
+    #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+  ] <fig-{fig_num}>
+])
 '''
 
 
