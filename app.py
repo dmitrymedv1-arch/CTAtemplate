@@ -1940,9 +1940,16 @@ def render_typst_body_and_headings(
   #show outline.entry: it => {
     let is_h1 = it.level == 1
     let pad_left = (it.level - 1) * 1em
-    link(it.element.location(), box(width: 100%, inset: (left: pad_left))[
+    link(it.element.location(), block(width: 100%, inset: (left: pad_left), above: 2pt, below: 2pt)[
       #set text(size: 8.5pt, weight: if is_h1 { "bold" } else { "regular" }, hyphenate: false)
-      #it.prefix() #it.body() #box(width: 1fr, repeat[.]) #it.page()
+      #grid(
+        columns: (auto, 1fr, auto),
+        gutter: 4pt,
+        align: (left + bottom, bottom, right + bottom),
+        [#it.prefix()#if it.prefix() != none [ ]#it.body()],
+        [#repeat[.]],
+        [#it.page()]
+      )
     ])
   }
   #outline(title: none, indent: 1em, depth: 3)
