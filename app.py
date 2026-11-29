@@ -1291,7 +1291,8 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     for idx, r in enumerate(refs, start=1):
         cleaned = re.sub(r"^\\\[\d+\\\]\s*", "", r).strip()
         cleaned = cleaned.replace("__", "").replace("**", "")
-        # Убираем жесткие переносы строк (\ и \n) из исходного Word, чтобы строки тянулись на всю ширину колонки
+        # Заменяем неразрывные пробелы (~, \u00a0) и жесткие переносы (\) на обычные пробелы
+        cleaned = cleaned.replace("~", " ").replace("\u00a0", " ")
         cleaned = re.sub(r"\s*\\\s*", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
@@ -1309,7 +1310,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
                 formatted_ref = f"{body}."
 
         ref_lines.append(
-            f'#block(above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
+            f'#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
         )
 
     ref_body = "\n".join(ref_lines)
