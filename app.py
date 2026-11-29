@@ -1179,7 +1179,9 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 
         elif role == "Equation":
             eq_lbl = str(b.get("eq_label", eq_counter)).strip()
-            latex_src = str(b.get("latex", b.get("raw_text", ""))).replace("\\", "\\\\").replace('"', '\\"')
+            raw_ltx = str(b.get("latex", b.get("raw_text", "")))
+            raw_ltx = re.sub(r"\\kai\b", r"\\kappa", raw_ltx)
+            latex_src = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
             eq = f'''
 #block(above: 5pt, below: 5pt)[
   #grid(
