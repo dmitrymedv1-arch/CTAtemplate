@@ -321,6 +321,7 @@ def convert_paragraph_with_links_to_typst(paragraph) -> str:
             if inner:
                 parts.append(f'#link("{url}")[{inner}]' if url else inner)
     result = "".join(parts).strip()
+    result = result.replace("__", "").replace("**", "")
     return result if result else escape_typst(paragraph.text.strip())
 
 
@@ -774,17 +775,17 @@ def aggregate_credit_from_authors(authors: list[dict]) -> list[tuple[str, str]]:
     return [(r, ", ".join(auths)) for r, auths in role_map.items() if auths]
 
 
-def render_typst_page_setup(theme: dict, meta: dict) -> str:
+def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False) -> str:
     primary = theme["primary_color"]
     hdr_col = theme.get("header_text_color", primary)
     journal_line = escape_typst(f"Chimica Techno Acta {meta['year']}, vol. {meta['vol']}, No. {meta['issue']}")
     art_type = escape_typst(meta["article_type"])
     clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
+    mitex_import = '#import "@preview/mitex:0.2.5": *\n' if has_equations else ""
 
     return f'''
-#import "@preview/mitex:0.2.4": *
-#show link: set text(fill: rgb("{hdr_col}"))
+{mitex_import}#show link: set text(fill: rgb("{hdr_col}"))
 #set page(
   paper: "a4",
   margin: (top: 2.0cm, bottom: 1.9cm, left: 1.5cm, right: 1.5cm),
@@ -1267,8 +1268,9 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     with open(qr_path, "wb") as f:
         f.write(qr_bytes)
 
+    has_eqs = any(b["role"] == "Equation" for b in blocks)
     parts = [
-        render_typst_page_setup(theme, meta),
+        render_typst_page_setup(theme, meta, has_equations=has_eqs),
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, blocks),
