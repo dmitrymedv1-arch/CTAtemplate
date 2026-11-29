@@ -1286,10 +1286,10 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
 
     placed_figs, placed_tbls = set(), set()
-    # Фиксируем шаг базовой сетки (leading + высота шрифта = 16.5pt), чтобы строки в обеих колонках шли вровень
+    # Шаг базовой сетки L = 15.2pt (top-edge 0.75em + bottom-edge -0.25em = 9.5pt + leading 5.7pt = 0.6em)
     out = [
         '#set text(hyphenate: true, top-edge: 0.75em, bottom-edge: -0.25em)',
-        '#set par(justify: true, leading: 7.0pt, first-line-indent: 0cm)',
+        '#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)',
     ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
@@ -1308,10 +1308,10 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h1_num += 1
             h2_num, h3_num = 0, 0
             clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            # Высота 2 строки сетки (33pt) + отступ снизу 0.5 строки (8.25pt)
+            # Высота 2 строки сетки (30.4pt) + отступ снизу 0.5 строки (7.6pt)
             h = f'''
-#block(above: 0pt, below: 8.25pt, width: 100%)[
-  #box(width: 100%, height: 33pt, inset: (top: 12pt, bottom: 3pt), stroke: (bottom: 1.4pt + rgb("{primary}")))[
+#block(above: 0pt, below: 7.6pt, width: 100%)[
+  #box(width: 100%, height: 30.4pt, inset: (top: 10pt, bottom: 3pt), stroke: (bottom: 1.4pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]]
   ]
 ]'''
@@ -1323,12 +1323,12 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h2_num += 1
             h3_num = 0
             clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
-            # Если идёт сразу после H1, добавляем 1.5 строки (итого 33 + 8.25 + 16.5 + 8.25 = 66pt = 4 строки сетки)
-            # Если идёт после обычного текста — 2 строки (33pt) + отступ 8.25pt (если абзацы кратны 16.5pt)
-            box_h = "16.5pt" if prev_role == "H1 (Section)" else "24.75pt"
-            top_pad = "2pt" if prev_role == "H1 (Section)" else "8pt"
+            # Сразу после H1: 15.2pt (итого 30.4 + 7.6 + 15.2 + 7.6 = 60.8pt = 4 строки сетки)
+            # После обычного текста: 22.8pt + отступ 7.6pt = 30.4pt (2 строки сетки)
+            box_h = "15.2pt" if prev_role == "H1 (Section)" else "22.8pt"
+            top_pad = "2pt" if prev_role == "H1 (Section)" else "7pt"
             h = f'''
-#block(above: 0pt, below: 8.25pt, width: 100%)[
+#block(above: 0pt, below: 7.6pt, width: 100%)[
   #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 3pt), stroke: (bottom: 0.7pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]]
   ]
@@ -1342,10 +1342,10 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
                 h2_num = 1
             h3_num += 1
             clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
-            box_h = "16.5pt" if prev_role == "H2 (Subsection)" else "24.75pt"
-            top_pad = "2pt" if prev_role == "H2 (Subsection)" else "8pt"
+            box_h = "15.2pt" if prev_role == "H2 (Subsection)" else "22.8pt"
+            top_pad = "2pt" if prev_role == "H2 (Subsection)" else "7pt"
             h = f'''
-#block(above: 0pt, below: 8.25pt, width: 100%)[
+#block(above: 0pt, below: 7.6pt, width: 100%)[
   #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 3pt), stroke: (bottom: 0.4pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]]
   ]
@@ -1353,8 +1353,8 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             out.append(wrap_w(h))
             prev_role = role
         elif role == "Body text":
-            # В 2-колоночной вёрстке межабзацный отступ 8.25pt (ровно полстроки); если текст идёт сразу после заголовка (у которого уже below: 8.25pt), отступ схлопывается в 8.25pt -> итого 24.75 + 8.25 = 33pt (ровно 2 строки сетки!)
-            ab_sp = "8.25pt" if is_two_col else "2pt"
+            # Межабзацный отступ 7.6pt (ровно полстроки сетки)
+            ab_sp = "7.6pt" if is_two_col else "2pt"
             p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(1.0cm);{txt}]'
             out.append(wrap_w(p))
             prev_role = role
