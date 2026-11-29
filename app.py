@@ -1607,16 +1607,24 @@ def render_tab_media_and_tables():
                 st.success("Рисунок добавлен.")
 
     if st.session_state.figures:
-        with st.form("form_edit_figures"):
-            st.subheader("Настройки добавленных рисунков")
-            for idx, fig in enumerate(st.session_state.figures):
-                c1, c2, c3 = st.columns([2, 1, 1])
-                fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig["caption"], key=f"fc_{idx}")
-                curr_w = float(fig.get("width_cm", default_fig_w))
-                fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
-                fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig["position"] == "top" else 1, key=f"fp_{idx}")
-            if st.form_submit_button("Apply (Обновить рисунки)"):
-                st.success("Настройки рисунков обновлены.")
+        st.subheader("Настройки добавленных рисунков")
+        del_idx = None
+        for idx, fig in enumerate(st.session_state.figures):
+            c1, c2, c3, c4 = st.columns([3, 1.2, 1.2, 0.6])
+            fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig["caption"], key=f"fc_{idx}")
+            curr_w = float(fig.get("width_cm", default_fig_w))
+            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
+            fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig["position"] == "top" else 1, key=f"fp_{idx}")
+            c4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            if c4.button("🗑️", key=f"del_fig_{idx}", help=f"Удалить Figure {idx + 1}"):
+                del_idx = idx
+
+        if del_idx is not None:
+            st.session_state.figures.pop(del_idx)
+            st.rerun()
+
+        if st.button("Apply (Обновить рисунки)"):
+            st.success("Настройки рисунков обновлены.")
 
     if st.session_state.tables:
         with st.form("form_tables"):
