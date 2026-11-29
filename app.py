@@ -532,13 +532,15 @@ def process_text_crossrefs(
     valid_ref_count: int,
 ) -> str:
     cleaned_in = typst_text.replace("\u200b", "")
-    # 1. Заменяем #super[\*] на безопасный строковый вызов #super("*")
+    # 1. Заменяем #super[\*] на безопасный строковый вызов #super("*");
     cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*");')
     # 2. Чиним стыки _X_#sub[...] -> #emph[X]#sub[...]
     cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
     cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
-    # 3. Убираем пробелы перед закрывающей звёздочкой: *Keywords: * -> *Keywords:* 
+    # 3. Убираем пробелы перед закрывающей звёздочкой: *Keywords: * -> *Keywords:*
     cleaned_in = re.sub(r"\*([^\*\n]+?)\s+\*", r"*\1* ", cleaned_in)
+    # 3.1. Склеиваем разорванные Word соседние #strong[...]#strong[...] и #emph[...]#emph[...]
+    cleaned_in = cleaned_in.replace("]#strong[", "").replace("]#emph[", "")
     txt = bind_units_nbsp(cleaned_in)
 
     # 1. Supplementary Figures
@@ -599,7 +601,7 @@ def process_text_crossrefs(
         return style_bold_primary(f"Figure~{n}{l}", primary_color, lbl)
 
     txt = re.sub(
-        r"(?<!\[)\b(Figures?|Figs?\.)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?\b",
+        r"\b(Figures?|Figs?\.)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?\b",
         repl_fig_single,
         txt,
         flags=re.IGNORECASE,
