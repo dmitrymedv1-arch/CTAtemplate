@@ -1181,7 +1181,6 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
 
     long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
     if not long_cols:
-        # Если длинных колонок нет, растягиваем самую длинную колонку, остальные по содержимому (если колонок >= 3)
         if ncols >= 3:
             max_i = col_max_lens.index(max(col_max_lens))
             col_specs = ["1fr" if i == max_i else "auto" for i in range(ncols)]
@@ -1238,6 +1237,25 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     {",\n    ".join(stack_items)}
   )
 ] <tbl-{tbl_num}>
+'''
+    pos = tbl.get("position", "top")
+    if pos not in ("top", "bottom"):
+        pos = "top"
+    span = tbl.get("span", "1 колонка")
+
+    if is_two_col:
+        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
+        return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
+    else:
+        w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+        return f'''
+#place({pos}, float: true, clearance: 16pt)[
+  #block(width: 100%)[
+    #align(center)[
+      #block(width: {w})[{table_core}]
+    ]
+  ]
+]
 '''
 
 
