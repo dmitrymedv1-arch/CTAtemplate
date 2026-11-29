@@ -1882,11 +1882,9 @@ def render_tab_media_and_tables():
                 st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
                 st.success("PDF успешно собран!")
             except Exception as e:
-                err_text = str(e)
-                # Вырезаем сам текст ошибки (в typst-py он идёт в конце или в строках с error:)
-                err_lines = [l for l in err_text.splitlines() if "error:" in l.lower() or "warning:" in l.lower() or "hint:" in l.lower() or "┌─" in l or "│" in l]
-                short_err = "\n".join(err_lines[:15]) if err_lines else err_text[-1000:]
-                st.error(f"Ошибка компиляции Typst:\n{short_err}")
+                msg = str(e)
+                st.error("Детали ошибки компилятора Typst:")
+                st.code(msg, language="text")
 
         if st.session_state.pdf_bytes:
             render_pdf_context_pages(st.session_state.pdf_bytes, f"{chosen_item} •")
