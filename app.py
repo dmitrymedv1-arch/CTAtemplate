@@ -1660,14 +1660,20 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
         else '#text(size: 7.5pt, weight: "bold", fill: rgb("#2c7aa7"))[[READ]]'
     )
 
-    supp_url = str(meta.get("supp_url") or meta.get("supplementary_url", "")).strip()
-    peer_url = str(meta.get("peer_review_url", "")).strip()
+    has_supp = bool(meta.get("has_supp", False))
+    has_peer = bool(meta.get("has_peer_review", False))
+    doi_clean = str(meta.get("doi", "10.15826/chimtech.10434")).replace("https://doi.org/", "").strip()
+    default_article_url = f"https://doi.org/{doi_clean}"
+
+    supp_url = str(meta.get("supp_url") or meta.get("supplementary_url") or default_article_url).strip()
+    peer_url = str(meta.get("peer_review_url") or default_article_url).strip()
+
     supp_block = ""
-    if supp_url or peer_url:
+    if has_supp or has_peer or meta.get("supp_url") or meta.get("peer_review_url"):
         s_lines = [f'#text(weight: "bold", fill: rgb("{primary}"))[Supplementary information]']
-        if supp_url:
+        if has_supp or meta.get("supp_url"):
             s_lines.append(f'Supplementary materials: #link("{supp_url}")[{read_el}]')
-        if peer_url:
+        if has_peer or meta.get("peer_review_url"):
             s_lines.append(f'Transparent peer-review: #link("{peer_url}")[{read_el}]')
         supp_block = "#v(0.2cm)\n" + " \\\n".join(s_lines)
 
