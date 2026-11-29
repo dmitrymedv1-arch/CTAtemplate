@@ -929,8 +929,22 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         else '#text(size: 7pt, fill: gray)[[ROR]]'
     )
 
+    def _short_name(auth: dict) -> str:
+        fn = str(auth.get("first_name", "")).strip()
+        mi = str(auth.get("middle_initial", "")).strip()
+        ln = str(auth.get("last_name", "")).strip()
+        if fn or ln:
+            inits = (f"{fn[0].upper()}." if fn else "") + (f"{mi[0].upper()}." if mi else "")
+            return f"{inits} {ln}".strip()
+        parts = str(auth.get("name") or auth.get("full_name") or "").split()
+        if len(parts) >= 2:
+            inits = "".join(f"{p[0].upper()}." for p in parts[:-1] if p)
+            return f"{inits} {parts[-1]}"
+        return " ".join(parts)
+
     author_chunks = []
     corr_emails = []
+    seen_emails = set()
     for idx, a in enumerate(authors):
         raw_name = (
             a.get("name")
@@ -947,12 +961,14 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
         if is_corr:
             aff_letters.append("*")
+            short_n = _short_name(a)
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
-                if em and em not in corr_emails:
-                    corr_emails.append(em)
+                if em and em not in seen_emails:
+                    seen_emails.add(em)
+                    corr_emails.append((em, short_n))
 
-        sup_str = f'#super("{", ".join(aff_letters)}")' if aff_letters else ""
+        sup_str = f'#super("{", ".join(aff_letters)}");' if aff_letters else ""
 
         orcid_val = str(a.get("orcid", "")).strip()
         orcid_str = ""
@@ -978,7 +994,10 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
             aff_lines.append(f"*{letter}:* {text_aff}{ror_part}")
 
     if corr_emails:
-        em_links = ", ".join([f'#link("mailto:{e}")[{escape_typst(e)}]' for e in corr_emails])
+        em_links = ", ".join([
+            f'#link("mailto:{e}")[{escape_typst(e)}]' + (f' ({escape_typst(sn)})' if sn else '')
+            for e, sn in corr_emails
+        ])
         aff_lines.append(f"*\\* Corresponding author:* {em_links}")
 
     aff_block = " \\\n".join(aff_lines)
