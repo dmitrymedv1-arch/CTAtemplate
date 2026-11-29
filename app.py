@@ -2217,69 +2217,52 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
   )
   let heights = items.map(it => measure(width: col_w, it).height + 4.5pt)
   let full_page_h = page.height - 3.9cm
-
-  // 1. Заполняем все предшествующие полные страницы (если References занимает >1 страницы)
-  let idx = 0
   let n = items.len()
-  let cur_avail = avail.height
-  let pages = ()
 
+  // Проматываем все полные страницы до последней
+  let idx = 0
+  let cur_avail = avail.height
   while idx < n {{
     let rem_h = heights.slice(idx).sum()
     if rem_h <= cur_avail * 2 {{
-      // Остаток умещается на текущей странице — балансируем его пополам
-      let half_h = rem_h / 2
-      let acc = 0pt
-      let split = idx + 1
-      while split < n {{
-        let next_acc = acc + heights.at(split - 1)
-        if calc.abs(next_acc - half_h) <= calc.abs(acc - half_h) {{
-          acc = next_acc
-          split += 1
-        }} else {{
-          break
-        }}
-      }}
-      let left_items = items.slice(idx, split)
-      let right_items = items.slice(split, n)
-      pages.push(grid(
-        columns: (1fr, 1fr),
-        gutter: 14pt,
-        align: (left + top, left + top),
-        [#left_items.join()],
-        [#right_items.join()],
-      ))
-      idx = n
-    }} else {{
-      // Ссылки не помещаются на текущую страницу целиком — набиваем левую и правую колонки текущей страницы до низа
-      let acc_l = 0pt
-      let mid = idx
-      while mid < n and acc_l + heights.at(mid) <= cur_avail {{
-        acc_l += heights.at(mid)
-        mid += 1
-      }}
-      if mid == idx {{ mid += 1 }}
-
-      let acc_r = 0pt
-      let end_p = mid
-      while end_p < n and acc_r + heights.at(end_p) <= cur_avail {{
-        acc_r += heights.at(end_p)
-        end_p += 1
-      }}
-      let left_items = items.slice(idx, mid)
-      let right_items = items.slice(mid, end_p)
-      pages.push(grid(
-        columns: (1fr, 1fr),
-        gutter: 14pt,
-        align: (left + top, left + top),
-        [#left_items.join()],
-        [#right_items.join()],
-      ))
-      idx = end_p
-      cur_avail = full_page_h
+      break
     }}
+    let acc = 0pt
+    while idx < n and acc + heights.at(idx) <= cur_avail * 2 {{
+      acc += heights.at(idx)
+      idx += 1
+    }}
+    if idx == 0 {{ idx = 1 }}
+    cur_avail = full_page_h
   }}
-  pages.join()
+
+  // На последней странице находим середину оставшегося списка и ставим #colbreak()
+  let out = ()
+  if idx < n - 1 {{
+    let rem_h = heights.slice(idx).sum()
+    let half_h = rem_h / 2
+    let acc = 0pt
+    let split = idx + 1
+    while split < n {{
+      let next_acc = acc + heights.at(split - 1)
+      if calc.abs(next_acc - half_h) <= calc.abs(acc - half_h) {{
+        acc = next_acc
+        split += 1
+      }} else {{
+        break
+      }}
+    }}
+    for i in range(n) {{
+      if i == split {{
+        out.push(colbreak())
+      }}
+      out.push(items.at(i))
+    }}
+  }} else {{
+    out = items
+  }}
+
+  columns(2, gutter: 14pt, out.join())
 }})
 '''
 
