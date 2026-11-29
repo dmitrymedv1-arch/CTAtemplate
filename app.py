@@ -828,8 +828,15 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 def resolve_asset(*rel_paths: str) -> str:
     for rel in rel_paths:
         abs_p = os.path.join(BASE_DIR, rel)
-        if os.path.exists(abs_p):
-            return rel.replace("\\", "/")
+        if os.path.exists(abs_p) and os.path.getsize(abs_p) > 0:
+            if abs_p.lower().endswith(".svg"):
+                return rel.replace("\\", "/")
+            try:
+                with Image.open(abs_p) as im:
+                    im.verify()
+                return rel.replace("\\", "/")
+            except Exception:
+                continue
     return ""
 
 def render_typst_page1_header(theme: dict, meta: dict) -> str:
@@ -1873,8 +1880,13 @@ def render_tab_media_and_tables():
             st.session_state.typst_source = typ_src
             try:
                 st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
+                st.success("PDF успешно собран!")
             except Exception as e:
-                st.error(f"Ошибка компиляции Typst: {e}")
+                err_text = str(e)
+                # Вырезаем сам текст ошибки (в typst-py он идёт в конце или в строках с error:)
+                err_lines = [l for l in err_text.splitlines() if "error:" in l.lower() or "warning:" in l.lower() or "hint:" in l.lower() or "┌─" in l or "│" in l]
+                short_err = "\n".join(err_lines[:15]) if err_lines else err_text[-1000:]
+                st.error(f"Ошибка компиляции Typst:\n{short_err}")
 
         if st.session_state.pdf_bytes:
             render_pdf_context_pages(st.session_state.pdf_bytes, f"{chosen_item} •")
