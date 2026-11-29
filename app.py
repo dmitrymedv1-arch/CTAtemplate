@@ -1026,18 +1026,19 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
 
 
 def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str, valid_ref_count: int) -> str:
-    span = fig.get("span", "1 колонка")
+    width_cm = float(fig.get("width_cm", 8.5 if is_two_col else 14.0))
+    width_val = f"{width_cm:.1f}cm"
     pos = fig.get("position", "top")
     if pos not in ("top", "bottom"):
         pos = "top"
     img_path = fig.get("path", "")
     raw_cap = escape_typst(fig.get("caption", ""))
     cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
-    img_el = f'image("{img_path}", width: 100%)' if (img_path and os.path.exists(img_path)) else 'box(width: 100%, height: 3cm, stroke: 0.5pt)[Missing image]'
+    img_el = f'image("{img_path}", width: {width_val})' if (img_path and os.path.exists(img_path)) else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing image]'
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
     if is_two_col:
-        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
+        scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
         return f'''
 #figure(
   {img_el},
@@ -1047,7 +1048,6 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
 ) <fig-{fig_num}>
 '''
     else:
-        width_val = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
         return f'''
 #place({pos}, float: true, align(center)[
   #block(width: {width_val})[
@@ -1543,11 +1543,13 @@ def render_tab_media_and_tables():
     is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
     span_opts = ["1 колонка", "2 колонки (вся ширина)"] if is_two_col else ["14 см", "18 см (широкий)"]
 
+    default_fig_w = 8.5 if is_two_col else 14.0
+
     with st.form("form_add_figure"):
         st.subheader("Добавить рисунок / схему")
         fig_file = st.file_uploader("Файл (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
         c1, c2 = st.columns(2)
-        f_span = c1.selectbox("Расположение по ширине", span_opts)
+        f_width = c1.number_input("Ширина рисунка (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
         f_pos = c2.selectbox("Позиция на странице (исключает разрыв текста)", ["top", "bottom"])
         f_cap = st.text_input("Подпись (без 'Figure N.', только текст подписи)")
 
@@ -1557,10 +1559,9 @@ def render_tab_media_and_tables():
                 if not ok_dpi and dpi_val > 0:
                     st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
                 path = save_uploaded_asset(fig_file)
-                norm_span = "2 колонки (вся ширина)" if ("2 колонки" in f_span or "18 см" in f_span) else "1 колонка"
                 st.session_state.figures.append({
                     "path": path,
-                    "span": norm_span,
+                    "width_cm": round(float(f_width), 1),
                     "position": f_pos,
                     "caption": f_cap,
                 })
@@ -1572,9 +1573,8 @@ def render_tab_media_and_tables():
             for idx, fig in enumerate(st.session_state.figures):
                 c1, c2, c3 = st.columns([2, 1, 1])
                 fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig["caption"], key=f"fc_{idx}")
-                s_idx = 1 if fig["span"] == "2 колонки (вся ширина)" else 0
-                f_sp = c2.selectbox(f"Ширина Fig {idx + 1}", span_opts, index=s_idx, key=f"fs_{idx}")
-                fig["span"] = "2 колонки (вся ширина)" if ("2 колонки" in f_sp or "18 см" in f_sp) else "1 колонка"
+                curr_w = float(fig.get("width_cm", default_fig_w))
+                fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
                 fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig["position"] == "top" else 1, key=f"fp_{idx}")
             if st.form_submit_button("Apply (Обновить рисунки)"):
                 st.success("Настройки рисунков обновлены.")
