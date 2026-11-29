@@ -1904,12 +1904,13 @@ def render_tab_media_and_tables():
             )
             st.session_state.typst_source = typ_src
             try:
-                st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
+                clean_typ = sanitize_typst_source(typ_src)
+                st.session_state.typst_source = clean_typ
+                st.session_state.pdf_bytes = compile_typst_to_pdf(clean_typ)
                 st.success("PDF успешно собран!")
             except Exception as e:
-                msg = str(e)
-                st.error("Детали ошибки компилятора Typst:")
-                st.code(msg, language="text")
+                st.error("Ошибка компиляции Typst:")
+                st.code(repr(e) + "\n\n" + str(e), language="text")
 
         if st.session_state.pdf_bytes:
             render_pdf_context_pages(st.session_state.pdf_bytes, f"{chosen_item} •")
