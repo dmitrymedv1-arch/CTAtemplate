@@ -1054,13 +1054,17 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
 '''
     else:
         return f'''
-#place({pos}, float: true, align(center)[
-  #block(width: 14cm)[
-    #align(center)[#{img_el}]
-    #v(0.15cm)
-    #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-  ] <fig-{fig_num}>
-])
+#place({pos}, float: true)[
+  #block(width: 100%)[
+    #align(center)[
+      #block(width: 14cm)[
+        #align(center)[#{img_el}]
+        #v(0.15cm)
+        #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+      ] <fig-{fig_num}>
+    ]
+  ]
+]
 '''
 
 
@@ -1085,7 +1089,7 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
 
     table_core = f'''
 #block[
-  #align(left)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]
+  #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
   #v(0.1cm)
   #table(
     columns: ({", ".join(["1fr"] * ncols)}),
@@ -1110,7 +1114,15 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
         return f'#place({pos}, float: true{scope_arg})[{table_core}]'
     else:
         w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
-        return f'#place({pos}, float: true, align(center)[#block(width: {w})[{table_core}]])'
+        return f'''
+#place({pos}, float: true)[
+  #block(width: 100%)[
+    #align(center)[
+      #block(width: {w})[{table_core}]
+    ]
+  ]
+]
+'''
 
 
 def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: list[dict], tables: list[dict]) -> str:
@@ -1186,7 +1198,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             out.append(wrap_w(p))
 
             raw = b["raw_text"]
-            for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)\b", raw, re.IGNORECASE):
+            for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
                 fn = int(m.group(1))
                 if fn in valid_figs and fn not in placed_figs:
                     placed_figs.add(fn)
