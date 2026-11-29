@@ -1479,7 +1479,8 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
     #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
   ]
 ]
-#show outline.entry: it => text(size: 8.5pt, hyphenate: false)[#it]
+#show outline.entry: set text(size: 8.5pt, hyphenate: false)
+#show outline.entry.where(level: 1): set text(weight: "bold")
 '''
 
 
