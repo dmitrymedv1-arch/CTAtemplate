@@ -1060,7 +1060,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     ]
     #v(0.15cm)
     #text(size: 7.5pt, fill: rgb("{primary}"))[
-      © {year}, the Authors. This article is published in open access under the terms and conditions of the Creative Commons Attribution (CC BY) license (#link("http://creativecommons.org/licenses/by/4.0/")[http://creativecommons.org/licenses/by/4.0/]).
+      © {year}, the Authors. This article is published in open access under the terms and conditions of the Creative Commons Attribution (CC BY) license (#link("http://creativecommons.org/licenses/by/4.0/")[http://creativecommons.org/licenses/by/4.0/]), which permits unrestricted reuse of the work in any medium provided the original work is properly cited.
     ]
   ],
   [
