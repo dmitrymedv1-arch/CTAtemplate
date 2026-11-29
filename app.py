@@ -1171,53 +1171,73 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     if not rows:
         return ""
     ncols = max(len(r) for r in rows)
+    padded_rows = [r + [""] * (ncols - len(r)) for r in rows]
+
+    # Умный расчёт ширин колонок: короткие числовые колонки по содержимому (auto), длинные текстовые растягиваются (fr)
+    col_max_lens = []
+    for c_idx in range(ncols):
+        max_len = max((len(str(r[c_idx]).strip()) for r in padded_rows), default=1)
+        col_max_lens.append(max(max_len, 1))
+
+    long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
+    if not long_cols:
+        # Если длинных колонок нет, растягиваем самую длинную колонку, остальные по содержимому (если колонок >= 3)
+        if ncols >= 3:
+            max_i = col_max_lens.index(max(col_max_lens))
+            col_specs = ["1fr" if i == max_i else "auto" for i in range(ncols)]
+        else:
+            col_specs = ["1fr"] * ncols
+    else:
+        col_specs = [
+            f"{max(1, round(col_max_lens[i] / 15))}fr" if i in long_cols else "auto"
+            for i in range(ncols)
+        ]
+
     cells_typ = []
-    for r_idx, row in enumerate(rows):
-        padded = row + [""] * (ncols - len(row))
-        for c in padded:
+    for r_idx, row in enumerate(padded_rows):
+        for c in row:
             txt = bind_units_nbsp(escape_typst(c))
             cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
+
     raw_cap = escape_typst(tbl.get("caption", ""))
     cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
     footnote = bind_units_nbsp(escape_typst(tbl.get("footnote", "")))
-    fn_block = f'#text(size: 8pt)[{footnote}]' if footnote else ""
+    fn_block = (
+        f'#align(left)[#par(justify: false, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8pt)[{footnote}]]]'
+        if footnote
+        else ""
+    )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
 
-    table_core = f'''
-#block[
-  #align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-  #v(0.12cm)
-  #table(
-    columns: ({", ".join(["1fr"] * ncols)}),
-    stroke: (x, y) => (
-      top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-      bottom: if y == {len(rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-    ),
-    fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
-    inset: 4pt,
-    {", ".join(cells_typ)}
-  )
-  #align(left)[{fn_block}]
-] <tbl-{tbl_num}>
-'''
-    pos = tbl.get("position", "top")
-    if pos not in ("top", "bottom"):
-        pos = "top"
-    span = tbl.get("span", "1 колонка")
-
-    if is_two_col:
-        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
-        return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
-    else:
-        w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
-        return f'''
-#place({pos}, float: true, clearance: 16pt)[
-  #block(width: 100%)[
-    #align(center)[
-      #block(width: {w})[{table_core}]
+    stack_items = [
+        f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]',
+        f'''block(width: 100%)[
+      #set text(size: 8.5pt, hyphenate: false)
+      #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
+      #table(
+        columns: ({", ".join(col_specs)}),
+        align: left + top,
+        stroke: (x, y) => (
+          top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+          bottom: if y == {len(padded_rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+        ),
+        fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
+        inset: (x: 4pt, y: 3pt),
+        {", ".join(cells_typ)}
+      )
+    ]''',
     ]
-  ]
-]
+    if fn_block:
+        stack_items.append(fn_block)
+
+    table_core = f'''
+#block(width: 100%)[
+  #stack(
+    dir: ttb,
+    spacing: 0.12cm,
+    {",\n    ".join(stack_items)}
+  )
+] <tbl-{tbl_num}>
 '''
 
 
