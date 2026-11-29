@@ -1123,7 +1123,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     placed_figs, placed_tbls = set(), set()
     out = [
         '#set text(hyphenate: true)',
-        '#set par(justify: true, leading: 0.6em, first-line-indent: (amount: 0.5cm, all: true))',
+        '#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)',
     ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
@@ -1180,7 +1180,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 ]'''
             out.append(wrap_w(h))
         elif role == "Body text":
-            p = f'#block(above: 2pt, below: 2pt)[{txt}]'
+            p = f'#block(above: 2pt, below: 2pt)[#h(1.0cm){txt}]'
             out.append(wrap_w(p))
 
             raw = b["raw_text"]
