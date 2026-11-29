@@ -2208,62 +2208,41 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 #v(-0.2cm)
 #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
 #v(0.15cm)
-#layout(avail => {{
+#context {{
   set text(size: 8pt, hyphenate: false)
   set par(justify: true, leading: 0.48em)
-  let col_w = (avail.width - 14pt) / 2
   let items = (
     {items_array}
   )
-  let heights = items.map(it => measure(width: col_w, it).height + 4.5pt)
-  let full_page_h = page.height - 3.9cm
   let n = items.len()
+  let last_lbl = label("ref-" + str(n))
+  let last_targets = query(last_lbl)
 
-  // Проматываем все полные страницы до последней
-  let idx = 0
-  let cur_avail = avail.height
-  while idx < n {{
-    let rem_h = heights.slice(idx).sum()
-    if rem_h <= cur_avail * 2 {{
-      break
-    }}
-    let acc = 0pt
-    while idx < n and acc + heights.at(idx) <= cur_avail * 2 {{
-      acc += heights.at(idx)
-      idx += 1
-    }}
-    if idx == 0 {{ idx = 1 }}
-    cur_avail = full_page_h
-  }}
-
-  // На последней странице находим середину оставшегося списка и ставим #colbreak()
-  let out = ()
-  if idx < n - 1 {{
-    let rem_h = heights.slice(idx).sum()
-    let half_h = rem_h / 2
-    let acc = 0pt
-    let split = idx + 1
-    while split < n {{
-      let next_acc = acc + heights.at(split - 1)
-      if calc.abs(next_acc - half_h) <= calc.abs(acc - half_h) {{
-        acc = next_acc
-        split += 1
-      }} else {{
-        break
-      }}
-    }}
+  let split_idx = none
+  if last_targets.len() > 0 {{
+    let last_page = last_targets.first().location().page()
+    let on_last = ()
     for i in range(n) {{
-      if i == split {{
-        out.push(colbreak())
+      let q = query(label("ref-" + str(i + 1)))
+      if q.len() > 0 and q.first().location().page() == last_page {{
+        on_last.push(i)
       }}
-      out.push(items.at(i))
     }}
-  }} else {{
-    out = items
+    if on_last.len() >= 2 {{
+      let half_cnt = calc.ceil(on_last.len() / 2)
+      split_idx = on_last.at(half_cnt)
+    }}
   }}
 
+  let out = ()
+  for i in range(n) {{
+    if split_idx != none and i == split_idx {{
+      out.push(colbreak())
+    }}
+    out.push(items.at(i))
+  }}
   columns(2, gutter: 14pt, out.join())
-}})
+}}
 '''
 
 
