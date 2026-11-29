@@ -1494,6 +1494,13 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     raw_doc = raw_doc.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
     raw_doc = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
     raw_doc = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", raw_doc)
+    # Экранируем фигурные скобки внутри текстовых абзацев #block(above: 2pt, below: 2pt)[...]
+    raw_doc = re.sub(
+        r"(#block\(above: 2pt, below: 2pt\)\[#h\(1\.0cm\))(.*?)(\]\])",
+        lambda m: m.group(1) + m.group(2).replace("{", r"\{").replace("}", r"\}") + m.group(3),
+        raw_doc,
+        flags=re.DOTALL,
+    )
     return raw_doc
 
 
