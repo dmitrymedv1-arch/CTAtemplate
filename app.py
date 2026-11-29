@@ -2144,6 +2144,14 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     # 4.2. Запрещаем перенос строки внутри отрицательных верхних индексов (#super("–2") -> #super("−2"))
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
+    # 4.3. Заменяем команды mitex, вызывающие unknown symbol modifier в Typst 0.14, на Unicode
+    def _fix_mitex_symbols(m):
+        s = m.group(0)
+        s = s.replace(r"\\left\\langle", "⟨").replace(r"\\right\\rangle", "⟩")
+        s = s.replace(r"\\langle", "⟨").replace(r"\\rangle", "⟩")
+        s = s.replace(r"\\rightleftharpoons", "⇌")
+        return s
+    src = re.sub(r'#(?:mitex|mi)\(".*?"\)', _fix_mitex_symbols, src)
 
     # 5. Проверка всех #image("...")
     def _check_img(m):
