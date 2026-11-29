@@ -1081,7 +1081,6 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
       {supp_block}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Sustainable Development Goals] \\
-      No. {escape_typst(sdg_num)} \\
       #v(0.1cm)
       {sdg_el}
     ]
