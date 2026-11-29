@@ -730,7 +730,15 @@ def clean_mathtype_latex(raw_str: str) -> str:
     )
     s = re.sub(r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)", r"\1", s)
 
-    # 4. Мелкие правки совместимости с mitex/KaTeX
+    # 4. Устаревшие шрифтовые макросы LaTeX 2.09 из MathType:
+    # {\mathop{\rm R}\nolimits} -> \mathrm{R}
+    s = re.sub(r"\{\s*\\mathop\{\\rm\s+([^{}]+)\}\\nolimits\s*\}", r"\\mathrm{\1}", s)
+    s = re.sub(r"\\mathop\{\\rm\s+([^{}]+)\}\\nolimits", r"\\mathrm{\1}", s)
+    s = re.sub(r"\{\\rm\s+([^{}]+)\}", r"\\mathrm{\1}", s)
+    s = re.sub(r"\{\\bf\s+([^{}]+)\}", r"\\mathbf{\1}", s)
+    s = re.sub(r"\{\\it\s+([^{}]+)\}", r"\\mathit{\1}", s)
+
+    # 5. Мелкие правки совместимости с mitex/KaTeX
     s = re.sub(r"\\kai\b", r"\\kappa", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
