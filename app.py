@@ -1492,11 +1492,36 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     return "\n".join(parts)
 
 
-@st.cache_data
+def sanitize_typst_source(src: str) -> str:
+    # 1. Убираем недопустимый escape \~ (в Typst тильда пишется просто как ~ или #sym.tilde.op)
+    src = src.replace(r"\~", "~")
+    # 2. Убираем невидимые пробелы нулевой ширины из Word
+    src = src.replace("\u200b", "").replace("\ufeff", "")
+    # 3. Заменяем сырые _X_ на #emph[X], чтобы одиночные подчёркивания не ломали парсер
+    src = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", src)
+    # 4. Проверяем все #image("...") — если файл битый или SVG под видом PNG, меняем на рамку-заглушку
+    def _check_img(m):
+        full_call, img_path = m.group(0), m.group(1)
+        abs_p = os.path.join(BASE_DIR, img_path) if not os.path.isabs(img_path) else img_path
+        if not os.path.exists(abs_p) or os.path.getsize(abs_p) == 0:
+            return '#box(stroke: 0.5pt, inset: 3pt)[IMG]'
+        if not abs_p.lower().endswith(".svg"):
+            try:
+                with Image.open(abs_p) as im:
+                    im.verify()
+            except Exception:
+                return '#box(stroke: 0.5pt, inset: 3pt)[IMG]'
+        return full_call
+
+    src = re.sub(r'#image\("([^"]+)"[^)]*\)', _check_img, src)
+    return src
+
+
 def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
+    clean_source = sanitize_typst_source(typst_source)
     build_file = "_temp_build.typ"
     with open(build_file, "w", encoding="utf-8") as f:
-        f.write(typst_source)
+        f.write(clean_source)
     font_paths = [font_dir] if os.path.isdir(font_dir) else []
     return typst.compile(build_file, font_paths=font_paths)
 
