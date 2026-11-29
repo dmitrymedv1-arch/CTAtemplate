@@ -1915,7 +1915,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             out.append(wrap_w(h))
         elif role == "Body text":
             ab_sp = "5pt" if is_two_col else "2pt"
-            p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(1.0cm);{txt}]'
+            p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]'
             out.append(wrap_w(p))
 
             raw = b["raw_text"]
