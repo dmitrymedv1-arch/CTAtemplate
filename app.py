@@ -986,7 +986,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     #block(fill: rgb("{bg_tint}"), inset: 10pt, width: 100%)[
       #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Abstract]
       #v(0.15cm)
-      #text(size: 9pt)[{abstract_text}]
+      #par(first-line-indent: (amount: 1.0cm, all: true))[#text(size: 9pt)[{abstract_text}]]
       #v(0.3cm)
       #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
       #v(0.1cm)
@@ -1123,7 +1123,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     placed_figs, placed_tbls = set(), set()
     out = [
         '#set text(hyphenate: true)',
-        '#set par(justify: true, leading: 0.6em, first-line-indent: (amount: 0.5cm, all: true))',
+        '#set par(justify: true, leading: 0.6em, first-line-indent: (amount: 1.0cm, all: true))',
     ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
