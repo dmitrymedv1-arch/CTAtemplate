@@ -1121,48 +1121,66 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
 
     placed_figs, placed_tbls = set(), set()
-    out = ['#set text(hyphenate: true)']
+    out = [
+        '#set text(hyphenate: true)',
+        '#set par(justify: true, leading: 0.6em, first-line-indent: (amount: 0.5cm, all: true))',
+    ]
     eq_counter = 1
+    h1_num, h2_num, h3_num = 0, 0, 0
 
     def wrap_w(content: str) -> str:
-        return content if is_two_col else f"#align(center)[#block(width: 14cm)[{content}]]"
+        return content if is_two_col else f"#align(center)[#block(width: 14cm)[#align(left)[{content}]]]"
 
     for b in blocks:
         role = b["role"]
         txt = process_text_crossrefs(b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count)
 
         if role == "H1 (Section)":
+            h1_num += 1
+            h2_num, h3_num = 0, 0
+            clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
             h = f'''
-#block(above: 8pt, below: 4pt, width: 100%)[
+#block(above: 10pt, below: 4pt, width: 100%)[
   #align(left)[
-    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
+    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
         elif role == "H2 (Subsection)":
+            if h1_num == 0:
+                h1_num = 1
+            h2_num += 1
+            h3_num = 0
+            clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
             h = f'''
-#block(above: 6pt, below: 3pt, width: 100%)[
+#block(above: 8pt, below: 3pt, width: 100%)[
   #align(left)[
-    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
+    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
         elif role == "H3 (Sub-subsection)":
+            if h1_num == 0:
+                h1_num = 1
+            if h2_num == 0:
+                h2_num = 1
+            h3_num += 1
+            clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
             h = f'''
-#block(above: 5pt, below: 3pt, width: 100%)[
+#block(above: 6pt, below: 3pt, width: 100%)[
   #align(left)[
-    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
+    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
         elif role == "Body text":
-            p = f'#block(above: 3pt, below: 3pt)[#par(first-line-indent: 0.5cm)[{txt}]]'
+            p = f'#block(above: 2pt, below: 2pt)[{txt}]'
             out.append(wrap_w(p))
 
             raw = b["raw_text"]
