@@ -1047,20 +1047,22 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
         return f'''
 #figure(
   {img_el},
-  caption: [#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
+  caption: [#align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]],
   supplement: none,
-  placement: {pos}{scope_arg}
+  placement: {pos}{scope_arg},
+  gap: 0.25cm
 ) <fig-{fig_num}>
 '''
     else:
         return f'''
-#place({pos}, float: true)[
+#place({pos}, float: true, clearance: 16pt)[
   #block(width: 100%)[
     #align(center)[
       #block(width: 14cm)[
         #align(center)[#{img_el}]
         #v(0.15cm)
-        #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+        #align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+        #v(0.15cm)
       ] <fig-{fig_num}>
     ]
   ]
@@ -1089,8 +1091,8 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
 
     table_core = f'''
 #block[
-  #align(left)[#par(justify: true, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-  #v(0.1cm)
+  #align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+  #v(0.12cm)
   #table(
     columns: ({", ".join(["1fr"] * ncols)}),
     stroke: (x, y) => (
@@ -1111,11 +1113,11 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
-        return f'#place({pos}, float: true{scope_arg})[{table_core}]'
+        return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
     else:
         w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
         return f'''
-#place({pos}, float: true)[
+#place({pos}, float: true, clearance: 16pt)[
   #block(width: 100%)[
     #align(center)[
       #block(width: {w})[{table_core}]
