@@ -678,6 +678,62 @@ def decode_mathtype_ole_to_latex(ole_bytes: bytes) -> str:
     except Exception:
         return ""
 
+def clean_mathtype_latex(raw_str: str) -> str:
+    if not raw_str:
+        return ""
+    s = str(raw_str).strip()
+
+    # 1. Если вставлен блок из MathType с \[ ... \] или $$ ... $$ — извлекаем только содержимое внутри
+    m_disp = re.search(r"\\\[(.*?)\\\]", s, flags=re.DOTALL)
+    if m_disp:
+        s = m_disp.group(1)
+    else:
+        m_dd = re.search(r"\$\$(.*?)\$\$", s, flags=re.DOTALL)
+        if m_dd:
+            s = m_dd.group(1)
+        else:
+            # Убираем строки комментариев MathType и хвостовой % MathType!End!...
+            s = re.sub(r"%\s*MathType!.*?(?=\n|$)", "", s)
+            s = re.sub(r"(?m)^\s*%.*$", "", s)
+            s = s.strip()
+            if s.startswith("$") and s.endswith("$") and len(s) >= 2:
+                s = s[1:-1]
+
+    # 2. Заменяем устаревший макрос обратимой стрелки MathType на \rightleftharpoons
+    s = re.sub(
+        r"\\mathbin\{\\lower[^}]*\\hbox\{\$\\buildrel\\textstyle\\rightarrow\\over\s*\{\\smash\{\\leftarrow\}\\vphantom\{_\{\\vbox[^}]*\{\\vss\}\}\}\}\$\}\}",
+        r"\\rightleftharpoons",
+        s,
+        flags=re.DOTALL,
+    )
+
+    # 3. Заменяем \mathop \rightleftharpoons \limits^K -> \overset{K}{\rightleftharpoons}
+    s = re.sub(
+        r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)\s*\\limits\s*\^(\{[^{}]*\}|\\\w+|\S)\s*_(\{[^{}]*\}|\\\w+|\S)",
+        r"\\underset{\3}{\\overset{\2}{\1}}",
+        s,
+    )
+    s = re.sub(
+        r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)\s*\\limits\s*_(\{[^{}]*\}|\\\w+|\S)\s*\^(\{[^{}]*\}|\\\w+|\S)",
+        r"\\underset{\2}{\\overset{\3}{\1}}",
+        s,
+    )
+    s = re.sub(
+        r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)\s*\\limits\s*\^(\{[^{}]*\}|\\\w+|\S)",
+        r"\\overset{\2}{\1}",
+        s,
+    )
+    s = re.sub(
+        r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)\s*\\limits\s*_(\{[^{}]*\}|\\\w+|\S)",
+        r"\\underset{\2}{\1}",
+        s,
+    )
+    s = re.sub(r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)", r"\1", s)
+
+    # 4. Мелкие правки совместимости с mitex/KaTeX
+    s = re.sub(r"\\kai\b", r"\\kappa", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
 
 def _extract_mathtype_latex_from_object(obj_el, rels) -> tuple[bool, str]:
     ole_el = obj_el.find(".//{urn:schemas-microsoft-com:office:office}OLEObject")
@@ -1765,9 +1821,8 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
 def _inject_inline_maths(txt: str, inline_maths: list[dict]) -> str:
     for im in inline_maths:
         ph = f"@@INLINEMATH_{im['idx']}@@"
-        raw_ltx = str(im.get("latex", "")).strip()
+        raw_ltx = clean_mathtype_latex(im.get("latex", ""))
         if raw_ltx:
-            raw_ltx = re.sub(r"\\kai\b", r"\\kappa", raw_ltx)
             ltx_esc = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
             txt = txt.replace(ph, f'#mi("{ltx_esc}");')
         else:
@@ -1867,9 +1922,8 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 
         elif role == "Equation":
             eq_lbl = str(b.get("eq_label", eq_counter)).strip()
-            raw_ltx = str(b.get("latex", "")).strip()
+            raw_ltx = clean_mathtype_latex(b.get("latex", ""))
             if raw_ltx:
-                raw_ltx = re.sub(r"\\kai\b", r"\\kappa", raw_ltx)
                 latex_src = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
                 eq_body = f'#mitex("{latex_src}")'
             else:
@@ -2480,12 +2534,14 @@ def render_tab_media_and_tables():
                     st.warning(f"⚠️ Уравнение ({lbl_val}) [абзац #{b['id']}] не распознано автоматически — вставьте LaTeX ниже:")
                 c1, c2 = st.columns([1, 4])
                 b["eq_label"] = c1.text_input("Номер (напр. 1, 3a)", value=lbl_val, key=f"eq_lbl_{b['id']}")
-                b["latex"] = c2.text_input(f"LaTeX уравнения ({lbl_val}) [#{b['id']}]", value=ltx_val, key=f"eq_ltx_{b['id']}")
+                raw_in = c2.text_input(f"LaTeX уравнения ({lbl_val}) [#{b['id']}]", value=ltx_val, key=f"eq_ltx_{b['id']}")
+                b["latex"] = clean_mathtype_latex(raw_in)
                 if b["latex"].strip():
                     st.latex(b["latex"])
             if st.form_submit_button("Apply (Сохранить уравнения)", type="primary"):
                 for b in eq_blocks:
-                    b["math_failed"] = not bool(str(b.get("latex", "")).strip())
+                    b["latex"] = clean_mathtype_latex(b.get("latex", ""))
+                    b["math_failed"] = not bool(b["latex"].strip())
                 st.success("Уравнения и их нумерация сохранены.")
     else:
         st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 4 или загрузите .docx с формулами Word/MathType.")
@@ -2504,11 +2560,12 @@ def render_tab_media_and_tables():
                     for im in b["inline_maths"]:
                         im_ltx = str(im.get("latex", "")).strip()
                         prefix = "⚠️ " if not im_ltx else ""
-                        im["latex"] = st.text_input(
+                        raw_inl = st.text_input(
                             f"{prefix}Строчная формула #{im['idx'] + 1} (абзац #{b['id']})",
                             value=im_ltx,
                             key=f"inl_m_{b['id']}_{im['idx']}",
                         )
+                        im["latex"] = clean_mathtype_latex(raw_inl)
                 if st.form_submit_button("Apply (Сохранить строчные формулы)", type="primary"):
                     for b in blocks_with_inline:
                         for im in b["inline_maths"]:
