@@ -8,15 +8,17 @@ import io
 import re
 import copy
 import struct
+import zipfile
 import datetime
 import qrcode
 import docx
+from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 import typst
 from PIL import Image
 
 try:
-    import fitz  # pymupdf
+    import fitz
     HAS_PYMUPDF = True
 except ImportError:
     HAS_PYMUPDF = False
@@ -137,6 +139,7 @@ def init_session_state():
             "available_online": today.isoformat(),
             "has_supp": False,
             "has_peer_review": False,
+            "include_toc": False,
             "sdg_number": 7,
         }
 
@@ -299,7 +302,6 @@ def escape_typst(text: str) -> str:
 
 
 def bind_units_nbsp(typst_text: str) -> str:
-    # Неразрывный пробел между числом и единицей измерения (включая составные вида mW cm-2, L mol-1 h-1)
     def _repl_unit(m):
         num = m.group(1)
         unit_chain = re.sub(r"\s+", "~", m.group(2).strip())
@@ -310,13 +312,12 @@ def bind_units_nbsp(typst_text: str) -> str:
         _repl_unit,
         typst_text,
     )
-    # Неразрывный пробел после знаков ±, ×, =, <, > перед числом
     txt = re.sub(r"([±×=]|\\<|\\>)\s+(\d)", r"\1~\2", txt)
     return txt
 
 
 # ==============================================================================
-# МОДУЛЬ ДЕКОДИРОВАНИЯ MATHTYPE (MTEF -> LaTeX) И OMML
+# МОДУЛЬ ДЕКОДИРОВАНИЯ MATHTYPE (MTEF -> LaTeX), OMML И СНОСОК DOCX
 # ==============================================================================
 class _MTEFReader:
     def __init__(self, data: bytes):
@@ -345,9 +346,7 @@ class _MTEFReader:
 
     def read_mtef_uint(self) -> int:
         b = self.read_u8()
-        if b < 255:
-            return b
-        return self.read_u16()
+        return b if b < 255 else self.read_u16()
 
     def read_cstr(self) -> str:
         start = self.pos
@@ -372,13 +371,11 @@ class _MTEFReader:
         if self.length < 6:
             return ""
         mtef_ver = self.read_u8()
-        self.read_u8()  # platform
-        self.read_u8()  # product
-        self.read_u8()  # product version
-        self.read_u8()  # product subversion
+        for _ in range(4):
+            self.read_u8()
         if mtef_ver >= 5:
-            self.read_cstr()  # application key (e.g. DSMT7)
-            self.read_u8()    # equation options
+            self.read_cstr()
+            self.read_u8()
         elif mtef_ver < 3:
             return ""
         return self._read_record_list(mtef_ver).strip()
@@ -386,7 +383,6 @@ class _MTEFReader:
     def _mtcode_to_latex(self, code: int) -> str:
         if code == 0:
             return ""
-        # Private Use Area / MathType special spaces
         if code in (0xEF01, 0xEF02, 0xEF03, 0xEF04, 0xEF05, 0x00A0):
             return " "
         if 0xE000 <= code <= 0xF8FF:
@@ -401,21 +397,21 @@ class _MTEFReader:
     def _apply_embell(self, base: str, embells: list[int]) -> str:
         res = base
         for e in embells:
-            if e == 2:      # single dot
+            if e == 2:
                 res = f"\\dot{{{res}}}"
-            elif e == 3:    # double dot
+            elif e == 3:
                 res = f"\\ddot{{{res}}}"
-            elif e == 5:    # prime
+            elif e == 5:
                 res = f"{res}'"
-            elif e == 6:    # double prime
+            elif e == 6:
                 res = f"{res}''"
-            elif e == 8:    # tilde
+            elif e == 8:
                 res = f"\\tilde{{{res}}}"
-            elif e == 9:    # hat
+            elif e == 9:
                 res = f"\\hat{{{res}}}"
-            elif e == 11:   # right arrow
+            elif e == 11:
                 res = f"\\vec{{{res}}}"
-            elif e == 17:   # bar / overbar
+            elif e == 17:
                 res = f"\\bar{{{res}}}"
         return res
 
@@ -429,7 +425,7 @@ class _MTEFReader:
             rec_type = tag & 0x0F
             if rec_type == 0:
                 break
-            if rec_type == 6:  # EMBELL
+            if rec_type == 6:
                 opts = self.read_u8()
                 if opts & 0x01:
                     self.skip_nudge()
@@ -445,8 +441,7 @@ class _MTEFReader:
             if self.steps > 20000:
                 break
             tag = self.read_u8()
-            rec_type = tag & 0x0F
-            if rec_type == 0:
+            if (tag & 0x0F) == 0:
                 break
             slots.append(self._parse_single_record(tag, mtef_ver))
         return slots
@@ -458,8 +453,7 @@ class _MTEFReader:
             if self.steps > 20000:
                 break
             tag = self.read_u8()
-            rec_type = tag & 0x0F
-            if rec_type == 0:
+            if (tag & 0x0F) == 0:
                 break
             parts.append(self._parse_single_record(tag, mtef_ver))
         return "".join(parts)
@@ -469,142 +463,126 @@ class _MTEFReader:
         if tag >= 16 and mtef_ver >= 5 and tag in (16, 17, 18, 19):
             rec_type = tag
 
-        if rec_type == 1:  # LINE
+        if rec_type == 1:
             opts = self.read_u8()
             if opts & 0x01:
                 self.skip_nudge()
             if opts & 0x04:
-                self.read_u16()  # line spacing
+                self.read_u16()
             if opts & 0x08:
                 self.skip_ruler()
-            if opts & 0x02:  # NULL line
+            if opts & 0x02:
                 return ""
             return self._read_record_list(mtef_ver)
 
-        if rec_type == 2:  # CHAR
+        if rec_type == 2:
             opts = self.read_u8()
             if opts & 0x01:
                 self.skip_nudge()
-            _typeface = self.read_u8()
+            self.read_u8()
             ch_str = ""
             if mtef_ver >= 5:
-                if not (opts & 0x04):  # has MTCode
-                    mtcode = self.read_u16()
-                    ch_str = self._mtcode_to_latex(mtcode)
-                if opts & 0x08:        # 8-bit font position
+                if not (opts & 0x04):
+                    ch_str = self._mtcode_to_latex(self.read_u16())
+                if opts & 0x08:
                     b_ch = self.read_u8()
                     if not ch_str and 32 <= b_ch <= 126:
                         ch_str = chr(b_ch)
-                if opts & 0x10:        # 16-bit font position
+                if opts & 0x10:
                     self.read_u16()
             else:
-                b_ch = self.read_u16()
-                ch_str = self._mtcode_to_latex(b_ch)
-            if opts & 0x02:  # embellishments
-                embells = self._read_embell_list()
-                ch_str = self._apply_embell(ch_str, embells)
+                ch_str = self._mtcode_to_latex(self.read_u16())
+            if opts & 0x02:
+                ch_str = self._apply_embell(ch_str, self._read_embell_list())
             return ch_str
 
-        if rec_type == 3:  # TMPL
+        if rec_type == 3:
             opts = self.read_u8()
             if opts & 0x01:
                 self.skip_nudge()
             selector = self.read_u8()
             var1 = self.read_u8()
             if var1 & 0x80:
-                _var2 = self.read_u8()
+                self.read_u8()
             variation = var1 & 0x7F
-            _tmpl_opts = self.read_u8()
+            self.read_u8()
             slots = self._read_subobjects(mtef_ver)
             s0 = slots[0].strip() if len(slots) > 0 else ""
             s1 = slots[1].strip() if len(slots) > 1 else ""
             s2 = slots[2].strip() if len(slots) > 2 else ""
 
-            if selector == 0:    # angle
+            if selector == 0:
                 return f"\\left\\langle {s0} \\right\\rangle "
-            if selector == 1:    # paren
+            if selector == 1:
                 return f"\\left({s0}\\right)"
-            if selector == 2:    # brace
+            if selector == 2:
                 return f"\\left\\{{{s0}\\right\\}}"
-            if selector == 3:    # bracket
+            if selector == 3:
                 return f"\\left[{s0}\\right]"
-            if selector == 4:    # bar
+            if selector == 4:
                 return f"\\left|{s0}\\right|"
-            if selector == 5:    # double bar
+            if selector == 5:
                 return f"\\left\\|{s0}\\right\\|"
-            if selector == 10:   # root
+            if selector == 10:
                 return f"\\sqrt[{s1}]{{{s0}}}" if (variation == 1 and s1) else f"\\sqrt{{{s0}}}"
-            if selector == 11:   # fraction
+            if selector == 11:
                 return f"\\frac{{{s0}}}{{{s1}}}"
-            if selector == 12:   # underbar
+            if selector == 12:
                 return f"\\underline{{{s0}}}"
-            if selector == 13:   # overbar
+            if selector == 13:
                 return f"\\overline{{{s0}}}"
-            if selector == 14:   # arrow
+            if selector == 14:
                 return f"\\xrightarrow{{{s0}}}"
-            if selector == 15:   # integral
+            if selector in (15, 16, 17):
+                cmd = {15: r"\int", 16: r"\sum", 17: r"\prod"}[selector]
                 sub_s = f"_{{{s1}}}" if s1 else ""
                 sup_s = f"^{{{s2}}}" if s2 else ""
-                return f"\\int{sub_s}{sup_s} {s0}"
-            if selector == 16:   # sum
-                sub_s = f"_{{{s1}}}" if s1 else ""
-                sup_s = f"^{{{s2}}}" if s2 else ""
-                return f"\\sum{sub_s}{sup_s} {s0}"
-            if selector == 17:   # product
-                sub_s = f"_{{{s1}}}" if s1 else ""
-                sup_s = f"^{{{s2}}}" if s2 else ""
-                return f"\\prod{sub_s}{sup_s} {s0}"
-            if selector == 21:   # limit
+                return f"{cmd}{sub_s}{sup_s} {s0}"
+            if selector == 21:
                 return f"\\lim_{{{s1}}} {s0}" if s1 else f"\\lim {s0}"
-            if selector == 27:   # subscript
+            if selector == 27:
                 return f"_{{{s0}}}"
-            if selector == 28:   # superscript
+            if selector == 28:
                 return f"^{{{s1 or s0}}}"
-            if selector == 29:   # sub + sup
-                res = ""
-                if s0:
-                    res += f"_{{{s0}}}"
-                if s1:
-                    res += f"^{{{s1}}}"
-                return res
-            if selector == 30:   # underscript
+            if selector == 29:
+                return (f"_{{{s0}}}" if s0 else "") + (f"^{{{s1}}}" if s1 else "")
+            if selector == 30:
                 return f"\\underset{{{s1}}}{{{s0}}}"
-            if selector == 31:   # overscript
+            if selector == 31:
                 return f"\\overset{{{s1}}}{{{s0}}}"
             return " ".join([x for x in slots if x])
 
-        if rec_type == 4:  # PILE
+        if rec_type == 4:
             opts = self.read_u8()
             if opts & 0x01:
                 self.skip_nudge()
-            self.read_u8()  # halign
-            self.read_u8()  # valign
+            self.read_u8()
+            self.read_u8()
             if opts & 0x02:
                 self.skip_ruler()
             lines = self._read_subobjects(mtef_ver)
             return r" \\ ".join([l for l in lines if l])
 
-        if rec_type == 5:  # MATRIX
+        if rec_type == 5:
             opts = self.read_u8()
             if opts & 0x01:
                 self.skip_nudge()
-            self.read_u8()  # valign
-            self.read_u8()  # h_just
-            self.read_u8()  # v_just
+            for _ in range(3):
+                self.read_u8()
             rows = self.read_u8()
             cols = self.read_u8()
             self.pos = min(self.length, self.pos + ((rows + 1 + 3) // 4) + ((cols + 1 + 3) // 4))
             elems = self._read_subobjects(mtef_ver)
             return " ".join([e for e in elems if e])
 
-        if rec_type == 7:  # RULER
+        if rec_type == 7:
             self.skip_ruler()
             return ""
-        if rec_type == 8:  # FONT_STYLE_DEF
+        if rec_type == 8:
             self.read_mtef_uint()
             self.read_u8()
             return ""
-        if rec_type == 9:  # SIZE
+        if rec_type == 9:
             lsize = self.read_u8()
             if lsize == 101:
                 self.read_u16()
@@ -614,29 +592,26 @@ class _MTEFReader:
             else:
                 self.read_u8()
             return ""
-        if rec_type in (10, 11, 12, 13, 14):  # FULL, SUB, SUB2, SYM, SUBSYM
+        if rec_type in (10, 11, 12, 13, 14):
             return ""
-        if rec_type == 15:  # COLOR
+        if rec_type == 15:
             self.read_mtef_uint()
             return ""
-        if rec_type == 16:  # COLOR_DEF
+        if rec_type == 16:
             opts = self.read_u8()
-            n_vals = 4 if (opts & 0x01) else 3
-            for _ in range(n_vals):
+            for _ in range(4 if (opts & 0x01) else 3):
                 self.read_u16()
             if opts & 0x04:
                 self.read_cstr()
             return ""
-        if rec_type == 17:  # FONT_DEF
+        if rec_type == 17:
             self.read_mtef_uint()
             self.read_cstr()
             return ""
-        if rec_type == 18:  # EQN_PREFS
-            _opts = self.read_u8()
-            # Пропускаем массивы размеров, пробелов и стилей (nibble-encoded)
-            for _arr in range(2):
-                cnt = self.read_u8()
-                nibbles_left = cnt
+        if rec_type == 18:
+            self.read_u8()
+            for _ in range(2):
+                nibbles_left = self.read_u8()
                 while nibbles_left > 0 and not self.eof():
                     b = self.read_u8()
                     if (b >> 4) == 0x0F:
@@ -645,11 +620,10 @@ class _MTEFReader:
                         nibbles_left -= 1
             st_cnt = self.read_u8()
             for _ in range(st_cnt):
-                fd = self.read_mtef_uint()
-                if fd != 0:
+                if self.read_mtef_uint() != 0:
                     self.read_u8()
             return ""
-        if rec_type == 19:  # ENCODING_DEF
+        if rec_type == 19:
             self.read_cstr()
             return ""
         return ""
@@ -668,22 +642,17 @@ def decode_mathtype_ole_to_latex(ole_bytes: bytes) -> str:
         cb_hdr = struct.unpack_from("<H", stream, 0)[0]
         if cb_hdr < 12 or cb_hdr >= len(stream):
             return ""
-        mtef_data = stream[cb_hdr:]
-        latex = _MTEFReader(mtef_data).parse_to_latex()
+        latex = _MTEFReader(stream[cb_hdr:]).parse_to_latex()
         latex = re.sub(r"\s+", " ", latex).strip()
-        # Отсеиваем явно битый вывод
-        if not latex or len(latex) > 1500:
-            return ""
-        return latex
+        return latex if (latex and len(latex) <= 1500) else ""
     except Exception:
         return ""
+
 
 def clean_mathtype_latex(raw_str: str) -> str:
     if not raw_str:
         return ""
     s = str(raw_str).strip()
-
-    # 1. Если вставлен блок из MathType с \[ ... \] или $$ ... $$ — извлекаем только содержимое внутри
     m_disp = re.search(r"\\\[(.*?)\\\]", s, flags=re.DOTALL)
     if m_disp:
         s = m_disp.group(1)
@@ -692,22 +661,17 @@ def clean_mathtype_latex(raw_str: str) -> str:
         if m_dd:
             s = m_dd.group(1)
         else:
-            # Убираем строки комментариев MathType и хвостовой % MathType!End!...
             s = re.sub(r"%\s*MathType!.*?(?=\n|$)", "", s)
-            s = re.sub(r"(?m)^\s*%.*$", "", s)
-            s = s.strip()
+            s = re.sub(r"(?m)^\s*%.*$", "", s).strip()
             if s.startswith("$") and s.endswith("$") and len(s) >= 2:
                 s = s[1:-1]
 
-    # 2. Заменяем устаревший макрос обратимой стрелки MathType на \rightleftharpoons
     s = re.sub(
         r"\\mathbin\{\\lower[^}]*\\hbox\{\$\\buildrel\\textstyle\\rightarrow\\over\s*\{\\smash\{\\leftarrow\}\\vphantom\{_\{\\vbox[^}]*\{\\vss\}\}\}\}\$\}\}",
         r"\\rightleftharpoons",
         s,
         flags=re.DOTALL,
     )
-
-    # 3. Заменяем \mathop \rightleftharpoons \limits^K -> \overset{K}{\rightleftharpoons}
     s = re.sub(
         r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)\s*\\limits\s*\^(\{[^{}]*\}|\\\w+|\S)\s*_(\{[^{}]*\}|\\\w+|\S)",
         r"\\underset{\3}{\\overset{\2}{\1}}",
@@ -729,21 +693,16 @@ def clean_mathtype_latex(raw_str: str) -> str:
         s,
     )
     s = re.sub(r"\\mathop\s*(\\rightleftharpoons|\\rightarrow|\\leftarrow|\\leftrightarrow|\\to)", r"\1", s)
-
-    # 4. Устаревшие шрифтовые макросы LaTeX 2.09 из MathType:
-    # {\mathop{\rm R}\nolimits} -> \mathrm{R}
     s = re.sub(r"\{\s*\\mathop\{\\rm\s+([^{}]+)\}\\nolimits\s*\}", r"\\mathrm{\1}", s)
     s = re.sub(r"\\mathop\{\\rm\s+([^{}]+)\}\\nolimits", r"\\mathrm{\1}", s)
     s = re.sub(r"\{\\rm\s+([^{}]+)\}", r"\\mathrm{\1}", s)
     s = re.sub(r"\{\\bf\s+([^{}]+)\}", r"\\mathbf{\1}", s)
     s = re.sub(r"\{\\it\s+([^{}]+)\}", r"\\mathit{\1}", s)
-
-    # 5. Мелкие правки совместимости с mitex/KaTeX
     s = s.replace(r"\[", "").replace(r"\]", "")
     s = re.sub(r"(\\(?:rangle|langle))(?=[A-Za-z])", r"\1 ", s)
     s = re.sub(r"\\kai\b", r"\\kappa", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+    return re.sub(r"\s+", " ", s).strip()
+
 
 def _extract_mathtype_latex_from_object(obj_el, rels) -> tuple[bool, str]:
     ole_el = obj_el.find(".//{urn:schemas-microsoft-com:office:office}OLEObject")
@@ -756,8 +715,7 @@ def _extract_mathtype_latex_from_object(obj_el, rels) -> tuple[bool, str]:
     if not r_id or r_id not in rels:
         return True, ""
     try:
-        blob = rels[r_id].target_part.blob
-        return True, decode_mathtype_ole_to_latex(blob)
+        return True, decode_mathtype_ole_to_latex(rels[r_id].target_part.blob)
     except Exception:
         return True, ""
 
@@ -779,13 +737,38 @@ def _run_xml_to_typst(r_el) -> str:
                 txt = f'#super("{raw.replace(chr(34), chr(92) + chr(34))}");'
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
-            if b_val != "0" and b_val != "false":
+            if b_val not in ("0", "false"):
                 txt = f"#strong[{txt}]"
         if rPr.find(qn("w:i")) is not None:
             i_val = rPr.find(qn("w:i")).get(qn("w:val"))
-            if i_val != "0" and i_val != "false":
+            if i_val not in ("0", "false"):
                 txt = f"#emph[{txt}]"
     return txt
+
+
+def extract_docx_footnotes(file_bytes: bytes) -> dict[str, str]:
+    footnotes = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+            if "word/footnotes.xml" not in zf.namelist():
+                return {}
+            root = parse_xml(zf.read("word/footnotes.xml"))
+        for fn_el in root.findall(qn("w:footnote")):
+            fn_id = fn_el.get(qn("w:id"))
+            fn_type = fn_el.get(qn("w:type")) or ""
+            if not fn_id or fn_id in ("-1", "0") or fn_type in ("separator", "continuationSeparator"):
+                continue
+            para_texts = []
+            for p_el in fn_el.findall(qn("w:p")):
+                runs = [_run_xml_to_typst(r_el) for r_el in p_el.findall(qn("w:r"))]
+                p_txt = "".join(runs).strip()
+                if p_txt:
+                    para_texts.append(p_txt)
+            if para_texts:
+                footnotes[fn_id] = " \\\n".join(para_texts)
+    except Exception:
+        return {}
+    return footnotes
 
 
 def omml_to_latex(el) -> str:
@@ -829,27 +812,32 @@ def omml_to_latex(el) -> str:
     return "".join(omml_to_latex(c) for c in el)
 
 
-def convert_paragraph_to_typst_with_math(paragraph) -> tuple[str, list[dict]]:
+def convert_paragraph_to_typst_with_math(paragraph, footnotes_map: dict[str, str] | None = None) -> tuple[str, list[dict], list[dict]]:
     parts = []
     inline_maths = []
+    para_footnotes = []
     rels = paragraph.part.rels
     math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
     def _register_inline_math(ltx: str) -> str:
         idx_m = len(inline_maths)
-        inline_maths.append({
-            "idx": idx_m,
-            "latex": ltx,
-            "failed": not bool(ltx.strip()),
-        })
+        inline_maths.append({"idx": idx_m, "latex": ltx, "failed": not bool(ltx.strip())})
         return f"@@INLINEMATH_{idx_m}@@"
 
     for child in paragraph._p:
         tag = child.tag
         if tag == qn("w:r"):
+            fn_ref = child.find(qn("w:footnoteReference"))
+            if fn_ref is not None:
+                fn_id = fn_ref.get(qn("w:id"))
+                if footnotes_map and fn_id in footnotes_map:
+                    fn_idx = len(para_footnotes)
+                    para_footnotes.append({"idx": fn_idx, "id": fn_id, "typst_text": footnotes_map[fn_id]})
+                    parts.append(f"@@FOOTNOTE_{fn_idx}@@")
+                continue
+
             obj_els = child.findall(qn("w:object"))
             if obj_els:
-                # Сохраняем возможный текст в том же run + обрабатываем OLE-формулы
                 txt_part = _run_xml_to_typst(child)
                 if txt_part:
                     parts.append(txt_part)
@@ -872,11 +860,11 @@ def convert_paragraph_to_typst_with_math(paragraph) -> tuple[str, list[dict]]:
 
     result = "".join(parts).strip()
     result = result.replace("#emph[]", "").replace("#strong[]", "")
-    return (result if result else escape_typst(paragraph.text.strip())), inline_maths
+    return (result if result else escape_typst(paragraph.text.strip())), inline_maths, para_footnotes
 
 
 def convert_paragraph_with_links_to_typst(paragraph) -> str:
-    txt, inline_maths = convert_paragraph_to_typst_with_math(paragraph)
+    txt, inline_maths, _ = convert_paragraph_to_typst_with_math(paragraph)
     for im in inline_maths:
         ph = f"@@INLINEMATH_{im['idx']}@@"
         ltx = im["latex"].strip()
@@ -884,7 +872,7 @@ def convert_paragraph_with_links_to_typst(paragraph) -> str:
             ltx_esc = ltx.replace("\\", "\\\\").replace('"', '\\"')
             txt = txt.replace(ph, f'#mi("{ltx_esc}");')
         else:
-            txt = txt.replace(ph, '[MATH]')
+            txt = txt.replace(ph, "[MATH]")
     return txt
 
 
@@ -926,6 +914,7 @@ def auto_detect_role(text: str, style_name: str) -> str:
 
 
 def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
+    footnotes_map = extract_docx_footnotes(file_bytes)
     document = docx.Document(io.BytesIO(file_bytes))
     blocks = []
     idx = 1
@@ -942,7 +931,6 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
         mt_found = [ltx for is_m, ltx in mt_results if is_m]
         raw = p.text.strip()
 
-        # Проверяем, является ли абзац выключным уравнением (формула Word OMML или MathType + опционально номер вида (4) / .(9))
         eq_num_match = eq_num_only_re.match(raw) if raw else None
         is_display_eq = bool((omaths or mt_found) and (not raw or eq_num_match))
 
@@ -954,7 +942,6 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             if mt_found:
                 decoded_parts.extend([x.strip() for x in mt_found if x.strip()])
             latex_str = " ".join(decoded_parts).strip()
-            failed = not bool(latex_str)
             blocks.append({
                 "id": idx,
                 "role": "Equation",
@@ -962,8 +949,9 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
                 "typst_text": latex_str,
                 "latex": latex_str,
                 "eq_label": eq_label,
-                "math_failed": failed,
+                "math_failed": not bool(latex_str),
                 "inline_maths": [],
+                "footnotes": [],
             })
             eq_auto_num += 1
             idx += 1
@@ -979,13 +967,14 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
         if in_references and role == "Body text":
             role = "References"
 
-        typ_text, inline_maths = convert_paragraph_to_typst_with_math(p)
+        typ_text, inline_maths, para_footnotes = convert_paragraph_to_typst_with_math(p, footnotes_map)
         block_item = {
             "id": idx,
             "role": role,
             "raw_text": raw,
             "typst_text": typ_text,
             "inline_maths": inline_maths,
+            "footnotes": para_footnotes,
         }
         if role == "Equation":
             block_item["latex"] = raw
@@ -1002,6 +991,31 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
 # ==============================================================================
 # МОДУЛЬ НОРМАЛИЗАЦИИ, ГИПЕРССЫЛОК И ВАЛИДАЦИИ
 # ==============================================================================
+def collect_valid_sections(blocks: list[dict]) -> set[str]:
+    valid_secs = set()
+    h1_num, h2_num, h3_num = 0, 0, 0
+    for b in blocks:
+        role = b.get("role")
+        if role == "H1 (Section)":
+            h1_num += 1
+            h2_num, h3_num = 0, 0
+            valid_secs.add(f"{h1_num}")
+        elif role == "H2 (Subsection)":
+            if h1_num == 0:
+                h1_num = 1
+            h2_num += 1
+            h3_num = 0
+            valid_secs.add(f"{h1_num}.{h2_num}")
+        elif role == "H3 (Sub-subsection)":
+            if h1_num == 0:
+                h1_num = 1
+            if h2_num == 0:
+                h2_num = 1
+            h3_num += 1
+            valid_secs.add(f"{h1_num}.{h2_num}.{h3_num}")
+    return valid_secs
+
+
 def expand_letter_range(spec: str) -> list[str]:
     letters = []
     for part in re.split(r"[,&]", spec):
@@ -1070,9 +1084,7 @@ def extract_panels_from_caption(caption: str) -> set[str]:
 
 def style_bold_primary(text: str, primary_color: str, label: str = "") -> str:
     styled = f'#text(fill: rgb("{primary_color}"), weight: "bold")[{text}]'
-    if label:
-        return f'#link(<{label}>)[{styled}]'
-    return styled
+    return f'#link(<{label}>)[{styled}]' if label else styled
 
 
 def process_text_crossrefs(
@@ -1082,20 +1094,17 @@ def process_text_crossrefs(
     valid_tbls: set[int],
     valid_eqs: set[str],
     valid_ref_count: int,
+    valid_secs: set[str] | None = None,
 ) -> str:
+    valid_secs = valid_secs or set()
     cleaned_in = typst_text.replace("\u200b", "")
-    # 1. Заменяем #super[\*] на безопасный строковый вызов #super("*");
     cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*");')
-    # 2. Чиним стыки _X_#sub[...] -> #emph[X]#sub[...]
     cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
     cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
-    # 3. Убираем пробелы перед закрывающей звёздочкой: *Keywords: * -> *Keywords:*
     cleaned_in = re.sub(r"\*([^\*\n]+?)\s+\*", r"*\1* ", cleaned_in)
-    # 3.1. Склеиваем разорванные Word соседние #strong[...]#strong[...] и #emph[...]#emph[...]
     cleaned_in = cleaned_in.replace("]#strong[", "").replace("]#emph[", "")
     txt = bind_units_nbsp(cleaned_in)
 
-    # 1. Supplementary Figures
     def repl_sfig_pair(m):
         n1, l1, conj, n2, l2 = m.group(2), m.group(3) or "", m.group(4), m.group(5), m.group(6) or ""
         left = style_bold_primary(f"Figures~S{n1}{l1.replace(' ', '')}", primary_color)
@@ -1121,7 +1130,6 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    # 2. Supplementary Tables
     txt = re.sub(
         r"\b(Tables?)\s+S(\d+)\b",
         lambda m: style_bold_primary(f"Table~S{m.group(2)}", primary_color),
@@ -1129,7 +1137,6 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    # 3. Main Figures pair: Figures 5a and 6b
     def repl_fig_pair(m):
         n1, l1, conj, n2, l2 = int(m.group(2)), (m.group(3) or "").replace(" ", ""), m.group(4), int(m.group(5)), (m.group(6) or "").replace(" ", "")
         lbl1 = f"fig-{n1}" if n1 in valid_figs else ""
@@ -1145,7 +1152,6 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    # 4. Main Single Figure
     def repl_fig_single(m):
         n = int(m.group(2))
         l = (m.group(3) or m.group(4) or "").replace(" ", "").replace("(", "").replace(")", "").replace("-", "–")
@@ -1159,7 +1165,6 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    # 5. Main Tables
     def repl_tbl(m):
         n = int(m.group(2))
         lbl = f"tbl-{n}" if n in valid_tbls else ""
@@ -1167,42 +1172,76 @@ def process_text_crossrefs(
 
     txt = re.sub(r"\b(Tables?)\s+(\d+)\b", repl_tbl, txt, flags=re.IGNORECASE)
 
-    # 6. Equations: (1), (3a), (3a)-(3b), (5),(8)
     def repl_eq_range(m):
         n1, n2 = m.group(2), m.group(3)
-        lbl1 = f"eq-{n1}" if n1 in valid_eqs else ""
-        lbl2 = f"eq-{n2}" if n2 in valid_eqs else ""
-        p1 = style_bold_primary(f"Equations~({n1})", primary_color, lbl1)
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, f"eq-{n1}" if n1 in valid_eqs else "")
         dash = style_bold_primary("–", primary_color)
-        p2 = style_bold_primary(f"({n2})", primary_color, lbl2)
+        p2 = style_bold_primary(f"({n2})", primary_color, f"eq-{n2}" if n2 in valid_eqs else "")
         return f"{p1}{dash}{p2}"
 
     txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*[-–—]\s*\((\d+[a-z]?)\)", repl_eq_range, txt, flags=re.IGNORECASE)
 
     def repl_eq_pair(m):
         n1, n2 = m.group(2), m.group(3)
-        lbl1 = f"eq-{n1}" if n1 in valid_eqs else ""
-        lbl2 = f"eq-{n2}" if n2 in valid_eqs else ""
-        p1 = style_bold_primary(f"Equations~({n1})", primary_color, lbl1)
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, f"eq-{n1}" if n1 in valid_eqs else "")
         comma = style_bold_primary(",", primary_color)
-        p2 = style_bold_primary(f"({n2})", primary_color, lbl2)
+        p2 = style_bold_primary(f"({n2})", primary_color, f"eq-{n2}" if n2 in valid_eqs else "")
         return f"{p1}{comma}{p2}"
 
     txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*,\s*\((\d+[a-z]?)\)", repl_eq_pair, txt, flags=re.IGNORECASE)
 
     def repl_eq_single(m):
         n = m.group(2)
-        lbl = f"eq-{n}" if n in valid_eqs else ""
-        return style_bold_primary(f"Equation~({n})", primary_color, lbl)
+        return style_bold_primary(f"Equation~({n})", primary_color, f"eq-{n}" if n in valid_eqs else "")
 
     txt = re.sub(r"\b(Equation)\s*\((\d+[a-z]?)\)", repl_eq_single, txt, flags=re.IGNORECASE)
 
-    # 7. Citations
+    def repl_sec_range(m):
+        s1, s2 = m.group(2), m.group(3)
+        p1 = style_bold_primary(f"Sections~{s1}", primary_color, f"sec-{s1}" if s1 in valid_secs else "")
+        dash = style_bold_primary("–", primary_color)
+        p2 = style_bold_primary(s2, primary_color, f"sec-{s2}" if s2 in valid_secs else "")
+        return f"{p1}{dash}{p2}"
+
+    txt = re.sub(
+        r"\b(Sections?)\s+(\d+(?:\.\d+)*)\s*[-–—]\s*(\d+(?:\.\d+)*)\b",
+        repl_sec_range,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sec_list(m):
+        tokens = re.split(r"(\s*,\s*and\s+|\s*,\s*|\s+and\s+)", m.group(2))
+        out_parts = []
+        first = True
+        for tok in tokens:
+            if re.fullmatch(r"\d+(?:\.\d+)*", tok):
+                lbl = f"sec-{tok}" if tok in valid_secs else ""
+                if first:
+                    out_parts.append(style_bold_primary(f"Sections~{tok}", primary_color, lbl))
+                    first = False
+                else:
+                    out_parts.append(style_bold_primary(tok, primary_color, lbl))
+            else:
+                out_parts.append(tok)
+        return "".join(out_parts)
+
+    txt = re.sub(
+        r"\b(Sections?)\s+(\d+(?:\.\d+)*(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+(?:\.\d+)*)+)\b",
+        repl_sec_list,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sec_single(m):
+        s = m.group(2)
+        return style_bold_primary(f"Section~{s}", primary_color, f"sec-{s}" if s in valid_secs else "")
+
+    txt = re.sub(r"\b(Section)\s+(\d+(?:\.\d+)*)\b", repl_sec_single, txt, flags=re.IGNORECASE)
+
     def repl_cit(m):
         nums = expand_num_list(m.group(1))
-        if not nums:
-            return m.group(0)
-        return format_citation_typst(nums, primary_color, valid_ref_count)
+        return format_citation_typst(nums, primary_color, valid_ref_count) if nums else m.group(0)
 
     txt = re.sub(r"\\\[(\d+(?:\s*[-–—,]\s*\d+)*)\\\]", repl_cit, txt)
     return txt
@@ -1213,8 +1252,8 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
     ref_count = len([b for b in blocks if b["role"] == "References"])
     eq_blocks = [x for x in blocks if x["role"] == "Equation"]
     eq_labels_avail = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate(eq_blocks)}
+    valid_secs = collect_valid_sections(blocks)
 
-    # Проверка нераспознанных/пустых выключных и строчных формул
     for b in eq_blocks:
         if not str(b.get("latex", "")).strip():
             issues.append(("error", f"Уравнение ({b.get('eq_label', '?')}) [абзац #{b['id']}] пустое или не распознано — заполните LaTeX на вкладке 5."))
@@ -1229,7 +1268,7 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
     tbl_captions = {i + 1: t.get("caption", "") for i, t in enumerate(tables)}
     fig_panels_avail = {n: extract_panels_from_caption(cap) for n, cap in fig_captions.items()}
 
-    cited_figs, cited_tbls, cited_eqs, cited_sfigs, cited_stbls = set(), set(), set(), set(), set()
+    cited_figs, cited_tbls, cited_eqs, cited_secs, cited_sfigs, cited_stbls = set(), set(), set(), set(), set(), set()
     seen_refs_order, seen_refs_set = [], set()
     checked_fig_caps, checked_tbl_caps = set(), set()
 
@@ -1275,6 +1314,10 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
             if m.group(2):
                 cited_eqs.add(m.group(2))
 
+        for m in re.finditer(r"\bSections?\s+(\d+(?:\.\d+)*(?:(?:\s*[-–—]\s*|\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+(?:\.\d+)*)*)\b", raw, re.IGNORECASE):
+            for sec_num in re.findall(r"\d+(?:\.\d+)*", m.group(1)):
+                cited_secs.add(sec_num)
+
     for fn in sorted(fig_captions.keys()):
         if fn not in cited_figs:
             issues.append(("warning", f"Figure {fn} добавлен, но ни разу не упомянут в тексте."))
@@ -1292,6 +1335,10 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
     for eq_l in sorted(cited_eqs):
         if eq_labels_avail and eq_l not in eq_labels_avail:
             issues.append(("warning", f"Упомянуто Equation ({eq_l}), но уравнения с таким номером нет среди размеченных."))
+
+    for sec_n in sorted(cited_secs):
+        if valid_secs and sec_n not in valid_secs:
+            issues.append(("warning", f"Упомянута Section {sec_n}, но заголовок с таким номером не найден среди размеченных."))
 
     if cited_sfigs:
         missing_sf = [i for i in range(1, max(cited_sfigs) + 1) if i not in cited_sfigs]
@@ -1320,7 +1367,7 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
             issues.append(("warning", f"Нарушен последовательный порядок первого упоминания ссылок (скачок на): {out_of_order}."))
 
     if not issues:
-        issues.append(("success", "Проверка пройдена: все рисунки, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
+        issues.append(("success", "Проверка пройдена: все разделы, рисунки, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
     return issues
 
 
@@ -1387,6 +1434,36 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 )
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
+#set footnote.entry(
+  separator: line(length: 30%, stroke: 0.5pt + black),
+  clearance: 8pt,
+  gap: 4pt,
+  indent: 0pt,
+)
+#show footnote.entry: set text(size: 8pt, hyphenate: true)
+#show footnote.entry: set par(justify: true, leading: 0.45em)
+#show heading.where(level: 1): it => block(above: 10pt, below: 4pt, width: 100%)[
+  #align(left)[
+    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
+  ]
+]
+#show heading.where(level: 2): it => block(above: 8pt, below: 3pt, width: 100%)[
+  #align(left)[
+    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
+  ]
+]
+#show heading.where(level: 3): it => block(above: 6pt, below: 3pt, width: 100%)[
+  #align(left)[
+    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
+  ]
+]
+#show outline.entry: it => text(size: 8.5pt, hyphenate: false)[#it]
 '''
 
 
@@ -1414,7 +1491,6 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
         if logo_path
         else f'#box(stroke: 0.5pt + rgb("{accent}"), inset: 6pt)[*Chimica Techno Acta*]'
     )
-
     art_type = escape_typst(meta.get("article_type", "ARTICLE").upper())
     year = escape_typst(str(meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol") or meta.get("volume", "13(4)")))
@@ -1472,7 +1548,6 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         if orcid_path
         else '#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]'
     )
-
     ror_path = resolve_asset("assets/ror.png")
     ror_icon = (
         f'#box(baseline: 20%)[#image("{ror_path}", height: 0.32cm)]'
@@ -1495,8 +1570,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         aff_source = a.get("affil_letters") if "affil_letters" in a else a.get("affiliations", [])
         aff_letters = [str(x).strip() for x in aff_source if str(x).strip()]
 
-        is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
-        if is_corr:
+        if bool(a.get("is_corr", a.get("is_corresponding", False))):
             aff_letters.append("*")
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
@@ -1504,7 +1578,6 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
                     corr_emails.append(em)
 
         sup_str = f'#super("{", ".join(aff_letters)}");' if aff_letters else ""
-
         orcid_val = str(a.get("orcid", "")).strip()
         orcid_str = ""
         if orcid_val:
@@ -1513,8 +1586,6 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
         sep = ", " if idx < len(authors) - 1 else ""
         author_chunks.append(f"*{name}*{sup_str}{orcid_str}{sep}")
-
-    authors_line = "".join(author_chunks)
 
     aff_lines = []
     for aff in affiliations:
@@ -1532,54 +1603,13 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         em_links = ", ".join([f'#link("mailto:{e}")[{escape_typst(e)}]' for e in corr_emails])
         aff_lines.append(f"*\\* Corresponding author:* {em_links}")
 
-    aff_block = " \\\n".join(aff_lines)
-
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
 #v(0.2cm)
-#text(size: 10pt)[{authors_line}]
+#text(size: 10pt)[{"".join(author_chunks)}]
 #v(0.15cm)
 #text(size: 8pt)[
-{aff_block}
-]
-#v(0.3cm)
-'''
-
-
-def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]) -> str:
-    colab_icon = "assets/icons/colab.svg"
-    has_colab = os.path.exists(colab_icon)
-    lines = []
-
-    for _, row in affiliations_df.iterrows():
-        letter = escape_typst(str(row.get("letter", "")).strip())
-        text = escape_typst(str(row.get("text", "")).strip())
-        colab_url = str(row.get("colab_url", "")).strip()
-        if not text:
-            continue
-        colab_typ = ""
-        if colab_url:
-            colab_typ = (
-                f' #link("{colab_url}")[#box(baseline: 20%, image("{colab_icon}", height: 9pt))]'
-                if has_colab
-                else f' #link("{colab_url}")[#text(size: 7pt)[\\[Colab.ws\\]]]'
-            )
-        lines.append(f"*{letter}:* {text}{colab_typ}")
-
-    corr_emails = []
-    for a in authors:
-        if bool(a.get("is_corr", False)):
-            for key in ("email_1", "email_2"):
-                em = str(a.get(key, "")).strip()
-                if em:
-                    corr_emails.append(f'#link("mailto:{em}")[{escape_typst(em)}]')
-
-    if corr_emails:
-        lines.append("*\\* Corresponding author:* " + ", ".join(corr_emails))
-
-    return f'''
-#text(size: 8pt)[
-{" \\\n".join(lines)}
+{" \\\n".join(aff_lines)}
 ]
 #v(0.3cm)
 '''
@@ -1709,8 +1739,7 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
   gap: 0.12cm
 ) <fig-{fig_num}>
 '''
-    else:
-        return f'''
+    return f'''
 #place({pos}, float: true, clearance: 16pt)[
   #block(width: 100%)[
     #align(center)[
@@ -1741,12 +1770,7 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     padded_rows = [r + [""] * (ncols - len(r)) for r in rows]
     padded_raw = [r + [""] * (ncols - len(r)) for r in raw_rows]
 
-    # Умный расчёт ширин колонок по чистому тексту без Typst-тегов
-    col_max_lens = []
-    for c_idx in range(ncols):
-        max_len = max((len(str(r[c_idx]).strip()) for r in padded_raw), default=1)
-        col_max_lens.append(max(max_len, 1))
-
+    col_max_lens = [max((len(str(r[c_idx]).strip()) for r in padded_raw), default=1) or 1 for c_idx in range(ncols)]
     long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
     if not long_cols:
         if ncols >= 3:
@@ -1815,9 +1839,8 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
     if is_two_col:
         scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
         return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
-    else:
-        w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
-        return f'''
+    w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+    return f'''
 #place({pos}, float: true, clearance: 16pt)[
   #block(width: 100%)[
     #align(center)[
@@ -1841,7 +1864,38 @@ def _inject_inline_maths(txt: str, inline_maths: list[dict]) -> str:
     return txt
 
 
-def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: list[dict], tables: list[dict]) -> str:
+def _inject_footnotes(
+    txt: str,
+    footnotes: list[dict],
+    primary: str,
+    valid_figs: set[int],
+    valid_tbls: set[int],
+    valid_eqs: set[str],
+    valid_ref_count: int,
+    valid_secs: set[str],
+) -> str:
+    for fn in footnotes:
+        ph = f"@@FOOTNOTE_{fn['idx']}@@"
+        fn_txt = process_text_crossrefs(
+            fn.get("typst_text", ""),
+            primary,
+            valid_figs,
+            valid_tbls,
+            valid_eqs,
+            valid_ref_count,
+            valid_secs,
+        )
+        txt = txt.replace(ph, f"#footnote[{fn_txt}]")
+    return txt
+
+
+def render_typst_body_and_headings(
+    theme: dict,
+    blocks: list[dict],
+    figures: list[dict],
+    tables: list[dict],
+    include_toc: bool = False,
+) -> str:
     primary = theme["primary_color"]
     is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
 
@@ -1849,11 +1903,12 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     valid_tbls = set(range(1, len(tables) + 1))
     valid_eqs = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
+    valid_secs = collect_valid_sections(blocks)
 
     placed_figs, placed_tbls = set(), set()
     out = [
-        '#set text(hyphenate: true)',
-        '#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)',
+        "#set text(hyphenate: true)",
+        "#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)",
     ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
@@ -1861,42 +1916,41 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     def wrap_w(content: str) -> str:
         return content if is_two_col else f"#align(center)[#block(width: 14cm)[#align(left)[{content}]]]"
 
+    if include_toc:
+        toc_block = '''
+#heading(level: 1, outlined: false)[0. Contents]
+#block(above: 4pt, below: 8pt, width: 100%)[
+  #outline(title: none, indent: 1em, depth: 3)
+]'''
+        out.append(wrap_w(toc_block))
+
     for b in blocks:
         role = b["role"]
         if role == "Ignore":
             continue
-        txt = process_text_crossrefs(b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count)
+        txt = process_text_crossrefs(
+            b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs
+        )
         if b.get("inline_maths"):
             txt = _inject_inline_maths(txt, b["inline_maths"])
+        if b.get("footnotes"):
+            txt = _inject_footnotes(
+                txt, b["footnotes"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs
+            )
 
         if role == "H1 (Section)":
             h1_num += 1
             h2_num, h3_num = 0, 0
             clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            h = f'''
-#block(above: 10pt, below: 4pt, width: 100%)[
-  #align(left)[
-    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
-  ]
-]'''
-            out.append(wrap_w(h))
+            out.append(wrap_w(f"#heading(level: 1)[{h1_num}. {clean_h}] <sec-{h1_num}>"))
         elif role == "H2 (Subsection)":
             if h1_num == 0:
                 h1_num = 1
             h2_num += 1
             h3_num = 0
             clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
-            h = f'''
-#block(above: 8pt, below: 3pt, width: 100%)[
-  #align(left)[
-    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
-  ]
-]'''
-            out.append(wrap_w(h))
+            sec_id = f"{h1_num}.{h2_num}"
+            out.append(wrap_w(f"#heading(level: 2)[{sec_id}. {clean_h}] <sec-{sec_id}>"))
         elif role == "H3 (Sub-subsection)":
             if h1_num == 0:
                 h1_num = 1
@@ -1904,19 +1958,11 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
                 h2_num = 1
             h3_num += 1
             clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
-            h = f'''
-#block(above: 6pt, below: 3pt, width: 100%)[
-  #align(left)[
-    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
-  ]
-]'''
-            out.append(wrap_w(h))
+            sec_id = f"{h1_num}.{h2_num}.{h3_num}"
+            out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>"))
         elif role == "Body text":
             ab_sp = "5pt" if is_two_col else "2pt"
-            p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]'
-            out.append(wrap_w(p))
+            out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
 
             raw = b["raw_text"]
             for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
@@ -1958,9 +2004,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
 
     body_joined = "\n".join(out)
-    if is_two_col:
-        return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]"
-    return body_joined
+    return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
 
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
@@ -1974,8 +2018,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
                 or a.get("full_name")
                 or f"{a.get('first_name', '')} {a.get('last_name', '')}"
             ).strip()
-            name_parts = full_name.split()
-            initials = "".join([p[0].upper() + "." for p in name_parts if p])
+            initials = "".join([p[0].upper() + "." for p in full_name.split() if p])
             if initials:
                 for r in roles:
                     credit_lines.append((r, initials))
@@ -2015,9 +2058,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     if not rendered_blocks:
         return ""
 
-    total_weight = sum(w for w, _ in rendered_blocks)
-    half_weight = total_weight / 2.0
-
+    half_weight = sum(w for w, _ in rendered_blocks) / 2.0
     left_col, right_col = [], []
     curr_weight = 0
     for idx, (w, blk) in enumerate(rendered_blocks):
@@ -2027,9 +2068,6 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
             left_col.append(blk)
             curr_weight += w
 
-    left_str = "\n".join(left_col)
-    right_str = "\n".join(right_col)
-
     return f'''
 #v(0.3cm)
 #grid(
@@ -2037,10 +2075,10 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
   gutter: 14pt,
   align: (left + top, left + top),
   [
-{left_str}
+{"\n".join(left_col)}
   ],
   [
-{right_str}
+{"\n".join(right_col)}
   ]
 )
 '''
@@ -2077,16 +2115,12 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
             formatted_ref = f'{body}. #link("https://doi.org/{clean_doi}")[doi:{escape_typst(clean_doi)}]'
         else:
             body = cleaned.rstrip(" .,;")
-            if body.endswith(")"):
-                formatted_ref = body
-            else:
-                formatted_ref = f"{body}."
+            formatted_ref = body if body.endswith(")") else f"{body}."
 
         ref_lines.append(
             f'#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>'
         )
 
-    ref_body = "\n".join(ref_lines)
     return f'''
 #v(0.3cm)
 #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[References]
@@ -2096,7 +2130,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 #columns(2, gutter: 14pt)[
   #set text(size: 8pt, hyphenate: false)
   #set par(justify: true, leading: 0.48em)
-{ref_body}
+{"\n".join(ref_lines)}
 ]
 '''
 
@@ -2108,10 +2142,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         f.write(qr_bytes)
 
     has_display_eqs = any(b["role"] == "Equation" and str(b.get("latex", "")).strip() for b in blocks)
-    has_inline_eqs = any(
-        any(str(im.get("latex", "")).strip() for im in b.get("inline_maths", []))
-        for b in blocks
-    )
+    has_inline_eqs = any(any(str(im.get("latex", "")).strip() for im in b.get("inline_maths", [])) for b in blocks)
     has_table_eqs = any("#mi(" in str(c) for t in tables for r in t.get("rows", []) for c in r)
     has_eqs = has_display_eqs or has_inline_eqs or has_table_eqs
 
@@ -2123,37 +2154,29 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, affiliations_list),
         render_typst_page1_asymmetric_grid(theme, meta, front_matter),
-        render_typst_body_and_headings(theme, blocks, figures, tables),
+        render_typst_body_and_headings(theme, blocks, figures, tables, include_toc=bool(meta.get("include_toc", False))),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
     ]
     raw_doc = "\n".join(parts)
     raw_doc = raw_doc.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
-    raw_doc = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
-    return raw_doc
+    return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
 
 
 def sanitize_typst_source(src: str) -> str:
-    # 1. Недопустимый escape \~ -> ~
-    src = src.replace(r"\~", "~")
-    # 2. Невидимые символы из Word
-    src = src.replace("\u200b", "").replace("\ufeff", "")
-    # 3. Висячий обратный слэш переноса строки перед пустой строкой или #v(...)
+    src = src.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
     src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
-    # 4.1. Явно закрываем #sub("...") и #super("...") точкой с запятой, чтобы избежать слияния со скобками
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
-    # 4.2. Запрещаем перенос строки внутри отрицательных верхних индексов (#super("–2") -> #super("−2"))
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
-    # 4.3. Заменяем команды mitex, вызывающие unknown symbol modifier в Typst 0.14, на Unicode
+
     def _fix_mitex_symbols(m):
         s = m.group(0)
         s = s.replace(r"\\left\\langle", "⟨").replace(r"\\right\\rangle", "⟩")
         s = s.replace(r"\\langle", "⟨").replace(r"\\rangle", "⟩")
-        s = s.replace(r"\\rightleftharpoons", "⇌")
-        return s
+        return s.replace(r"\\rightleftharpoons", "⇌")
+
     src = re.sub(r'#(?:mitex|mi)\(".*?"\)', _fix_mitex_symbols, src)
 
-    # 5. Проверка всех #image("...")
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
         abs_p = os.path.join(BASE_DIR, img_path) if not os.path.isabs(img_path) else img_path
@@ -2167,8 +2190,7 @@ def sanitize_typst_source(src: str) -> str:
                 return '#box(stroke: 0.5pt, inset: 3pt)[IMG]'
         return full_call
 
-    src = re.sub(r'#image\("([^"]+)"[^)]*\)', _check_img, src)
-    return src
+    return re.sub(r'#image\("([^"]+)"[^)]*\)', _check_img, src)
 
 
 def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
@@ -2208,18 +2230,17 @@ def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
 # ==============================================================================
 def render_tab_theme():
     uploaded_theme = st.file_uploader("Загрузить theme.json (свойства применятся автоматически)", type=["json"], key="theme_json_uploader")
-    if uploaded_theme is not None:
-        if st.session_state.get("last_uploaded_theme_id") != uploaded_theme.file_id:
-            try:
-                loaded_data = json.load(uploaded_theme)
-                st.session_state.theme.update(loaded_data)
-                if "year" in loaded_data:
-                    st.session_state.meta["year"] = int(loaded_data["year"])
-                st.session_state.last_uploaded_theme_id = uploaded_theme.file_id
-                st.success(f"Тема из файла {uploaded_theme.name} автоматически применена.")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Ошибка чтения JSON: {e}")
+    if uploaded_theme is not None and st.session_state.get("last_uploaded_theme_id") != uploaded_theme.file_id:
+        try:
+            loaded_data = json.load(uploaded_theme)
+            st.session_state.theme.update(loaded_data)
+            if "year" in loaded_data:
+                st.session_state.meta["year"] = int(loaded_data["year"])
+            st.session_state.last_uploaded_theme_id = uploaded_theme.file_id
+            st.success(f"Тема из файла {uploaded_theme.name} автоматически применена.")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Ошибка чтения JSON: {e}")
 
     themes = discover_theme_files()
     if themes:
@@ -2286,9 +2307,10 @@ def render_tab_metadata():
         avl = d4.date_input("Available online (= CrossMark date)", value=parse_iso_date(m["available_online"]))
         st.caption(f"DOI: `{doi}` | CrossMark URL: `{build_crossmark_url(doi, avl.isoformat())}`")
 
-        s1, s2 = st.columns(2)
+        s1, s2, s3 = st.columns(3)
         has_supp = s1.checkbox("Показать Supplementary materials", value=bool(m.get("has_supp", False)))
         has_peer = s2.checkbox("Показать Transparent peer-review", value=bool(m.get("has_peer_review", False)))
+        include_toc = s3.checkbox("Собрать оглавление (0. Contents)", value=bool(m.get("include_toc", False)))
 
         st.subheader("Аффилиации")
         ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
@@ -2319,13 +2341,13 @@ def render_tab_metadata():
                     "available_online": avl.isoformat(),
                     "has_supp": has_supp,
                     "has_peer_review": has_peer,
+                    "include_toc": include_toc,
                 })
                 st.session_state.affiliations_df = ed_affils
                 st.success("Метаданные и аффилиации сохранены.")
 
     st.divider()
     st.subheader("Авторы и соавторы (аффилиации, CRediT и до 2 email)")
-
     avail_letters = [str(x).strip() for x in st.session_state.affiliations_df["letter"].dropna().tolist() if str(x).strip()]
 
     with st.form("form_authors"):
@@ -2408,8 +2430,8 @@ def render_tab_parser_and_tagging():
         eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
         eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
         inline_cnt = sum(len(b.get("inline_maths", [])) for b in blocks)
-        msg = f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}."
-        st.success(msg)
+        fn_cnt = sum(len(b.get("footnotes", [])) for b in blocks)
+        st.success(f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}.")
         if eq_fail > 0:
             st.warning(f"Не удалось автоматически распознать {eq_fail} выключных уравнений — поля для их заполнения уже созданы на вкладке 5.")
 
@@ -2446,7 +2468,8 @@ def render_tab_parser_and_tagging():
         st.subheader("Текст документа (как в файле)")
         with st.container(height=550, border=True):
             for b in blocks:
-                st.markdown(f"**`#{b['id']}`** `[{b['role']}]` {b['raw_text']}")
+                fn_badge = f" `[сносок: {len(b['footnotes'])}]`" if b.get("footnotes") else ""
+                st.markdown(f"**`#{b['id']}`** `[{b['role']}]`{fn_badge} {b['raw_text']}")
 
 
 def render_tab_media_and_tables():
@@ -2569,9 +2592,7 @@ def render_tab_media_and_tables():
     blocks_with_inline = [b for b in st.session_state.parsed_blocks if b["role"] == "Body text" and b.get("inline_maths")]
     if blocks_with_inline:
         total_inline = sum(len(b["inline_maths"]) for b in blocks_with_inline)
-        failed_inline = sum(
-            1 for b in blocks_with_inline for im in b["inline_maths"] if not str(im.get("latex", "")).strip()
-        )
+        failed_inline = sum(1 for b in blocks_with_inline for im in b["inline_maths"] if not str(im.get("latex", "")).strip())
         with st.expander(f"Строчные формулы в тексте (всего: {total_inline}, требуют заполнения: {failed_inline})", expanded=(failed_inline > 0)):
             with st.form("form_inline_maths"):
                 for b in blocks_with_inline:
