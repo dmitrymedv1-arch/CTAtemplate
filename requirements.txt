@@ -4,3 +4,4 @@ python-docx
 typst
 qrcode
 pillow
+pymupdf
