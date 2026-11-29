@@ -1688,19 +1688,6 @@ def render_tab_metadata():
     st.divider()
     st.subheader("Авторы и соавторы (аффилиации, CRediT и до 2 email)")
 
-    col_add, col_del, _ = st.columns([1.5, 1.5, 3])
-    if col_add.button("➕ Добавить соавтора", use_container_width=True):
-        st.session_state.authors.append({
-            "first_name": "", "middle_initial": "", "last_name": "",
-            "affil_letters": [], "orcid": "", "is_corr": False,
-            "email_1": "", "email_2": "", "credit_roles": [],
-        })
-        st.rerun()
-
-    if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
-        st.session_state.authors.pop()
-        st.rerun()
-
     avail_letters = [str(x).strip() for x in st.session_state.affiliations_df["letter"].dropna().tolist() if str(x).strip()]
 
     with st.form("form_authors"):
@@ -1732,6 +1719,19 @@ def render_tab_metadata():
         if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
             st.session_state.authors = updated_authors
             st.success("Список авторов и CRediT сохранены.")
+
+    col_add, col_del, _ = st.columns([1.5, 1.5, 3])
+    if col_add.button("➕ Добавить соавтора", use_container_width=True):
+        st.session_state.authors.append({
+            "first_name": "", "middle_initial": "", "last_name": "",
+            "affil_letters": [], "orcid": "", "is_corr": False,
+            "email_1": "", "email_2": "", "credit_roles": [],
+        })
+        st.rerun()
+
+    if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
+        st.session_state.authors.pop()
+        st.rerun()
 
 
 def render_tab_front_matter():
