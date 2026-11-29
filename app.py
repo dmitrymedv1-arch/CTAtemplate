@@ -739,6 +739,7 @@ def clean_mathtype_latex(raw_str: str) -> str:
     s = re.sub(r"\{\\it\s+([^{}]+)\}", r"\\mathit{\1}", s)
 
     # 5. Мелкие правки совместимости с mitex/KaTeX
+    s = s.replace(r"\[", "").replace(r"\]", "")
     s = re.sub(r"\\kai\b", r"\\kappa", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
@@ -1353,7 +1354,7 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
     art_type = escape_typst(meta["article_type"])
     clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
-    mitex_import = '#import "@preview/mitex:0.2.5": *\n' if has_equations else ""
+    mitex_import = '#import "@preview/mitex:0.2.6": *\n' if has_equations else ""
 
     return f'''
 {mitex_import}#show link: set text(fill: rgb("{hdr_col}"))
