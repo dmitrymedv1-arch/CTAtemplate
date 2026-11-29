@@ -1655,26 +1655,23 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
 
     read_path = resolve_asset("assets/read_btn.png", "assets/read.png")
     read_el = (
-        f'#box(baseline: 20%)[#image("{read_path}", height: 0.32cm)]'
+        f'#box(baseline: 15%)[#image("{read_path}", height: 0.22cm)]'
         if read_path
-        else '#text(size: 7.5pt, weight: "bold", fill: rgb("#2c7aa7"))[[READ]]'
+        else '#text(size: 7pt, weight: "bold", fill: rgb("#2c7aa7"))[[READ]]'
     )
 
     has_supp = bool(meta.get("has_supp", False))
     has_peer = bool(meta.get("has_peer_review", False))
-    doi_clean = str(meta.get("doi", "10.15826/chimtech.10434")).replace("https://doi.org/", "").strip()
-    default_article_url = f"https://doi.org/{doi_clean}"
-
-    supp_url = str(meta.get("supp_url") or meta.get("supplementary_url") or default_article_url).strip()
-    peer_url = str(meta.get("peer_review_url") or default_article_url).strip()
+    art_num = str(meta.get("issue") or meta.get("article_number") or "10434").strip()
+    supp_files_url = f"https://chimicatechnoacta.ru/rt/suppFiles/{art_num}/0"
 
     supp_block = ""
-    if has_supp or has_peer or meta.get("supp_url") or meta.get("peer_review_url"):
+    if has_supp or has_peer:
         s_lines = [f'#text(weight: "bold", fill: rgb("{primary}"))[Supplementary information]']
-        if has_supp or meta.get("supp_url"):
-            s_lines.append(f'Supplementary materials: #link("{supp_url}")[{read_el}]')
-        if has_peer or meta.get("peer_review_url"):
-            s_lines.append(f'Transparent peer-review: #link("{peer_url}")[{read_el}]')
+        if has_supp:
+            s_lines.append(f'Supplementary materials: #link("{supp_files_url}")[{read_el}]')
+        if has_peer:
+            s_lines.append(f'Transparent peer-review: #link("{supp_files_url}")[{read_el}]')
         supp_block = "#v(0.2cm)\n" + " \\\n".join(s_lines)
 
     sdg_num = str(meta.get("sdg_number") or meta.get("sdg", "7")).strip()
