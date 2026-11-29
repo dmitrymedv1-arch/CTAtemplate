@@ -98,7 +98,7 @@ def init_session_state():
             "article_type": "FOCUS REVIEW",
             "year": today.year,
             "vol": "13(4)",
-            "issue": "10434",а
+            "issue": "10434",
             "doi": "10.15826/chimtech.10434",
             "title": "Title of this manuscript",
             "received": today.isoformat(),
