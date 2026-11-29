@@ -2107,12 +2107,23 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         ("Additional information", bind_units_nbsp(escape_typst(disclaimers.get("additional_info", "")))),
     ]
 
+    def _estimate_block_lines(raw_typst_body: str) -> float:
+        plain = re.sub(r"#(?:text|link|super|sub)\([^)]*\)\[([^\]]*)\]", r"\1", raw_typst_body)
+        plain = plain.replace("*", "").replace("~", " ")
+        visual_lines = 0.0
+        for line in plain.split("\n"):
+            clean_l = line.rstrip("\\ ").strip()
+            if not clean_l:
+                continue
+            visual_lines += max(1.0, (len(clean_l) + 51) // 52)
+        return visual_lines + 2.2
+
     rendered_blocks = []
     for title, body in sections:
         if not body.strip():
             continue
         rendered_blocks.append((
-            len(body) + 80,
+            _estimate_block_lines(body),
             f'''#block(width: 100%, above: 2pt, below: 6pt)[
   #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
   #v(0.05cm)
@@ -2123,15 +2134,20 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     if not rendered_blocks:
         return ""
 
-    half_weight = sum(w for w, _ in rendered_blocks) / 2.0
-    left_col, right_col = [], []
-    curr_weight = 0
-    for idx, (w, blk) in enumerate(rendered_blocks):
-        if idx > 0 and (curr_weight + w * 0.5 > half_weight or idx == len(rendered_blocks) - 1 and not right_col):
-            right_col.append(blk)
-        else:
-            left_col.append(blk)
-            curr_weight += w
+    if len(rendered_blocks) == 1:
+        left_col = [rendered_blocks[0][1]]
+        right_col = []
+    else:
+        weights = [w for w, _ in rendered_blocks]
+        best_split = 1
+        best_diff = float("inf")
+        for split_idx in range(1, len(rendered_blocks)):
+            diff = abs(sum(weights[:split_idx]) - sum(weights[split_idx:]))
+            if diff < best_diff:
+                best_diff = diff
+                best_split = split_idx
+        left_col = [blk for _, blk in rendered_blocks[:best_split]]
+        right_col = [blk for _, blk in rendered_blocks[best_split:]]
 
     return f'''
 #v(0.3cm)
@@ -2147,7 +2163,6 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
   ]
 )
 '''
-
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
