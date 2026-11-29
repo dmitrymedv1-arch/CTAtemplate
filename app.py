@@ -1035,30 +1035,31 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
     img_path = fig.get("path", "")
     raw_cap = escape_typst(fig.get("caption", ""))
     cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
-    img_el = f'image("{img_path}", width: {width_val})' if (img_path and os.path.exists(img_path)) else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing image]'
+    img_el = (
+        f'image("{img_path}", width: {width_val})'
+        if (img_path and os.path.exists(img_path))
+        else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing image]'
+    )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
         return f'''
 #figure(
-  {img_el},
-  caption: [{cap_prefix} {cap_linked}],
+  align(center)[{img_el}],
+  caption: block(width: 100%)[#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
   supplement: none,
   placement: {pos}{scope_arg}
 ) <fig-{fig_num}>
 '''
     else:
         return f'''
-#place({pos}, float: true, align(center)[
-  #block(width: {width_val})[
-    #figure(
-      {img_el},
-      caption: [{cap_prefix} {cap_linked}],
-      supplement: none
-    ) <fig-{fig_num}>
-  ]
-])
+#figure(
+  align(center)[{img_el}],
+  caption: block(width: 14cm)[#align(left)[#par(justify: true, first-line-indent: 0cm)[{cap_prefix} {cap_linked}]]],
+  supplement: none,
+  placement: {pos}
+) <fig-{fig_num}>
 '''
 
 
