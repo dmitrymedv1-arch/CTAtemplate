@@ -1037,8 +1037,8 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     rev = escape_typst(str(meta.get("revised_date") or meta.get("revised", "")))
     acc = escape_typst(str(meta.get("accepted_date") or meta.get("accepted", "")))
     ava = escape_typst(str(meta.get("available_online") or meta.get("available_date", "")))
-    kw = escape_typst(str(meta.get("keywords", "")))
-    funding = bind_units_nbsp(escape_typst(str(meta.get("funding", "None."))))
+    kw = escape_typst(str(front_matter.get("keywords") or meta.get("keywords", "")))
+    funding = bind_units_nbsp(escape_typst(str(front_matter.get("funding") or meta.get("funding", "None."))))
 
     read_path = resolve_asset("assets/read_btn.png", "assets/read.png")
     read_el = (
