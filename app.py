@@ -1597,6 +1597,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
     author_chunks = []
     corr_entries = []
+    corr_authors_with_email = 0
     for idx, a in enumerate(authors):
         raw_name = (
             a.get("name")
@@ -1615,6 +1616,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         if is_corr:
             sup_payload = f"{aff_joined} *" if aff_joined else "*"
             short_name = escape_typst(_format_short_author_name(a))
+            author_has_email = False
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
                 if em:
@@ -1622,6 +1624,9 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
                     entry = f'#link("mailto:{em}")[{em_esc}] ({short_name})' if short_name else f'#link("mailto:{em}")[{em_esc}]'
                     if entry not in corr_entries:
                         corr_entries.append(entry)
+                        author_has_email = True
+            if author_has_email:
+                corr_authors_with_email += 1
         else:
             sup_payload = aff_joined
 
@@ -1648,7 +1653,8 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
             aff_lines.append(f"*{letter}:* {text_aff}{ror_part}")
 
     if corr_entries:
-        aff_lines.append(f"*\\* Corresponding author:* {', '.join(corr_entries)}")
+        corr_label = "Corresponding authors" if corr_authors_with_email > 1 else "Corresponding author"
+        aff_lines.append(f"*\\* {corr_label}:* {', '.join(corr_entries)}")
 
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
