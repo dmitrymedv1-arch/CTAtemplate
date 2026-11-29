@@ -98,15 +98,15 @@ def init_session_state():
             "article_type": "FOCUS REVIEW",
             "year": today.year,
             "vol": "13(4)",
-            "issue": "10434",
+            "issue": "10434",а
             "doi": "10.15826/chimtech.10434",
             "title": "Title of this manuscript",
             "received": today.isoformat(),
             "revised": today.isoformat(),
             "accepted": today.isoformat(),
             "available_online": today.isoformat(),
-            "supp_url": "",
-            "peer_review_url": "",
+            "has_supp": False,
+            "has_peer_review": False,
             "sdg_number": 7,
         }
 
@@ -962,8 +962,20 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
         else f'#box(width: 2cm, height: 2cm, stroke: 0.7pt + rgb("{primary}"), fill: rgb("{bg_tint}"), align(center + horizon)[*SDG {sdg_num}*])'
     )
 
-    supp_btn = f'#link("{meta["supp_url"]}")[*\\[READ\\]*]' if meta.get("supp_url") else "None"
-    peer_btn = f'#link("{meta["peer_review_url"]}")[*\\[READ\\]*]' if meta.get("peer_review_url") else "None"
+    supp_link = f"https://chimicatechnoacta.ru/rt/suppFiles/{str(meta['issue']).strip()}/0"
+    supp_lines = []
+    if meta.get("has_supp", False):
+        supp_lines.append(f'Supplementary materials: #link("{supp_link}")[*\\[READ\\]*]')
+    if meta.get("has_peer_review", False):
+        supp_lines.append(f'Transparent peer-review: #link("{supp_link}")[*\\[READ\\]*]')
+
+    supp_section = ""
+    if supp_lines:
+        supp_section = (
+            '\n      #v(0.2cm)\n'
+            f'      #text(weight: "bold", fill: rgb("{primary}"))[Supplementary information] \\\n'
+            '      ' + ' \\\n      '.join(supp_lines)
+        )
 
     return f'''
 #grid(
@@ -1000,11 +1012,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
       {keywords_text}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Funding] \\
-      {funding_text}
-      #v(0.2cm)
-      #text(weight: "bold", fill: rgb("{primary}"))[Supplementary information] \\
-      Supplementary materials: {supp_btn} \\
-      Transparent peer-review: {peer_btn}
+      {funding_text}{supp_section}
       #v(0.2cm)
       #text(weight: "bold", fill: rgb("{primary}"))[Sustainable Development Goals] \\
       No. {sdg_num} \\
