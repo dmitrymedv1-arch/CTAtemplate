@@ -1265,6 +1265,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     ref_lines = []
     for idx, r in enumerate(refs, start=1):
         cleaned = re.sub(r"^\\\[\d+\\\]\s*", "", r).strip()
+        cleaned = cleaned.replace("__", "").replace("**", "")
         ref_lines.append(f'#block(above: 2pt, below: 2pt)[#par(hanging-indent: 0.65cm)[\\[{idx}\\] {cleaned}]] <ref-{idx}>')
 
     ref_body = "\n".join(ref_lines)
