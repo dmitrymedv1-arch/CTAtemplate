@@ -1286,18 +1286,11 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
 
     placed_figs, placed_tbls = set(), set()
-    if is_two_col:
-        # Компактный шаг базовой сетки (9.5pt + leading 4.5pt = 14.0pt, как при leading: 0.6em)
-        out = [
-            '#set text(hyphenate: true, top-edge: 0.75em, bottom-edge: -0.25em)',
-            '#set par(justify: true, leading: 4.5pt, first-line-indent: 0cm)',
-        ]
-    else:
-        out = [
-            '#set text(hyphenate: true)',
-            '#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)',
-        ]
-
+    # Фиксируем шаг базовой сетки (leading + высота шрифта = 16.5pt), чтобы строки в обеих колонках шли вровень
+    out = [
+        '#set text(hyphenate: true, top-edge: 0.75em, bottom-edge: -0.25em)',
+        '#set par(justify: true, leading: 7.0pt, first-line-indent: 0cm)',
+    ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
     prev_role = ""
@@ -1315,55 +1308,33 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h1_num += 1
             h2_num, h3_num = 0, 0
             clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            if is_two_col:
-                # 28pt (2 строки сетки) + 7pt снизу = 35pt (2.5 строки; следующий абзац или H2 дополнит до кратности 14pt)
-                h = f'''
-#block(above: 0pt, below: 7pt, width: 100%)[
-  #box(width: 100%, height: 28pt, inset: (top: 10pt, bottom: 3pt), stroke: (bottom: 1.4pt + rgb("{primary}")))[
+            # Высота 2 строки сетки (33pt) + отступ снизу 0.5 строки (8.25pt)
+            h = f'''
+#block(above: 0pt, below: 8.25pt, width: 100%)[
+  #box(width: 100%, height: 33pt, inset: (top: 12pt, bottom: 3pt), stroke: (bottom: 1.4pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]]
-  ]
-]'''
-            else:
-                h = f'''
-#block(above: 10pt, below: 4pt, width: 100%)[
-  #align(left)[
-    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
             prev_role = role
-
         elif role == "H2 (Subsection)":
             if h1_num == 0:
                 h1_num = 1
             h2_num += 1
             h3_num = 0
             clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
-            if is_two_col:
-                # После H1: 14pt + 7pt = 21pt (вместе с H1: 35 + 21 = 56pt = ровно 4 строки сетки)
-                # После абзаца (уже есть 3.5pt снизу): 24.5pt + 7pt = 31.5pt (+3.5pt от абзаца = 35pt = 2.5 строки, следующий абзац дополнит до 42pt = 3 строки)
-                box_h = "14pt" if prev_role == "H1 (Section)" else "24.5pt"
-                top_pad = "2pt" if prev_role == "H1 (Section)" else "8pt"
-                h = f'''
-#block(above: 0pt, below: 7pt, width: 100%)[
+            # Если идёт сразу после H1, добавляем 1.5 строки (итого 33 + 8.25 + 16.5 + 8.25 = 66pt = 4 строки сетки)
+            # Если идёт после обычного текста — 2 строки (33pt) + отступ 8.25pt (если абзацы кратны 16.5pt)
+            box_h = "16.5pt" if prev_role == "H1 (Section)" else "24.75pt"
+            top_pad = "2pt" if prev_role == "H1 (Section)" else "8pt"
+            h = f'''
+#block(above: 0pt, below: 8.25pt, width: 100%)[
   #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 3pt), stroke: (bottom: 0.7pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]]
   ]
 ]'''
-            else:
-                h = f'''
-#block(above: 8pt, below: 3pt, width: 100%)[
-  #align(left)[
-    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
-  ]
-]'''
             out.append(wrap_w(h))
             prev_role = role
-
         elif role == "H3 (Sub-subsection)":
             if h1_num == 0:
                 h1_num = 1
@@ -1371,30 +1342,19 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
                 h2_num = 1
             h3_num += 1
             clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
-            if is_two_col:
-                box_h = "14pt" if prev_role == "H2 (Subsection)" else "24.5pt"
-                top_pad = "2pt" if prev_role == "H2 (Subsection)" else "8pt"
-                h = f'''
-#block(above: 0pt, below: 7pt, width: 100%)[
+            box_h = "16.5pt" if prev_role == "H2 (Subsection)" else "24.75pt"
+            top_pad = "2pt" if prev_role == "H2 (Subsection)" else "8pt"
+            h = f'''
+#block(above: 0pt, below: 8.25pt, width: 100%)[
   #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 3pt), stroke: (bottom: 0.4pt + rgb("{primary}")))[
     #align(left + bottom)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]]
   ]
 ]'''
-            else:
-                h = f'''
-#block(above: 6pt, below: 3pt, width: 100%)[
-  #align(left)[
-    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]
-    #v(-0.22cm)
-    #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
-  ]
-]'''
             out.append(wrap_w(h))
             prev_role = role
-
         elif role == "Body text":
-            # В 2-колоночном режиме отступ между абзацами 3.5pt (четверть строки сетки)
-            ab_sp = "3.5pt" if is_two_col else "2pt"
+            # В 2-колоночной вёрстке межабзацный отступ 8.25pt (ровно полстроки); если текст идёт сразу после заголовка (у которого уже below: 8.25pt), отступ схлопывается в 8.25pt -> итого 24.75 + 8.25 = 33pt (ровно 2 строки сетки!)
+            ab_sp = "8.25pt" if is_two_col else "2pt"
             p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(1.0cm);{txt}]'
             out.append(wrap_w(p))
             prev_role = role
