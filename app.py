@@ -41,6 +41,11 @@ LAYOUT_MODES = ["1 колонка (14 см)", "2 колонки"]
 BLOCK_ROLES = [
     "Ignore",
     "Title",
+    "Authors",
+    "Affiliations",
+    "Abstract",
+    "Keywords",
+    "Key findings",
     "H1 (Section)",
     "H2 (Subsection)",
     "H3 (Sub-subsection)",
@@ -172,6 +177,11 @@ def init_session_state():
             }
         ]
 
+    if "raw_authors_preview" not in st.session_state:
+        st.session_state.raw_authors_preview = ""
+    if "raw_affils_preview" not in st.session_state:
+        st.session_state.raw_affils_preview = ""
+
     if "parsed_blocks" not in st.session_state:
         st.session_state.parsed_blocks = []
     if "undo_stack" not in st.session_state:
@@ -216,6 +226,8 @@ def export_article_project() -> str:
         "front_matter": st.session_state.front_matter,
         "affiliations": st.session_state.affiliations_df.to_dict(orient="records"),
         "authors": st.session_state.authors,
+        "raw_authors_preview": st.session_state.raw_authors_preview,
+        "raw_affils_preview": st.session_state.raw_affils_preview,
         "parsed_blocks": st.session_state.parsed_blocks,
         "figures": st.session_state.figures,
         "tables": st.session_state.tables,
@@ -231,6 +243,8 @@ def load_article_project(uploaded_file) -> None:
     st.session_state.front_matter = data.get("front_matter", st.session_state.front_matter)
     st.session_state.affiliations_df = pd.DataFrame(data.get("affiliations", []))
     st.session_state.authors = data.get("authors", [])
+    st.session_state.raw_authors_preview = data.get("raw_authors_preview", "")
+    st.session_state.raw_affils_preview = data.get("raw_affils_preview", "")
     st.session_state.parsed_blocks = data.get("parsed_blocks", [])
     st.session_state.figures = data.get("figures", [])
     st.session_state.tables = data.get("tables", [])
@@ -986,6 +1000,266 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
 
     tables = [parse_table_with_merges(t) for t in document.tables]
     return blocks, tables
+
+
+# ==============================================================================
+# АВТОПАРСИНГ МЕТАДАННЫХ ИЗ РАЗМЕЧЕННЫХ ФРАГМЕНТОВ
+# ==============================================================================
+def _index_token_to_letter(tok: str) -> str:
+    tok = tok.strip()
+    if tok.isdigit():
+        num = int(tok)
+        if 1 <= num <= 26:
+            return chr(ord("a") + num - 1)
+    if len(tok) == 1 and tok.isalpha():
+        return tok.lower()
+    return ""
+
+
+def _parse_affil_tokens(index_str: str) -> tuple[list[str], bool]:
+    is_corr = any(sym in index_str for sym in ("*", "∗", "†"))
+    cleaned = re.sub(r"[*∗†\s]", "", index_str)
+    letters = []
+    for part in re.split(r"[,;]", cleaned):
+        part = part.strip()
+        if not part:
+            continue
+        m_range = re.match(r"^(\d+)[-–—](\d+)$", part)
+        if m_range:
+            a, b = int(m_range.group(1)), int(m_range.group(2))
+            for n in range(a, b + 1):
+                ltr = _index_token_to_letter(str(n))
+                if ltr and ltr not in letters:
+                    letters.append(ltr)
+        elif re.match(r"^[a-zA-Z][-–—][a-zA-Z]$", part):
+            a, b = ord(part[0].lower()), ord(part[-1].lower())
+            for code in range(a, b + 1):
+                ltr = chr(code)
+                if ltr not in letters:
+                    letters.append(ltr)
+        else:
+            ltr = _index_token_to_letter(part)
+            if ltr and ltr not in letters:
+                letters.append(ltr)
+    return letters, is_corr
+
+
+def _split_author_name(full_name: str) -> tuple[str, str, str]:
+    clean = re.sub(r"\s+", " ", full_name).strip(" ,;.")
+    if not clean:
+        return "", "", ""
+    parts = clean.split()
+    if len(parts) == 1:
+        return "", "", parts[0]
+    if len(parts) == 2:
+        return parts[0], "", parts[1]
+    return parts[0], " ".join(parts[1:-1]), parts[-1]
+
+
+def parse_authors_blocks(selected_blocks: list[dict]) -> list[dict]:
+    typ_joined = ", ".join(b.get("typst_text", "").strip() for b in selected_blocks if b.get("typst_text", "").strip())
+    raw_joined = ", ".join(b.get("raw_text", "").strip() for b in selected_blocks if b.get("raw_text", "").strip())
+
+    # Способ 1: используем надстрочные индексы #super("..."); из .docx
+    if '#super("' in typ_joined:
+        norm = re.sub(r"#(?:strong|emph)\[([^\]]*)\]", r"\1", typ_joined)
+        norm = norm.replace(r"\*", "*").replace(r"\,", ",")
+        # Склеиваем подряд идущие #super("a");#super(",b");
+        while True:
+            merged = re.sub(r'#super\("([^"]*)"\);?\s*#super\("([^"]*)"\);?', r'#super("\1\2");', norm)
+            if merged == norm:
+                break
+            norm = merged
+
+        # Заменяем #super("...") на защищённый маркер, чтобы не разрезать по запятым внутри индекса
+        sup_store: list[str] = []
+
+        def _hide_sup(m):
+            sup_store.append(m.group(1))
+            return f" @@SUP{len(sup_store) - 1}@@ "
+
+        masked = re.sub(r'#super\("([^"]*)"\);?', _hide_sup, norm)
+        masked = re.sub(r"\s+and\s+", ", ", masked)
+        chunks = [c.strip() for c in re.split(r"[,;]\s*", masked) if c.strip()]
+
+        authors = []
+        for ch in chunks:
+            sup_indices = re.findall(r"@@SUP(\d+)@@", ch)
+            sup_text = ",".join(sup_store[int(i)] for i in sup_indices)
+            name_part = re.sub(r"@@SUP\d+@@", "", ch).strip(" ,;*∗")
+            # Проверяем звёздочку, если она была вне #super
+            extra_corr = any(sym in ch for sym in ("*", "∗"))
+            if not name_part:
+                continue
+            affils, is_corr = _parse_affil_tokens(sup_text)
+            fn, mi, ln = _split_author_name(name_part)
+            authors.append({
+                "first_name": fn,
+                "middle_initial": mi,
+                "last_name": ln,
+                "affil_letters": affils,
+                "orcid": "",
+                "is_corr": is_corr or extra_corr,
+                "email_1": "",
+                "email_2": "",
+                "credit_roles": [],
+            })
+        if authors:
+            return authors
+
+    # Способ 2: резервный парсинг по обычному тексту (если в Word не было superscript)
+    text = re.sub(r"\s+and\s+", ", ", raw_joined)
+    # Разделяем по запятой только если после неё идёт заглавная буква (начало имени следующего автора)
+    raw_chunks = [c.strip() for c in re.split(r",\s*(?=[A-ZА-ЯЁ])", text) if c.strip()]
+    authors = []
+    for ch in raw_chunks:
+        # Ищем хвостовые индексы: цифры/буквы через запятую и/или *
+        m = re.match(
+            r"^(?P<name>.+?)(?:\s+(?P<idx_sp>(?:[0-9]+|[a-z])(?:\s*,\s*(?:[0-9]+|[a-z]|\*|∗))*|\*|∗)|"
+            r"(?P<idx_num>[0-9]+(?:\s*,\s*(?:[0-9]+|\*|∗))*)|"
+            r"(?P<idx_let>[a-z](?:\s*,\s*(?:[a-z]|\*|∗))+)|"
+            r"(?P<idx_star>[*∗]))\s*$",
+            ch,
+        )
+        if m:
+            name_part = m.group("name").strip(" ,;")
+            idx_part = m.group("idx_sp") or m.group("idx_num") or m.group("idx_let") or m.group("idx_star") or ""
+        else:
+            name_part = ch.strip(" ,;")
+            idx_part = ""
+
+        affils, is_corr = _parse_affil_tokens(idx_part)
+        fn, mi, ln = _split_author_name(name_part)
+        if not (fn or ln):
+            continue
+        authors.append({
+            "first_name": fn,
+            "middle_initial": mi,
+            "last_name": ln,
+            "affil_letters": affils,
+            "orcid": "",
+            "is_corr": is_corr,
+            "email_1": "",
+            "email_2": "",
+            "credit_roles": [],
+        })
+    return authors
+
+
+def parse_affiliations_blocks(selected_blocks: list[dict]) -> pd.DataFrame:
+    rows = []
+    auto_idx = 1
+
+    for b in selected_blocks:
+        raw_lines = [ln.strip() for ln in b.get("raw_text", "").splitlines() if ln.strip()]
+        typ_text = b.get("typst_text", "").strip()
+
+        # Если 1 строка в абзаце и есть ведущий #super("...");
+        if len(raw_lines) == 1 and typ_text:
+            m_sup = re.match(r'^#super\("([^"]+)"\);?\s*(.*)$', typ_text)
+            if m_sup:
+                raw_marker = m_sup.group(1).strip(" .)")
+                letter = _index_token_to_letter(raw_marker) or _index_token_to_letter(str(auto_idx))
+                # Убираем маркер из начала raw_text
+                raw_line = raw_lines[0]
+                if raw_line.startswith(raw_marker):
+                    clean_text = raw_line[len(raw_marker):].lstrip(" .):,")
+                else:
+                    clean_text = raw_line
+                rows.append({"letter": letter, "text": clean_text.strip(), "colab_url": ""})
+                auto_idx += 1
+                continue
+
+        for line in raw_lines:
+            # Варианты: "1 Lab...", "1Lab...", "a Lab...", "aLab...", "a: Lab...", "1. Lab..."
+            m = re.match(r"^(?:(\d{1,2})\s*[.):,]?\s*([A-ZА-ЯЁ].*)|([a-z])\s*[.):,]?\s+([A-ZА-ЯЁ].*)|([a-z])([A-ZА-ЯЁ].*))$", line)
+            if m:
+                if m.group(1):
+                    letter = _index_token_to_letter(m.group(1))
+                    text_part = m.group(2).strip()
+                elif m.group(3):
+                    letter = m.group(3).lower()
+                    text_part = m.group(4).strip()
+                else:
+                    letter = m.group(5).lower()
+                    text_part = m.group(6).strip()
+            else:
+                letter = _index_token_to_letter(str(auto_idx))
+                text_part = line
+            rows.append({"letter": letter or "a", "text": text_part, "colab_url": ""})
+            auto_idx += 1
+
+    if not rows:
+        return pd.DataFrame(columns=["letter", "text", "colab_url"])
+    return pd.DataFrame(rows)
+
+
+def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
+    if not selected_blocks:
+        return ""
+    raw_lines = [b["raw_text"].strip() for b in selected_blocks if b.get("raw_text", "").strip()]
+    joined_space = " ".join(raw_lines).strip()
+    joined_nl = "\n".join(raw_lines).strip()
+
+    if target_role == "Title":
+        st.session_state.meta["title"] = joined_space
+        return "Заголовок статьи обновлён на вкладке 3."
+
+    if target_role == "Authors":
+        st.session_state.raw_authors_preview = joined_nl
+        parsed = parse_authors_blocks(selected_blocks)
+        if parsed:
+            st.session_state.authors = parsed
+            return f"Распознано авторов: {len(parsed)}. Проверьте и уточните на вкладке 3."
+        return "Фрагмент сохранён в предпросмотр авторов на вкладке 3 (автораспознавание не нашло записей)."
+
+    if target_role == "Affiliations":
+        st.session_state.raw_affils_preview = joined_nl
+        df = parse_affiliations_blocks(selected_blocks)
+        if not df.empty:
+            st.session_state.affiliations_df = df
+            return f"Распознано аффилиаций: {len(df)}. Проверьте и уточните на вкладке 3."
+        return "Фрагмент сохранён в предпросмотр аффилиаций на вкладке 3."
+
+    if target_role == "Abstract":
+        cleaned = re.sub(r"^abstract\s*[:.\-–—]?\s*", "", joined_nl, flags=re.IGNORECASE).strip()
+        st.session_state.front_matter["abstract"] = cleaned
+        return "Abstract перенесён на вкладку 4."
+
+    if target_role == "Keywords":
+        cleaned = re.sub(r"^key\s*words?\s*[:.\-–—]?\s*", "", joined_space, flags=re.IGNORECASE).strip()
+        parts = [p.strip(" .;") for p in re.split(r"[;,]", cleaned) if p.strip(" .;")]
+        st.session_state.front_matter["keywords"] = "; ".join(parts) if parts else cleaned
+        return "Keywords перенесены на вкладку 4."
+
+    if target_role == "Key findings":
+        items = []
+        for ln in raw_lines:
+            if re.fullmatch(r"(?:key\s*findings?|highlights?)\s*[:.\-–—]?", ln, flags=re.IGNORECASE):
+                continue
+            for sub in ln.splitlines():
+                sub = re.sub(r"^(?:key\s*findings?|highlights?)\s*[:.\-–—]\s*", "", sub.strip(), flags=re.IGNORECASE)
+                sub = re.sub(r"^(?:[•●▪◦\-–—*]|\d+[.)])\s*", "", sub).strip()
+                if sub:
+                    items.append(sub)
+        kfs = (items[:5] + ["", "", "", "", ""])[:5]
+        st.session_state.front_matter["key_findings"] = kfs
+        return f"Key findings ({len(items[:5])} п.) перенесены на вкладку 4."
+
+    disclaimer_map = {
+        "Supplementary materials": ("supplementary", r"^supplementary\s+materials?\s*[:.\-–—]?\s*"),
+        "Data availability statement": ("data_availability", r"^data\s+availability(?:\s+statement)?\s*[:.\-–—]?\s*"),
+        "Acknowledgments": ("acknowledgments", r"^acknowledg(?:e)?ments?\s*[:.\-–—]?\s*"),
+        "Conflict of interest": ("conflict_of_interest", r"^conflicts?\s+of\s+interest\s*[:.\-–—]?\s*"),
+        "Additional information": ("additional_info", r"^additional\s+information\s*[:.\-–—]?\s*"),
+    }
+    if target_role in disclaimer_map:
+        d_key, prefix_re = disclaimer_map[target_role]
+        cleaned = re.sub(prefix_re, "", joined_nl, flags=re.IGNORECASE).strip()
+        st.session_state.disclaimers[d_key] = cleaned
+        return f"Раздел «{target_role}» перенесён на вкладку 6."
+
+    return ""
 
 
 # ==============================================================================
@@ -1997,7 +2271,7 @@ def render_typst_body_and_headings(
 
     for b in blocks:
         role = b["role"]
-        if role == "Ignore":
+        if role not in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)", "Body text", "Equation"):
             continue
         txt = process_text_crossrefs(
             b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs
@@ -2169,6 +2443,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
   ]
 )
 '''
+
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
@@ -2402,6 +2677,69 @@ def render_tab_theme():
     )
 
 
+def render_tab_parser_and_tagging():
+    if not HAS_OLEFILE:
+        st.info("Для автоматического декодирования формул MathType добавьте `olefile` в `requirements.txt`. Без него формулы MathType будут автоматически помечены для ручного ввода на вкладке 5.")
+
+    up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
+    if up_docx and st.button("Распарсить .docx"):
+        blocks, parsed_tables = parse_docx(up_docx.getvalue())
+        st.session_state.parsed_blocks = blocks
+        st.session_state.tables = parsed_tables
+        st.session_state.undo_stack = []
+        eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
+        eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
+        inline_cnt = sum(len(b.get("inline_maths", [])) for b in blocks)
+        fn_cnt = sum(len(b.get("footnotes", [])) for b in blocks)
+        st.success(f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}.")
+        if eq_fail > 0:
+            st.warning(f"Не удалось автоматически распознать {eq_fail} выключных уравнений — поля для их заполнения уже созданы на вкладке 5.")
+
+    blocks = st.session_state.parsed_blocks
+    if not blocks:
+        return
+
+    if st.session_state.get("parser_last_msg"):
+        st.success(st.session_state.pop("parser_last_msg"))
+
+    col_ctrl, col_doc = st.columns([1, 2])
+    with col_ctrl:
+        st.subheader("Назначение роли фрагменту")
+        with st.form("form_assign_fragment"):
+            max_id = len(blocks)
+            start_id = st.number_input("С абзаца №", min_value=1, max_value=max_id, value=1, step=1)
+            end_id = st.number_input("По абзац №", min_value=1, max_value=max_id, value=1, step=1)
+            target_role = st.selectbox("Присвоить элемент:", BLOCK_ROLES)
+
+            if st.form_submit_button("Apply (Назначить)", type="primary"):
+                st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                lo, hi = min(start_id, end_id), max(start_id, end_id)
+                selected_blocks = []
+                for b in st.session_state.parsed_blocks:
+                    if lo <= b["id"] <= hi:
+                        b["role"] = target_role
+                        if target_role == "Equation" and "latex" not in b:
+                            m_num = re.match(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$", b["raw_text"].strip())
+                            b["eq_label"] = m_num.group(1) if m_num else str(b["id"])
+                            b["latex"] = "" if m_num else b["raw_text"]
+                        selected_blocks.append(b)
+                msg = apply_role_to_session(target_role, selected_blocks)
+                if msg:
+                    st.session_state.parser_last_msg = msg
+                st.rerun()
+
+        if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0):
+            st.session_state.parsed_blocks = st.session_state.undo_stack.pop()
+            st.rerun()
+
+    with col_doc:
+        st.subheader("Текст документа (как в файле)")
+        with st.container(height=550, border=True):
+            for b in blocks:
+                fn_badge = f" `[сносок: {len(b['footnotes'])}]`" if b.get("footnotes") else ""
+                st.markdown(f"**`#{b['id']}`** `[{b['role']}]`{fn_badge} {b['raw_text']}")
+
+
 def render_tab_metadata():
     with st.form("form_meta"):
         m = st.session_state.meta
@@ -2430,7 +2768,16 @@ def render_tab_metadata():
         include_toc = s3.checkbox("Собрать оглавление (0. Contents)", value=bool(m.get("include_toc", False)))
 
         st.subheader("Аффилиации")
-        ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
+        col_aff_ed, col_aff_prev = st.columns([2.2, 1])
+        with col_aff_ed:
+            ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
+        with col_aff_prev:
+            st.caption("Предпросмотр спарсенного фрагмента (Affiliations)")
+            with st.container(height=210, border=True):
+                if st.session_state.raw_affils_preview:
+                    st.text(st.session_state.raw_affils_preview)
+                else:
+                    st.caption("Назначьте роль `Affiliations` на вкладке 2, чтобы увидеть здесь исходный текст.")
 
         if st.form_submit_button("Apply (Метаданные и аффилиации)", type="primary"):
             errors = []
@@ -2467,48 +2814,58 @@ def render_tab_metadata():
     st.subheader("Авторы и соавторы (аффилиации, CRediT и до 2 email)")
     avail_letters = [str(x).strip() for x in st.session_state.affiliations_df["letter"].dropna().tolist() if str(x).strip()]
 
-    with st.form("form_authors"):
-        updated_authors = []
-        for idx, auth in enumerate(st.session_state.authors):
-            with st.expander(f"Автор {idx + 1}: {auth.get('first_name', '')} {auth.get('last_name', '')}", expanded=True):
-                r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
-                fn = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
-                mi = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
-                ln = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
-                orcid = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
+    col_auth_ed, col_auth_prev = st.columns([2.2, 1])
+    with col_auth_prev:
+        st.caption("Предпросмотр спарсенного фрагмента (Authors)")
+        with st.container(height=360, border=True):
+            if st.session_state.raw_authors_preview:
+                st.text(st.session_state.raw_authors_preview)
+            else:
+                st.caption("Назначьте роль `Authors` на вкладке 2, чтобы увидеть здесь исходный текст.")
 
-                r2c1, r2c2 = st.columns(2)
-                default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
-                sel_aff = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
-                sel_cred = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
+    with col_auth_ed:
+        with st.form("form_authors"):
+            updated_authors = []
+            for idx, auth in enumerate(st.session_state.authors):
+                with st.expander(f"Автор {idx + 1}: {auth.get('first_name', '')} {auth.get('last_name', '')}", expanded=True):
+                    r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
+                    fn = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
+                    mi = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
+                    ln = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
+                    orcid = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
 
-                r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
-                is_corr = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
-                em1 = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
-                em2 = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
+                    r2c1, r2c2 = st.columns(2)
+                    default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
+                    sel_aff = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
+                    sel_cred = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
 
-                updated_authors.append({
-                    "first_name": fn, "middle_initial": mi, "last_name": ln,
-                    "affil_letters": sel_aff, "orcid": orcid, "is_corr": is_corr,
-                    "email_1": em1, "email_2": em2, "credit_roles": sel_cred,
-                })
+                    r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
+                    is_corr = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
+                    em1 = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
+                    em2 = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
 
-        if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
-            st.session_state.authors = updated_authors
-            st.success("Список авторов и CRediT сохранены.")
+                    updated_authors.append({
+                        "first_name": fn, "middle_initial": mi, "last_name": ln,
+                        "affil_letters": sel_aff, "orcid": orcid, "is_corr": is_corr,
+                        "email_1": em1, "email_2": em2, "credit_roles": sel_cred,
+                    })
 
-    col_add, col_del, _ = st.columns([1.5, 1.5, 3])
-    if col_add.button("➕ Добавить соавтора", use_container_width=True):
-        st.session_state.authors.append({
-            "first_name": "", "middle_initial": "", "last_name": "",
-            "affil_letters": [], "orcid": "", "is_corr": False,
-            "email_1": "", "email_2": "", "credit_roles": [],
-        })
-        st.rerun()
+            if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
+                st.session_state.authors = updated_authors
+                st.success("Список авторов и CRediT сохранены.")
 
-    if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
-        st.session_state.authors.pop()
-        st.rerun()
+        col_add, col_del, _ = st.columns([1.5, 1.5, 2])
+        if col_add.button("➕ Добавить соавтора", use_container_width=True):
+            st.session_state.authors.append({
+                "first_name": "", "middle_initial": "", "last_name": "",
+                "affil_letters": [], "orcid": "", "is_corr": False,
+                "email_1": "", "email_2": "", "credit_roles": [],
+            })
+            st.rerun()
+
+        if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
+            st.session_state.authors.pop()
+            st.rerun()
 
 
 def render_tab_front_matter():
@@ -2532,61 +2889,6 @@ def render_tab_front_matter():
                 "key_findings": new_kfs,
             }
             st.success("Abstract, Keywords, Key findings и Funding сохранены.")
-
-
-def render_tab_parser_and_tagging():
-    if not HAS_OLEFILE:
-        st.info("Для автоматического декодирования формул MathType добавьте `olefile` в `requirements.txt`. Без него формулы MathType будут автоматически помечены для ручного ввода на вкладке 5.")
-
-    up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
-    if up_docx and st.button("Распарсить .docx"):
-        blocks, parsed_tables = parse_docx(up_docx.getvalue())
-        st.session_state.parsed_blocks = blocks
-        st.session_state.tables = parsed_tables
-        st.session_state.undo_stack = []
-        eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
-        eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
-        inline_cnt = sum(len(b.get("inline_maths", [])) for b in blocks)
-        fn_cnt = sum(len(b.get("footnotes", [])) for b in blocks)
-        st.success(f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}.")
-        if eq_fail > 0:
-            st.warning(f"Не удалось автоматически распознать {eq_fail} выключных уравнений — поля для их заполнения уже созданы на вкладке 5.")
-
-    blocks = st.session_state.parsed_blocks
-    if not blocks:
-        return
-
-    col_ctrl, col_doc = st.columns([1, 2])
-    with col_ctrl:
-        st.subheader("Назначение роли фрагменту")
-        with st.form("form_assign_fragment"):
-            max_id = len(blocks)
-            start_id = st.number_input("С абзаца №", min_value=1, max_value=max_id, value=1, step=1)
-            end_id = st.number_input("По абзац №", min_value=1, max_value=max_id, value=1, step=1)
-            target_role = st.selectbox("Присвоить элемент:", BLOCK_ROLES)
-
-            if st.form_submit_button("Apply (Назначить)", type="primary"):
-                st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
-                lo, hi = min(start_id, end_id), max(start_id, end_id)
-                for b in st.session_state.parsed_blocks:
-                    if lo <= b["id"] <= hi:
-                        b["role"] = target_role
-                        if target_role == "Equation" and "latex" not in b:
-                            m_num = re.match(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$", b["raw_text"].strip())
-                            b["eq_label"] = m_num.group(1) if m_num else str(b["id"])
-                            b["latex"] = "" if m_num else b["raw_text"]
-                st.rerun()
-
-        if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0):
-            st.session_state.parsed_blocks = st.session_state.undo_stack.pop()
-            st.rerun()
-
-    with col_doc:
-        st.subheader("Текст документа (как в файле)")
-        with st.container(height=550, border=True):
-            for b in blocks:
-                fn_badge = f" `[сносок: {len(b['footnotes'])}]`" if b.get("footnotes") else ""
-                st.markdown(f"**`#{b['id']}`** `[{b['role']}]`{fn_badge} {b['raw_text']}")
 
 
 def render_tab_media_and_tables():
@@ -2704,7 +3006,7 @@ def render_tab_media_and_tables():
                     b["math_failed"] = not bool(b["latex"].strip())
                 st.success("Уравнения и их нумерация сохранены.")
     else:
-        st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 4 или загрузите .docx с формулами Word/MathType.")
+        st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 2 или загрузите .docx с формулами Word/MathType.")
 
     blocks_with_inline = [b for b in st.session_state.parsed_blocks if b["role"] == "Body text" and b.get("inline_maths")]
     if blocks_with_inline:
@@ -2764,7 +3066,7 @@ def render_tab_disclaimers():
         for role, auths in credit_pairs:
             st.markdown(f"- **{role}:** {auths}")
     else:
-        st.info("Выберите роли CRediT в карточках авторов на вкладке 2.")
+        st.info("Выберите роли CRediT в карточках авторов на вкладке 3.")
 
     with st.form("form_disclaimers"):
         d = st.session_state.disclaimers
@@ -2855,9 +3157,9 @@ def main():
     st.title("Chimica Techno Acta — Typesetter")
     tabs = st.tabs([
         "1. Тема и верстка (JSON)",
-        "2. Метаданные и Авторы",
-        "3. Abstract и Key findings",
-        "4. Парсер и Разметка",
+        "2. Парсер и Разметка",
+        "3. Метаданные и Авторы",
+        "4. Abstract и Key findings",
         "5. Рисунки, Таблицы, Уравнения и Превью",
         "6. Дисклеймеры и CRediT",
         "7. Диагностика и PDF",
@@ -2865,11 +3167,11 @@ def main():
     with tabs[0]:
         render_tab_theme()
     with tabs[1]:
-        render_tab_metadata()
-    with tabs[2]:
-        render_tab_front_matter()
-    with tabs[3]:
         render_tab_parser_and_tagging()
+    with tabs[2]:
+        render_tab_metadata()
+    with tabs[3]:
+        render_tab_front_matter()
     with tabs[4]:
         render_tab_media_and_tables()
     with tabs[5]:
