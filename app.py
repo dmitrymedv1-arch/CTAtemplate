@@ -1286,14 +1286,12 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
 
     placed_figs, placed_tbls = set(), set()
-    # Стандартный плотный интервал (L ≈ 12.6pt для шрифта 9.5pt с leading: 0.6em)
     out = [
         '#set text(hyphenate: true)',
         '#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)',
     ]
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
-    prev_role = ""
 
     def wrap_w(content: str) -> str:
         return content if is_two_col else f"#align(center)[#block(width: 14cm)[#align(left)[{content}]]]"
@@ -1308,33 +1306,30 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h1_num += 1
             h2_num, h3_num = 0, 0
             clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            # Высота 2 строки сетки (25.2pt) + отступ снизу 0.5 строки (6.3pt)
             h = f'''
-#block(above: 0pt, below: 6.3pt, width: 100%)[
-  #box(width: 100%, height: 25.2pt, inset: (top: 8pt, bottom: 2.5pt), stroke: (bottom: 1.4pt + rgb("{primary}")))[
-    #align(left + bottom)[#text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]]
+#block(above: 10pt, below: 4pt, width: 100%)[
+  #align(left)[
+    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}. {clean_h}]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
-            prev_role = role
         elif role == "H2 (Subsection)":
             if h1_num == 0:
                 h1_num = 1
             h2_num += 1
             h3_num = 0
             clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
-            # Сразу после H1: 12.6pt (итого 25.2 + 6.3 + 12.6 + 6.3 = 50.4pt = 4 строки сетки)
-            # После обычного текста: 18.9pt + отступ 6.3pt = 25.2pt (2 строки сетки)
-            box_h = "12.6pt" if prev_role == "H1 (Section)" else "18.9pt"
-            top_pad = "1.5pt" if prev_role == "H1 (Section)" else "5pt"
             h = f'''
-#block(above: 0pt, below: 6.3pt, width: 100%)[
-  #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 2.5pt), stroke: (bottom: 0.7pt + rgb("{primary}")))[
-    #align(left + bottom)[#text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]]
+#block(above: 8pt, below: 3pt, width: 100%)[
+  #align(left)[
+    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}. {clean_h}]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
-            prev_role = role
         elif role == "H3 (Sub-subsection)":
             if h1_num == 0:
                 h1_num = 1
@@ -1342,22 +1337,19 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
                 h2_num = 1
             h3_num += 1
             clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
-            box_h = "12.6pt" if prev_role == "H2 (Subsection)" else "18.9pt"
-            top_pad = "1.5pt" if prev_role == "H2 (Subsection)" else "5pt"
             h = f'''
-#block(above: 0pt, below: 6.3pt, width: 100%)[
-  #box(width: 100%, height: {box_h}, inset: (top: {top_pad}, bottom: 2.5pt), stroke: (bottom: 0.4pt + rgb("{primary}")))[
-    #align(left + bottom)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]]
+#block(above: 6pt, below: 3pt, width: 100%)[
+  #align(left)[
+    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{h1_num}.{h2_num}.{h3_num}. {clean_h}]
+    #v(-0.22cm)
+    #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
   ]
 ]'''
             out.append(wrap_w(h))
-            prev_role = role
         elif role == "Body text":
-            # Межабзацный отступ 6.3pt (ровно полстроки сетки)
-            ab_sp = "6.3pt" if is_two_col else "2pt"
+            ab_sp = "5pt" if is_two_col else "2pt"
             p = f'#block(above: {ab_sp}, below: {ab_sp})[#h(1.0cm);{txt}]'
             out.append(wrap_w(p))
-            prev_role = role
 
             raw = b["raw_text"]
             for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
@@ -1388,7 +1380,6 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 ] <eq-{eq_lbl}>'''
             out.append(wrap_w(eq))
             eq_counter += 1
-            prev_role = role
 
     for fn in sorted(valid_figs - placed_figs):
         out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
