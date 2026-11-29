@@ -983,15 +983,17 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
   columns: (68%, 30%),
   gutter: 2%,
   [
-    #block(fill: rgb("{bg_tint}"), inset: 10pt, width: 100%)[
-      #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Abstract]
-      #v(0.15cm)
-      #text(size: 9pt)[{abstract_text}]
-      #v(0.3cm)
-      #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
-      #v(0.1cm)
-      #text(size: 9pt)[
+    #pad(left: -1.5cm)[
+      #block(fill: rgb("{bg_tint}"), inset: (left: 1.5cm, right: 10pt, top: 10pt, bottom: 10pt), width: 100%)[
+        #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Abstract]
+        #v(0.15cm)
+        #text(size: 9pt)[{abstract_text}]
+        #v(0.3cm)
+        #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
+        #v(0.1cm)
+        #text(size: 9pt)[
 {kf_bullets}
+        ]
       ]
     ]
     #v(0.15cm)
