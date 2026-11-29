@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import json
 import glob
@@ -9,8 +10,15 @@ import copy
 import datetime
 import qrcode
 import docx
+from docx.oxml.ns import qn
 import typst
 from PIL import Image
+
+try:
+    import fitz  # pymupdf
+    HAS_PYMUPDF = True
+except ImportError:
+    HAS_PYMUPDF = False
 
 st.set_page_config(page_title="CTA Typesetter", layout="wide")
 
@@ -23,14 +31,6 @@ LAYOUT_MODES = ["1 колонка (14 см)", "2 колонки"]
 BLOCK_ROLES = [
     "Ignore",
     "Title",
-    "Abstract",
-    "Keywords",
-    "Funding",
-    "Key finding 1",
-    "Key finding 2",
-    "Key finding 3",
-    "Key finding 4",
-    "Key finding 5",
     "H1 (Section)",
     "H2 (Subsection)",
     "H3 (Sub-subsection)",
@@ -63,6 +63,16 @@ CREDIT_ROLES = [
     "Writing – review & editing",
 ]
 
+UNITS_PATTERN = (
+    r"(?:"
+    r"°C|°F|K|"
+    r"[nμµmc kMG]?[WVAFJSΩ]|eV|Hz|kHz|MHz|GHz|"
+    r"[nμµmc kM]?m|[nμµm k]?g|[nμµm]?L|mol|mmol|μmol|"
+    r"ms|μs|ns|min|h|s|Pa|kPa|MPa|GPa|bar|mbar|atm|rpm|"
+    r"wt\.?%|at\.?%|vol\.?%|%"
+    r")"
+)
+
 
 def init_session_state():
     if "theme" not in st.session_state:
@@ -73,8 +83,8 @@ def init_session_state():
             st.session_state.theme = {
                 "year": 2026,
                 "primary_color": "#6B1D1D",
+                "header_text_color": "#8C4A4A",
                 "bg_tint_color": "#F7EFEF",
-                "header_text_color": "#6B1D1D",
                 "layout_mode": "2 колонки",
                 "logo_path": "assets/logo_cta.png",
                 "publisher": "published by Ural Federal University",
@@ -100,6 +110,14 @@ def init_session_state():
             "sdg_number": 7,
         }
 
+    if "front_matter" not in st.session_state:
+        st.session_state.front_matter = {
+            "abstract": "Abstract text goes here.",
+            "keywords": "keyword 1; keyword 2; keyword 3",
+            "key_findings": ["Key finding 1.", "Key finding 2.", "Key finding 3.", "", ""],
+            "funding": "None.",
+        }
+
     if "affiliations_df" not in st.session_state:
         st.session_state.affiliations_df = pd.DataFrame([
             {"letter": "a", "text": "Institute of Chemical Engineering, Ural Federal University, Ekaterinburg 620009, Russia", "colab_url": ""},
@@ -123,16 +141,12 @@ def init_session_state():
 
     if "parsed_blocks" not in st.session_state:
         st.session_state.parsed_blocks = []
-
     if "undo_stack" not in st.session_state:
         st.session_state.undo_stack = []
-
     if "figures" not in st.session_state:
         st.session_state.figures = []
-
     if "tables" not in st.session_state:
         st.session_state.tables = []
-
     if "disclaimers" not in st.session_state:
         st.session_state.disclaimers = {
             "supplementary": "No supplementary materials are available.",
@@ -141,11 +155,12 @@ def init_session_state():
             "conflict_of_interest": "The authors declare no conflict of interest.",
             "additional_info": "",
         }
-
     if "pdf_bytes" not in st.session_state:
         st.session_state.pdf_bytes = None
     if "typst_source" not in st.session_state:
         st.session_state.typst_source = ""
+    if "diagnostics" not in st.session_state:
+        st.session_state.diagnostics = []
 
 
 def discover_theme_files() -> list[str]:
@@ -165,6 +180,7 @@ def export_article_project() -> str:
     payload = {
         "theme": st.session_state.theme,
         "meta": st.session_state.meta,
+        "front_matter": st.session_state.front_matter,
         "affiliations": st.session_state.affiliations_df.to_dict(orient="records"),
         "authors": st.session_state.authors,
         "parsed_blocks": st.session_state.parsed_blocks,
@@ -179,6 +195,7 @@ def load_article_project(uploaded_file) -> None:
     data = json.load(uploaded_file)
     st.session_state.theme = data.get("theme", st.session_state.theme)
     st.session_state.meta = data.get("meta", st.session_state.meta)
+    st.session_state.front_matter = data.get("front_matter", st.session_state.front_matter)
     st.session_state.affiliations_df = pd.DataFrame(data.get("affiliations", []))
     st.session_state.authors = data.get("authors", [])
     st.session_state.parsed_blocks = data.get("parsed_blocks", [])
@@ -196,8 +213,7 @@ def parse_iso_date(val: str) -> datetime.date:
 
 
 def format_display_date(iso_str: str) -> str:
-    d = parse_iso_date(iso_str)
-    return d.strftime("%d.%m.%Y")
+    return parse_iso_date(iso_str).strftime("%d.%m.%Y")
 
 
 def build_crossmark_url(doi: str, date_stamp_iso: str) -> str:
@@ -247,28 +263,106 @@ def validate_image_dpi(image_bytes: bytes, min_dpi: int = 300) -> tuple[bool, in
 def escape_typst(text: str) -> str:
     if not isinstance(text, str):
         return ""
-    for ch in ("\\", "#", "$", "*", "_", "`", "<", ">", "@", "[", "]"):
+    for ch in ("\\", "#", "$", "*", "_", "`", "<", ">", "@", "[", "]", "~"):
         text = text.replace(ch, "\\" + ch)
     return text
 
 
-def convert_runs_to_typst(paragraph) -> str:
+def bind_units_nbsp(typst_text: str) -> str:
+    # Неразрывный пробел между числом и единицей измерения (включая составные вида W/cm2, L mol-1 h-1)
+    txt = re.sub(
+        rf"(\d)\s+({UNITS_PATTERN}(?:[/·\s\-–—]*(?:{UNITS_PATTERN}|#super\[[^\]]+\]|-?\d+))*)\b",
+        r"\1~\2",
+        typst_text,
+    )
+    # Неразрывный пробел после знаков ±, ×, =, <, > перед числом
+    txt = re.sub(r"([±×=]|\\<|\\>)\s+(\d)", r"\1~\2", txt)
+    return txt
+
+
+def _run_xml_to_typst(r_el) -> str:
+    texts = [t.text for t in r_el.findall(qn("w:t")) if t.text]
+    raw = "".join(texts)
+    if not raw:
+        return ""
+    txt = escape_typst(raw)
+    rPr = r_el.find(qn("w:rPr"))
+    if rPr is not None:
+        va = rPr.find(qn("w:vertAlign"))
+        if va is not None:
+            val = va.get(qn("w:val"))
+            if val == "subscript":
+                txt = f"#sub[{txt}]"
+            elif val == "superscript":
+                txt = f"#super[{txt}]"
+        if rPr.find(qn("w:b")) is not None:
+            b_val = rPr.find(qn("w:b")).get(qn("w:val"))
+            if b_val != "0" and b_val != "false":
+                txt = f"*{txt}*"
+        if rPr.find(qn("w:i")) is not None:
+            i_val = rPr.find(qn("w:i")).get(qn("w:val"))
+            if i_val != "0" and i_val != "false":
+                txt = f"_{txt}_"
+    return txt
+
+
+def convert_paragraph_with_links_to_typst(paragraph) -> str:
     parts = []
-    for run in paragraph.runs:
-        txt = escape_typst(run.text)
-        if not txt:
-            continue
-        if run.font.subscript:
-            txt = f"#sub[{txt}]"
-        elif run.font.superscript:
-            txt = f"#super[{txt}]"
-        if run.bold:
-            txt = f"*{txt}*"
-        if run.italic:
-            txt = f"_{txt}_"
-        parts.append(txt)
+    rels = paragraph.part.rels
+    for child in paragraph._p:
+        tag = child.tag
+        if tag == qn("w:r"):
+            parts.append(_run_xml_to_typst(child))
+        elif tag == qn("w:hyperlink"):
+            r_id = child.get(qn("r:id"))
+            url = rels[r_id].target_ref if (r_id and r_id in rels) else ""
+            link_texts = [_run_xml_to_typst(r_el) for r_el in child.findall(qn("w:r"))]
+            inner = "".join(link_texts).strip()
+            if inner:
+                parts.append(f'#link("{url}")[{inner}]' if url else inner)
     result = "".join(parts).strip()
     return result if result else escape_typst(paragraph.text.strip())
+
+
+def omml_to_latex(el) -> str:
+    tag = el.tag.split("}")[-1]
+    math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+    if tag == "t":
+        return el.text or ""
+    if tag == "f":
+        num = el.find(f".//{math_ns}num")
+        den = el.find(f".//{math_ns}den")
+        n_str = "".join(omml_to_latex(c) for c in num) if num is not None else ""
+        d_str = "".join(omml_to_latex(c) for c in den) if den is not None else ""
+        return f"\\frac{{{n_str}}}{{{d_str}}}"
+    if tag == "sSup":
+        e = el.find(f"{math_ns}e")
+        sup = el.find(f"{math_ns}sup")
+        e_str = "".join(omml_to_latex(c) for c in e) if e is not None else ""
+        s_str = "".join(omml_to_latex(c) for c in sup) if sup is not None else ""
+        return f"{e_str}^{{{s_str}}}"
+    if tag == "sSub":
+        e = el.find(f"{math_ns}e")
+        sub = el.find(f"{math_ns}sub")
+        e_str = "".join(omml_to_latex(c) for c in e) if e is not None else ""
+        s_str = "".join(omml_to_latex(c) for c in sub) if sub is not None else ""
+        return f"{e_str}_{{{s_str}}}"
+    if tag == "sSubSup":
+        e = el.find(f"{math_ns}e")
+        sub = el.find(f"{math_ns}sub")
+        sup = el.find(f"{math_ns}sup")
+        e_str = "".join(omml_to_latex(c) for c in e) if e is not None else ""
+        sb_str = "".join(omml_to_latex(c) for c in sub) if sub is not None else ""
+        sp_str = "".join(omml_to_latex(c) for c in sup) if sup is not None else ""
+        return f"{e_str}_{{{sb_str}}}^{{{sp_str}}}"
+    if tag == "rad":
+        e = el.find(f"{math_ns}e")
+        e_str = "".join(omml_to_latex(c) for c in e) if e is not None else ""
+        return f"\\sqrt{{{e_str}}}"
+    if tag == "d":
+        inner = "".join(omml_to_latex(c) for c in el if c.tag.split("}")[-1] == "e")
+        return f"\\left({inner}\\right)"
+    return "".join(omml_to_latex(c) for c in el)
 
 
 def parse_table_with_merges(table) -> dict:
@@ -277,14 +371,13 @@ def parse_table_with_merges(table) -> dict:
         "caption": "Table caption",
         "rows": rows_data,
         "span": "1 колонка",
-        "position": "auto",
+        "position": "top",
         "footnote": "",
     }
 
 
 def auto_detect_role(text: str, style_name: str) -> str:
     stripped = text.strip()
-    low = stripped.lower()
     st_low = style_name.lower()
     if re.match(r"^(?:Figure|Fig\.)\s+\d+\.", stripped, re.IGNORECASE):
         return "Figure caption"
@@ -296,12 +389,6 @@ def auto_detect_role(text: str, style_name: str) -> str:
         return "H2 (Subsection)"
     if "heading 3" in st_low or re.match(r"^\d+\.\d+\.\d+\.\s+", stripped):
         return "H3 (Sub-subsection)"
-    if low.startswith("abstract"):
-        return "Abstract"
-    if low.startswith("keywords"):
-        return "Keywords"
-    if low.startswith("funding"):
-        return "Funding"
     if re.match(r"^\[\d+\]", stripped):
         return "References"
     return "Body text"
@@ -312,25 +399,360 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     document = docx.Document(io.BytesIO(file_bytes))
     blocks = []
     idx = 1
+    eq_auto_num = 1
+    in_references = False
+    math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+
     for p in document.paragraphs:
+        omaths = p._p.findall(f".//{math_ns}oMath")
         raw = p.text.strip()
+
+        if omaths and not raw:
+            latex_str = " ".join(omml_to_latex(m).strip() for m in omaths).strip()
+            blocks.append({
+                "id": idx,
+                "role": "Equation",
+                "raw_text": f"[Equation ({eq_auto_num})]: {latex_str}",
+                "typst_text": latex_str,
+                "latex": latex_str,
+                "eq_label": str(eq_auto_num),
+            })
+            eq_auto_num += 1
+            idx += 1
+            continue
+
         if not raw:
             continue
-        blocks.append({
+        role = auto_detect_role(raw, p.style.name if p.style else "")
+        if raw.lower() in ("references", "5. references"):
+            in_references = True
+            continue
+        if in_references and role == "Body text":
+            role = "References"
+
+        block_item = {
             "id": idx,
-            "role": auto_detect_role(raw, p.style.name if p.style else ""),
+            "role": role,
             "raw_text": raw,
-            "typst_text": convert_runs_to_typst(p),
-        })
+            "typst_text": convert_paragraph_with_links_to_typst(p),
+        }
+        if role == "Equation":
+            block_item["latex"] = raw
+            block_item["eq_label"] = str(eq_auto_num)
+            eq_auto_num += 1
+        blocks.append(block_item)
         idx += 1
+
     tables = [parse_table_with_merges(t) for t in document.tables]
     return blocks, tables
 
 
-def get_blocks_by_role(blocks: list[dict], role: str) -> list[str]:
-    return [b["typst_text"] for b in blocks if b["role"] == role]
+# ==============================================================================
+# МОДУЛЬ НОРМАЛИЗАЦИИ, ГИПЕРССЫЛОК И ВАЛИДАЦИИ
+# ==============================================================================
+def expand_letter_range(spec: str) -> list[str]:
+    letters = []
+    for part in re.split(r"[,&]", spec):
+        part = part.strip()
+        m = re.match(r"^([a-z])\s*[-–—]\s*([a-z])$", part)
+        if m:
+            for code in range(ord(m.group(1)), ord(m.group(2)) + 1):
+                letters.append(chr(code))
+        elif re.match(r"^[a-z]$", part):
+            letters.append(part)
+    return letters
 
 
+def expand_num_list(spec: str) -> list[int]:
+    nums = []
+    for part in spec.split(","):
+        part = part.strip()
+        m = re.match(r"^(\d+)\s*[-–—]\s*(\d+)$", part)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if a <= b:
+                nums.extend(range(a, b + 1))
+        elif part.isdigit():
+            nums.append(int(part))
+    return nums
+
+
+def compress_citations(nums: list[int]) -> list[tuple[int, int]]:
+    if not nums:
+        return []
+    uniq = sorted(set(nums))
+    groups = []
+    start = prev = uniq[0]
+    for n in uniq[1:]:
+        if n == prev + 1:
+            prev = n
+        else:
+            groups.append((start, prev))
+            start = prev = n
+    groups.append((start, prev))
+    return groups
+
+
+def format_citation_typst(nums: list[int], primary_color: str, valid_ref_count: int) -> str:
+    groups = compress_citations(nums)
+    parts = []
+    for a, b in groups:
+        def mk_link(n: int) -> str:
+            if 1 <= n <= valid_ref_count:
+                return f'#link(<ref-{n}>)[#text(fill: rgb("{primary_color}"), weight: "bold")[{n}]]'
+            return f'#text(fill: rgb("{primary_color}"), weight: "bold")[{n}]'
+
+        if b - a >= 2:
+            parts.append(f'{mk_link(a)}#text(fill: rgb("{primary_color}"), weight: "bold")[–]{mk_link(b)}')
+        elif b == a + 1:
+            parts.append(f'{mk_link(a)}#text(fill: rgb("{primary_color}"), weight: "bold")[,]{mk_link(b)}')
+        else:
+            parts.append(mk_link(a))
+    inner = f'#text(fill: rgb("{primary_color}"), weight: "bold")[,]'.join(parts)
+    return f'#text(fill: rgb("{primary_color}"), weight: "bold")[\\[]{inner}#text(fill: rgb("{primary_color}"), weight: "bold")[\\]]'
+
+
+def extract_panels_from_caption(caption: str) -> set[str]:
+    return set(re.findall(r"\(([a-z])\)", caption))
+
+
+def style_bold_primary(text: str, primary_color: str, label: str = "") -> str:
+    styled = f'#text(fill: rgb("{primary_color}"), weight: "bold")[{text}]'
+    if label:
+        return f'#link(<{label}>)[{styled}]'
+    return styled
+
+
+def process_text_crossrefs(
+    typst_text: str,
+    primary_color: str,
+    valid_figs: set[int],
+    valid_tbls: set[int],
+    valid_eqs: set[str],
+    valid_ref_count: int,
+) -> str:
+    txt = bind_units_nbsp(typst_text)
+
+    # 1. Supplementary Figures
+    def repl_sfig_pair(m):
+        n1, l1, conj, n2, l2 = m.group(2), m.group(3) or "", m.group(4), m.group(5), m.group(6) or ""
+        left = style_bold_primary(f"Figures~S{n1}{l1.replace(' ', '')}", primary_color)
+        right = style_bold_primary(f"S{n2}{l2.replace(' ', '')}", primary_color)
+        return f"{left}{conj}{right}"
+
+    txt = re.sub(
+        r"\b(Figures?|Figs?\.)\s+S(\d+)([a-z](?:\s*[-–,]\s*[a-z])*)?(\s+and\s+)S(\d+)([a-z](?:\s*[-–,]\s*[a-z])*)?\b",
+        repl_sfig_pair,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sfig(m):
+        n = m.group(2)
+        l = (m.group(3) or "").replace(" ", "").replace("(", "").replace(")", "").replace("-", "–")
+        return style_bold_primary(f"Figure~S{n}{l}", primary_color)
+
+    txt = re.sub(
+        r"\b(Figures?|Figs?\.)\s+S(\d+)(?:\s*\(?([a-z](?:\s*[-–,]\s*[a-z])*)\)?)?\b",
+        repl_sfig,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    # 2. Supplementary Tables
+    txt = re.sub(
+        r"\b(Tables?)\s+S(\d+)\b",
+        lambda m: style_bold_primary(f"Table~S{m.group(2)}", primary_color),
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    # 3. Main Figures pair: Figures 5a and 6b
+    def repl_fig_pair(m):
+        n1, l1, conj, n2, l2 = int(m.group(2)), (m.group(3) or "").replace(" ", ""), m.group(4), int(m.group(5)), (m.group(6) or "").replace(" ", "")
+        lbl1 = f"fig-{n1}" if n1 in valid_figs else ""
+        lbl2 = f"fig-{n2}" if n2 in valid_figs else ""
+        left = style_bold_primary(f"Figures~{n1}{l1}", primary_color, lbl1)
+        right = style_bold_primary(f"{n2}{l2}", primary_color, lbl2)
+        return f"{left}{conj}{right}"
+
+    txt = re.sub(
+        r"\b(Figures?|Figs?\.)\s+(\d+)\s*\(?([a-z](?:\s*[-–,]\s*[a-z])*)?\)?(\s+and\s+)(\d+)\s*\(?([a-z](?:\s*[-–,]\s*[a-z])*)?\)?\b",
+        repl_fig_pair,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    # 4. Main Single Figure
+    def repl_fig_single(m):
+        n = int(m.group(2))
+        l = (m.group(3) or m.group(4) or "").replace(" ", "").replace("(", "").replace(")", "").replace("-", "–")
+        lbl = f"fig-{n}" if n in valid_figs else ""
+        return style_bold_primary(f"Figure~{n}{l}", primary_color, lbl)
+
+    txt = re.sub(
+        r"(?<!\[)\b(Figures?|Figs?\.)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?\b",
+        repl_fig_single,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    # 5. Main Tables
+    def repl_tbl(m):
+        n = int(m.group(2))
+        lbl = f"tbl-{n}" if n in valid_tbls else ""
+        return style_bold_primary(f"Table~{n}", primary_color, lbl)
+
+    txt = re.sub(r"\b(Tables?)\s+(\d+)\b", repl_tbl, txt, flags=re.IGNORECASE)
+
+    # 6. Equations: (1), (3a), (3a)-(3b), (5),(8)
+    def repl_eq_range(m):
+        n1, n2 = m.group(2), m.group(3)
+        lbl1 = f"eq-{n1}" if n1 in valid_eqs else ""
+        lbl2 = f"eq-{n2}" if n2 in valid_eqs else ""
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, lbl1)
+        dash = style_bold_primary("–", primary_color)
+        p2 = style_bold_primary(f"({n2})", primary_color, lbl2)
+        return f"{p1}{dash}{p2}"
+
+    txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*[-–—]\s*\((\d+[a-z]?)\)", repl_eq_range, txt, flags=re.IGNORECASE)
+
+    def repl_eq_pair(m):
+        n1, n2 = m.group(2), m.group(3)
+        lbl1 = f"eq-{n1}" if n1 in valid_eqs else ""
+        lbl2 = f"eq-{n2}" if n2 in valid_eqs else ""
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, lbl1)
+        comma = style_bold_primary(",", primary_color)
+        p2 = style_bold_primary(f"({n2})", primary_color, lbl2)
+        return f"{p1}{comma}{p2}"
+
+    txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*,\s*\((\d+[a-z]?)\)", repl_eq_pair, txt, flags=re.IGNORECASE)
+
+    def repl_eq_single(m):
+        n = m.group(2)
+        lbl = f"eq-{n}" if n in valid_eqs else ""
+        return style_bold_primary(f"Equation~({n})", primary_color, lbl)
+
+    txt = re.sub(r"\b(Equation)\s*\((\d+[a-z]?)\)", repl_eq_single, txt, flags=re.IGNORECASE)
+
+    # 7. Citations
+    def repl_cit(m):
+        nums = expand_num_list(m.group(1))
+        if not nums:
+            return m.group(0)
+        return format_citation_typst(nums, primary_color, valid_ref_count)
+
+    txt = re.sub(r"\\\[(\d+(?:\s*[-–—,]\s*\d+)*)\\\]", repl_cit, txt)
+    return txt
+
+
+def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: list[dict]) -> list[tuple[str, str]]:
+    issues = []
+    ref_count = len([b for b in blocks if b["role"] == "References"])
+    eq_labels_avail = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
+
+    fig_captions = {i + 1: f.get("caption", "") for i, f in enumerate(figures)}
+    tbl_captions = {i + 1: t.get("caption", "") for i, t in enumerate(tables)}
+    fig_panels_avail = {n: extract_panels_from_caption(cap) for n, cap in fig_captions.items()}
+
+    cited_figs, cited_tbls, cited_eqs, cited_sfigs, cited_stbls = set(), set(), set(), set(), set()
+    seen_refs_order, seen_refs_set = [], set()
+    checked_fig_caps, checked_tbl_caps = set(), set()
+
+    def register_refs(text_str: str):
+        for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", text_str):
+            for n in expand_num_list(m.group(1)):
+                if n not in seen_refs_set:
+                    seen_refs_set.add(n)
+                    seen_refs_order.append(n)
+
+    for b in blocks:
+        if b["role"] not in ("Body text", "H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            continue
+        raw = b["raw_text"]
+        register_refs(raw)
+
+        for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+S(\d+)", raw, re.IGNORECASE):
+            cited_sfigs.add(int(m.group(1)))
+        for m in re.finditer(r"\bTables?\s+S(\d+)", raw, re.IGNORECASE):
+            cited_stbls.add(int(m.group(1)))
+
+        for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?", raw, re.IGNORECASE):
+            fn = int(m.group(1))
+            cited_figs.add(fn)
+            panel_spec = m.group(2) or m.group(3) or ""
+            if panel_spec and fn in fig_panels_avail:
+                for p in expand_letter_range(panel_spec):
+                    if p not in fig_panels_avail[fn]:
+                        issues.append(("warning", f"Figure {fn}: в тексте есть ссылка на панель ({p}), но в подписи она не найдена."))
+            if fn not in checked_fig_caps and fn in fig_captions:
+                checked_fig_caps.add(fn)
+                register_refs(fig_captions[fn])
+
+        for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
+            tn = int(m.group(1))
+            cited_tbls.add(tn)
+            if tn not in checked_tbl_caps and tn in tbl_captions:
+                checked_tbl_caps.add(tn)
+                register_refs(tbl_captions[tn])
+
+        for m in re.finditer(r"\bEquations?\s*\((\d+[a-z]?)\)(?:\s*[-–—,]\s*\((\d+[a-z]?)\))?", raw, re.IGNORECASE):
+            cited_eqs.add(m.group(1))
+            if m.group(2):
+                cited_eqs.add(m.group(2))
+
+    for fn in sorted(fig_captions.keys()):
+        if fn not in cited_figs:
+            issues.append(("warning", f"Figure {fn} добавлен, но ни разу не упомянут в тексте."))
+    for fn in sorted(cited_figs):
+        if fn not in fig_captions:
+            issues.append(("error", f"В тексте есть ссылка на Figure {fn}, но сам рисунок не загружен."))
+
+    for tn in sorted(tbl_captions.keys()):
+        if tn not in cited_tbls:
+            issues.append(("warning", f"Table {tn} есть в документе, но не упомянута в тексте."))
+    for tn in sorted(cited_tbls):
+        if tn not in tbl_captions:
+            issues.append(("error", f"В тексте есть ссылка на Table {tn}, но таблица отсутствует."))
+
+    for eq_l in sorted(cited_eqs):
+        if eq_labels_avail and eq_l not in eq_labels_avail:
+            issues.append(("warning", f"Упомянуто Equation ({eq_l}), но уравнения с таким номером нет среди размеченных."))
+
+    if cited_sfigs:
+        missing_sf = [i for i in range(1, max(cited_sfigs) + 1) if i not in cited_sfigs]
+        if missing_sf:
+            issues.append(("warning", f"Пропущены сопроводительные рисунки: {[f'Figure S{i}' for i in missing_sf]}."))
+    if cited_stbls:
+        missing_st = [i for i in range(1, max(cited_stbls) + 1) if i not in cited_stbls]
+        if missing_st:
+            issues.append(("warning", f"Пропущены сопроводительные таблицы: {[f'Table S{i}' for i in missing_st]}."))
+
+    if ref_count > 0:
+        missing_refs = [i for i in range(1, ref_count + 1) if i not in seen_refs_set]
+        if missing_refs:
+            issues.append(("warning", f"Не процитированы источники из списка References: {missing_refs}."))
+        out_of_bounds = [n for n in seen_refs_set if n > ref_count]
+        if out_of_bounds:
+            issues.append(("error", f"Ссылки в тексте выходят за пределы списка References ({ref_count}): {sorted(out_of_bounds)}."))
+        max_seen = 0
+        out_of_order = []
+        for n in seen_refs_order:
+            if n > max_seen + 1:
+                out_of_order.append(n)
+            if n > max_seen:
+                max_seen = n
+        if out_of_order:
+            issues.append(("warning", f"Нарушен последовательный порядок первого упоминания ссылок (скачок на): {out_of_order}."))
+
+    if not issues:
+        issues.append(("success", "Проверка пройдена: все рисунки, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
+    return issues
+
+
+# ==============================================================================
+# ГЕНЕРАЦИЯ TYPST
+# ==============================================================================
 def format_author_initials(author: dict) -> str:
     parts = []
     for k in ("first_name", "middle_initial", "last_name"):
@@ -361,24 +783,21 @@ def render_typst_page_setup(theme: dict, meta: dict) -> str:
     doi_esc = escape_typst(clean_doi)
 
     return f'''
+#import "@preview/mitex:0.2.4": *
+#show link: set text(fill: rgb("{hdr_col}"))
 #set page(
   paper: "a4",
   margin: (top: 2.0cm, bottom: 1.9cm, left: 1.5cm, right: 1.5cm),
   header: context {{
     if counter(page).get().first() > 1 {{
-      set text(size: 8.5pt, fill: rgb("{hdr_col}"))
-      grid(
-        columns: (1fr, auto),
-        align: (left, right),
-        [{journal_line}],
-        [{art_type}]
-      )
+      set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
+      grid(columns: (1fr, auto), align: (left, right), [{journal_line}], [{art_type}])
     }}
   }},
   footer: context {{
     let curr = counter(page).get().first()
     let total = counter(page).final().first()
-    set text(size: 8.5pt, fill: rgb("{hdr_col}"))
+    set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
     if curr == 1 {{
       align(center)[#curr of #total]
     }} else {{
@@ -392,7 +811,7 @@ def render_typst_page_setup(theme: dict, meta: dict) -> str:
     }}
   }}
 )
-#set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en")
+#set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
 '''
 
@@ -413,7 +832,7 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
     clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
 
     return f'''
-#set text(size: 8.5pt, fill: rgb("{hdr_col}"))
+#set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
 #grid(
   columns: (auto, 1fr, auto),
   gutter: 10pt,
@@ -422,7 +841,7 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
   [{pub} \\ {eissn} \\ #link("https://{j_url}")[{escape_typst(j_url)}]],
   [{art_type} \\ {vol_line} \\ DOI: #link("https://doi.org/{clean_doi}")[{escape_typst(clean_doi)}]]
 )
-#set text(size: 9.5pt, fill: black)
+#set text(size: 9.5pt, fill: black, hyphenate: false)
 #v(0.25cm)
 '''
 
@@ -450,7 +869,7 @@ def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
 
 def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], blocks: list[dict]) -> str:
     primary = theme["primary_color"]
-    titles = get_blocks_by_role(blocks, "Title")
+    titles = [b["typst_text"] for b in blocks if b["role"] == "Title"]
     title_str = titles[0] if titles else escape_typst(meta["title"])
 
     orcid_icon = "assets/icons/orcid.svg"
@@ -502,7 +921,7 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]
             colab_typ = (
                 f' #link("{colab_url}")[#box(baseline: 20%, image("{colab_icon}", height: 9pt))]'
                 if has_colab
-                else f' #link("{colab_url}")[#text(size: 7pt, fill: blue)[\\[Colab.ws\\]]]'
+                else f' #link("{colab_url}")[#text(size: 7pt)[\\[Colab.ws\\]]]'
             )
         lines.append(f"*{letter}:* {text}{colab_typ}")
 
@@ -525,23 +944,15 @@ def render_typst_affiliations(affiliations_df: pd.DataFrame, authors: list[dict]
 '''
 
 
-def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks: list[dict]) -> str:
+def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
 
-    abstracts = get_blocks_by_role(blocks, "Abstract")
-    abstract_text = " \\\n".join(abstracts) if abstracts else "Abstract text goes here."
-
-    kf_items = []
-    for i in range(1, 6):
-        kf_items.extend(get_blocks_by_role(blocks, f"Key finding {i}"))
+    abstract_text = bind_units_nbsp(escape_typst(front_matter.get("abstract", "")))
+    kf_items = [bind_units_nbsp(escape_typst(x.strip())) for x in front_matter.get("key_findings", []) if x.strip()]
     kf_bullets = "\n".join([f"- {item}" for item in kf_items]) if kf_items else "- Key finding 1."
-
-    kw_list = get_blocks_by_role(blocks, "Keywords")
-    keywords_text = ", ".join(kw_list) if kw_list else "keyword 1; keyword 2"
-
-    fund_list = get_blocks_by_role(blocks, "Funding")
-    funding_text = " ".join(fund_list) if fund_list else "None."
+    keywords_text = escape_typst(front_matter.get("keywords", ""))
+    funding_text = escape_typst(front_matter.get("funding", "None."))
 
     sdg_num = int(meta.get("sdg_number", 7))
     sdg_path = get_sdg_icon_path(sdg_num)
@@ -606,41 +1017,43 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, blocks: list[dic
 '''
 
 
-def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool) -> str:
+def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str, valid_ref_count: int) -> str:
     span = fig.get("span", "1 колонка")
-    pos = fig.get("position", "auto")
+    pos = fig.get("position", "top")
+    if pos not in ("top", "bottom"):
+        pos = "top"
     img_path = fig.get("path", "")
-    caption = escape_typst(fig.get("caption", ""))
+    raw_cap = escape_typst(fig.get("caption", ""))
+    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
     img_el = f'image("{img_path}", width: 100%)' if (img_path and os.path.exists(img_path)) else 'box(width: 100%, height: 3cm, stroke: 0.5pt)[Missing image]'
+    cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
-        place_val = pos if pos in ("top", "bottom") else ("top" if scope_arg else "auto")
-        place_arg = f", placement: {place_val}" if place_val != "auto" else ""
         return f'''
 #figure(
   {img_el},
-  caption: [*Figure {fig_num} •* {caption}],
-  supplement: none{place_arg}{scope_arg}
-)
+  caption: [{cap_prefix} {cap_linked}],
+  supplement: none,
+  placement: {pos}{scope_arg}
+) <fig-{fig_num}>
 '''
     else:
         width_val = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
-        place_arg = f", placement: {pos}" if pos in ("top", "bottom") else ""
         return f'''
-#align(center)[
+#place({pos}, float: true, align(center)[
   #block(width: {width_val})[
     #figure(
       {img_el},
-      caption: [*Figure {fig_num} •* {caption}],
-      supplement: none{place_arg}
-    )
+      caption: [{cap_prefix} {cap_linked}],
+      supplement: none
+    ) <fig-{fig_num}>
   ]
-]
+])
 '''
 
 
-def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool) -> str:
+def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, valid_ref_count: int) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
     rows = tbl.get("rows", [])
@@ -651,42 +1064,55 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool) -
     for r_idx, row in enumerate(rows):
         padded = row + [""] * (ncols - len(row))
         for c in padded:
-            txt = escape_typst(c)
+            txt = bind_units_nbsp(escape_typst(c))
             cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
-    caption = escape_typst(tbl.get("caption", ""))
-    footnote = escape_typst(tbl.get("footnote", ""))
+    raw_cap = escape_typst(tbl.get("caption", ""))
+    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
+    footnote = bind_units_nbsp(escape_typst(tbl.get("footnote", "")))
     fn_block = f'#text(size: 8pt)[{footnote}]' if footnote else ""
+    cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
 
     table_core = f'''
-#align(left)[#text(size: 8.5pt)[*Table {tbl_num} •* {caption}]]
-#v(0.1cm)
-#table(
-  columns: ({", ".join(["1fr"] * ncols)}),
-  stroke: (x, y) => (
-    top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-    bottom: if y == {len(rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-  ),
-  fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
-  inset: 4pt,
-  {", ".join(cells_typ)}
-)
-#align(left)[{fn_block}]
+#block[
+  #align(left)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]
+  #v(0.1cm)
+  #table(
+    columns: ({", ".join(["1fr"] * ncols)}),
+    stroke: (x, y) => (
+      top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+      bottom: if y == {len(rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+    ),
+    fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
+    inset: 4pt,
+    {", ".join(cells_typ)}
+  )
+  #align(left)[{fn_block}]
+] <tbl-{tbl_num}>
 '''
+    pos = tbl.get("position", "top")
+    if pos not in ("top", "bottom"):
+        pos = "top"
     span = tbl.get("span", "1 колонка")
-    if is_two_col and span == "2 колонки (вся ширина)":
-        pos = tbl.get("position", "top")
-        place_val = pos if pos in ("top", "bottom") else "top"
-        return f'#place({place_val}, scope: "parent", float: true)[{table_core}]'
-    elif not is_two_col:
+
+    if is_two_col:
+        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
+        return f'#place({pos}, float: true{scope_arg})[{table_core}]'
+    else:
         w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
-        return f'#align(center)[#block(width: {w})[{table_core}]]'
-    return f'#block(above: 6pt, below: 6pt)[{table_core}]'
+        return f'#place({pos}, float: true, align(center)[#block(width: {w})[{table_core}]])'
 
 
 def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: list[dict], tables: list[dict]) -> str:
     primary = theme["primary_color"]
     is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
-    out = []
+
+    valid_figs = set(range(1, len(figures) + 1))
+    valid_tbls = set(range(1, len(tables) + 1))
+    valid_eqs = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
+    valid_ref_count = len([b for b in blocks if b["role"] == "References"])
+
+    placed_figs, placed_tbls = set(), set()
+    out = ['#set text(hyphenate: true)']
     eq_counter = 1
 
     def wrap_w(content: str) -> str:
@@ -694,12 +1120,13 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
 
     for b in blocks:
         role = b["role"]
-        txt = b["typst_text"]
+        txt = process_text_crossrefs(b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count)
+
         if role == "H1 (Section)":
             h = f'''
 #block(above: 8pt, below: 4pt, width: 100%)[
   #align(left)[
-    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
+    #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
@@ -709,7 +1136,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h = f'''
 #block(above: 6pt, below: 3pt, width: 100%)[
   #align(left)[
-    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
+    #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
   ]
@@ -719,7 +1146,7 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
             h = f'''
 #block(above: 5pt, below: 3pt, width: 100%)[
   #align(left)[
-    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"))[{txt}]
+    #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{txt}]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.4pt + rgb("{primary}"))
   ]
@@ -728,19 +1155,39 @@ def render_typst_body_and_headings(theme: dict, blocks: list[dict], figures: lis
         elif role == "Body text":
             p = f'#block(above: 3pt, below: 3pt)[#par(first-line-indent: 0.5cm)[{txt}]]'
             out.append(wrap_w(p))
+
+            raw = b["raw_text"]
+            for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)\b", raw, re.IGNORECASE):
+                fn = int(m.group(1))
+                if fn in valid_figs and fn not in placed_figs:
+                    placed_figs.add(fn)
+                    out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
+
+            for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
+                tn = int(m.group(1))
+                if tn in valid_tbls and tn not in placed_tbls:
+                    placed_tbls.add(tn)
+                    out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
+
         elif role == "Equation":
+            eq_lbl = str(b.get("eq_label", eq_counter)).strip()
+            latex_src = str(b.get("latex", b.get("raw_text", ""))).replace("\\", "\\\\").replace('"', '\\"')
             eq = f'''
-#block(above: 4pt, below: 4pt)[
-  #grid(columns: (1fr, auto), align: (center + horizon, right + horizon), [#text(style: "italic")[{txt}]], [({eq_counter})])
-]'''
+#block(above: 5pt, below: 5pt)[
+  #grid(
+    columns: (1fr, auto),
+    align: (center + horizon, right + horizon),
+    [#mitex("{latex_src}")],
+    [({escape_typst(eq_lbl)})]
+  )
+] <eq-{eq_lbl}>'''
             out.append(wrap_w(eq))
             eq_counter += 1
 
-    for i, fig in enumerate(figures, start=1):
-        out.append(render_typst_figure(fig, i, is_two_col))
-
-    for i, tbl in enumerate(tables, start=1):
-        out.append(render_typst_table(theme, tbl, i, is_two_col))
+    for fn in sorted(valid_figs - placed_figs):
+        out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
+    for tn in sorted(valid_tbls - placed_tbls):
+        out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
 
     body_joined = "\n".join(out)
     if is_two_col:
@@ -757,9 +1204,9 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         if not body.strip():
             return ""
         return f'''
-#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"))[{title}]]
+#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
 #v(0.05cm)
-#text(size: 8.5pt)[{body}]
+#text(size: 8.5pt, hyphenate: true)[{body}]
 #v(0.2cm)
 '''
 
@@ -782,24 +1229,29 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
-    refs = get_blocks_by_role(blocks, "References")
+    refs = [b["typst_text"] for b in blocks if b["role"] == "References"]
     if not refs:
         return ""
-    ref_body = "\n\n".join([f"#par(hanging-indent: 0.5cm)[{r}]" for r in refs])
+    ref_lines = []
+    for idx, r in enumerate(refs, start=1):
+        cleaned = re.sub(r"^\\\[\d+\\\]\s*", "", r).strip()
+        ref_lines.append(f'#block(above: 2pt, below: 2pt)[#par(hanging-indent: 0.65cm)[\\[{idx}\\] {cleaned}]] <ref-{idx}>')
+
+    ref_body = "\n".join(ref_lines)
     return f'''
 #v(0.3cm)
-#text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[References]
+#text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[References]
 #v(-0.2cm)
 #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
 #v(0.15cm)
 #columns(2, gutter: 14pt)[
-  #set text(size: 8pt)
+  #set text(size: 8pt, hyphenate: false)
 {ref_body}
 ]
 '''
 
 
-def build_typst_document(theme, meta, authors, affiliations_df, blocks, figures, tables, disclaimers) -> str:
+def build_typst_document(theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
     qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_current.png").replace("\\", "/")
     with open(qr_path, "wb") as f:
@@ -811,7 +1263,7 @@ def build_typst_document(theme, meta, authors, affiliations_df, blocks, figures,
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, blocks),
         render_typst_affiliations(affiliations_df, authors),
-        render_typst_page1_asymmetric_grid(theme, meta, blocks),
+        render_typst_page1_asymmetric_grid(theme, meta, front_matter),
         render_typst_body_and_headings(theme, blocks, figures, tables),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
@@ -828,6 +1280,31 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
     return typst.compile(build_file, font_paths=font_paths)
 
 
+def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
+    if not HAS_PYMUPDF:
+        st.info("Для 3-страничного предпросмотра установите `pymupdf` (добавьте в requirements.txt).")
+        return
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    target_page = None
+    for i in range(len(doc)):
+        if search_marker in doc[i].get_text("text"):
+            target_page = i
+            break
+    if target_page is None:
+        st.warning(f"Элемент `{search_marker}` пока не найден в собранном PDF.")
+        return
+
+    pages_to_show = [p for p in (target_page - 1, target_page, target_page + 1) if 0 <= p < len(doc)]
+    cols = st.columns(len(pages_to_show))
+    for col, p_idx in zip(cols, pages_to_show):
+        pix = doc[p_idx].get_pixmap(dpi=130)
+        label = f"Стр. {p_idx + 1}" + (" (текущая)" if p_idx == target_page else "")
+        col.image(pix.tobytes("png"), caption=label, use_container_width=True)
+
+
+# ==============================================================================
+# ИНТЕРФЕЙС STREAMLIT
+# ==============================================================================
 def render_tab_theme():
     uploaded_theme = st.file_uploader("Загрузить theme.json (свойства применятся автоматически)", type=["json"], key="theme_json_uploader")
     if uploaded_theme is not None:
@@ -853,11 +1330,11 @@ def render_tab_theme():
     with st.form("form_theme"):
         c1, c2, c3 = st.columns(3)
         year = c1.number_input("Год темы", value=int(st.session_state.theme.get("year", 2026)), step=1)
-        primary = c2.color_picker("Основной цвет", st.session_state.theme.get("primary_color", "#6B1D1D"))
-        bg_tint = c3.color_picker("Цвет подложки", st.session_state.theme.get("bg_tint_color", "#F7EFEF"))
+        primary = c2.color_picker("1. Тёмный (основной + ссылки/рис/табл)", st.session_state.theme.get("primary_color", "#6B1D1D"))
+        hdr_col = c3.color_picker("2. Средний (колонтитулы + гиперссылки)", st.session_state.theme.get("header_text_color", "#8C4A4A"))
 
         c4, c5, c6 = st.columns(3)
-        hdr_col = c4.color_picker("Цвет колонтитулов", st.session_state.theme.get("header_text_color", "#6B1D1D"))
+        bg_tint = c4.color_picker("3. Светлый (подложка Abstract/таблиц)", st.session_state.theme.get("bg_tint_color", "#F7EFEF"))
         curr_layout = st.session_state.theme.get("layout_mode", "2 колонки")
         layout_mode = c5.selectbox("Верстка основного текста", LAYOUT_MODES, index=LAYOUT_MODES.index(curr_layout))
         logo_file = c6.file_uploader("Логотип журнала (PNG/SVG)", type=["png", "svg", "jpg"])
@@ -866,8 +1343,8 @@ def render_tab_theme():
             st.session_state.theme.update({
                 "year": year,
                 "primary_color": primary,
-                "bg_tint_color": bg_tint,
                 "header_text_color": hdr_col,
+                "bg_tint_color": bg_tint,
                 "layout_mode": layout_mode,
             })
             if logo_file is not None:
@@ -909,12 +1386,7 @@ def render_tab_metadata():
         peer_url = s2.text_input("Ссылка Transparent peer-review", value=m["peer_review_url"])
 
         st.subheader("Аффилиации")
-        ed_affils = st.data_editor(
-            st.session_state.affiliations_df,
-            num_rows="dynamic",
-            use_container_width=True,
-            key="ed_affils",
-        )
+        ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
 
         if st.form_submit_button("Apply (Метаданные и аффилиации)", type="primary"):
             errors = []
@@ -924,7 +1396,6 @@ def render_tab_metadata():
                 errors.append("Дата Accepted не может быть раньше Revised.")
             if avl < acc:
                 errors.append("Дата Available online не может быть раньше Accepted (может быть равна или позже).")
-
             if errors:
                 for err in errors:
                     st.error(err)
@@ -953,15 +1424,9 @@ def render_tab_metadata():
     col_add, col_del, _ = st.columns([1.5, 1.5, 3])
     if col_add.button("➕ Добавить соавтора", use_container_width=True):
         st.session_state.authors.append({
-            "first_name": "",
-            "middle_initial": "",
-            "last_name": "",
-            "affil_letters": [],
-            "orcid": "",
-            "is_corr": False,
-            "email_1": "",
-            "email_2": "",
-            "credit_roles": [],
+            "first_name": "", "middle_initial": "", "last_name": "",
+            "affil_letters": [], "orcid": "", "is_corr": False,
+            "email_1": "", "email_2": "", "credit_roles": [],
         })
         st.rerun()
 
@@ -969,11 +1434,7 @@ def render_tab_metadata():
         st.session_state.authors.pop()
         st.rerun()
 
-    avail_letters = [
-        str(x).strip()
-        for x in st.session_state.affiliations_df["letter"].dropna().tolist()
-        if str(x).strip()
-    ]
+    avail_letters = [str(x).strip() for x in st.session_state.affiliations_df["letter"].dropna().tolist() if str(x).strip()]
 
     with st.form("form_authors"):
         updated_authors = []
@@ -996,20 +1457,38 @@ def render_tab_metadata():
                 em2 = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
 
                 updated_authors.append({
-                    "first_name": fn,
-                    "middle_initial": mi,
-                    "last_name": ln,
-                    "affil_letters": sel_aff,
-                    "orcid": orcid,
-                    "is_corr": is_corr,
-                    "email_1": em1,
-                    "email_2": em2,
-                    "credit_roles": sel_cred,
+                    "first_name": fn, "middle_initial": mi, "last_name": ln,
+                    "affil_letters": sel_aff, "orcid": orcid, "is_corr": is_corr,
+                    "email_1": em1, "email_2": em2, "credit_roles": sel_cred,
                 })
 
         if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
             st.session_state.authors = updated_authors
             st.success("Список авторов и CRediT сохранены.")
+
+
+def render_tab_front_matter():
+    with st.form("form_front_matter"):
+        fm = st.session_state.front_matter
+        abstract = st.text_area("Abstract", value=fm["abstract"], height=160)
+        keywords = st.text_input("Keywords (через точку с запятой, не более 6)", value=fm["keywords"])
+        funding = st.text_area("Funding (оставьте 'None.', если нет грантов)", value=fm["funding"], height=70)
+
+        st.subheader("Key findings (3–5 пунктов)")
+        kfs = fm.get("key_findings", ["", "", "", "", ""])
+        while len(kfs) < 5:
+            kfs.append("")
+        new_kfs = [st.text_input(f"Key finding {i + 1}", value=kfs[i], key=f"kf_{i}") for i in range(5)]
+
+        if st.form_submit_button("Apply", type="primary"):
+            st.session_state.front_matter = {
+                "abstract": abstract,
+                "keywords": keywords,
+                "funding": funding,
+                "key_findings": new_kfs,
+            }
+            st.success("Abstract, Keywords, Key findings и Funding сохранены.")
+
 
 def render_tab_parser_and_tagging():
     up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
@@ -1025,7 +1504,6 @@ def render_tab_parser_and_tagging():
         return
 
     col_ctrl, col_doc = st.columns([1, 2])
-
     with col_ctrl:
         st.subheader("Назначение роли фрагменту")
         with st.form("form_assign_fragment"):
@@ -1040,7 +1518,6 @@ def render_tab_parser_and_tagging():
                 for b in st.session_state.parsed_blocks:
                     if lo <= b["id"] <= hi:
                         b["role"] = target_role
-                st.success(f"Абзацы #{lo}–#{hi} → {target_role}")
                 st.rerun()
 
         if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0):
@@ -1063,8 +1540,8 @@ def render_tab_media_and_tables():
         fig_file = st.file_uploader("Файл (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
         c1, c2 = st.columns(2)
         f_span = c1.selectbox("Расположение по ширине", span_opts)
-        f_pos = c2.selectbox("Позиция", ["auto", "top", "bottom"])
-        f_cap = st.text_input("Подпись (Figure / Scheme)")
+        f_pos = c2.selectbox("Позиция на странице (исключает разрыв текста)", ["top", "bottom"])
+        f_cap = st.text_input("Подпись (без 'Figure N.', только текст подписи)")
 
         if st.form_submit_button("Apply (Добавить рисунок)", type="primary"):
             if fig_file is not None:
@@ -1072,7 +1549,7 @@ def render_tab_media_and_tables():
                 if not ok_dpi and dpi_val > 0:
                     st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
                 path = save_uploaded_asset(fig_file)
-                norm_span = "2 колонки (вся ширина)" if "2 колонки" in f_span or "18 см" in f_span else "1 колонка"
+                norm_span = "2 колонки (вся ширина)" if ("2 колонки" in f_span or "18 см" in f_span) else "1 колонка"
                 st.session_state.figures.append({
                     "path": path,
                     "span": norm_span,
@@ -1082,7 +1559,17 @@ def render_tab_media_and_tables():
                 st.success("Рисунок добавлен.")
 
     if st.session_state.figures:
-        st.dataframe(pd.DataFrame(st.session_state.figures), use_container_width=True)
+        with st.form("form_edit_figures"):
+            st.subheader("Настройки добавленных рисунков")
+            for idx, fig in enumerate(st.session_state.figures):
+                c1, c2, c3 = st.columns([2, 1, 1])
+                fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig["caption"], key=f"fc_{idx}")
+                s_idx = 1 if fig["span"] == "2 колонки (вся ширина)" else 0
+                f_sp = c2.selectbox(f"Ширина Fig {idx + 1}", span_opts, index=s_idx, key=f"fs_{idx}")
+                fig["span"] = "2 колонки (вся ширина)" if ("2 колонки" in f_sp or "18 см" in f_sp) else "1 колонка"
+                fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig["position"] == "top" else 1, key=f"fp_{idx}")
+            if st.form_submit_button("Apply (Обновить рисунки)"):
+                st.success("Настройки рисунков обновлены.")
 
     if st.session_state.tables:
         with st.form("form_tables"):
@@ -1090,13 +1577,81 @@ def render_tab_media_and_tables():
             for idx, tbl in enumerate(st.session_state.tables):
                 st.markdown(f"**Table {idx + 1}**")
                 c1, c2 = st.columns(2)
-                t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, key=f"ts_{idx}")
-                tbl["span"] = "2 колонки (вся ширина)" if "2 колонки" in t_span or "18 см" in t_span else "1 колонка"
-                tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["auto", "top", "bottom"], key=f"tp_{idx}")
+                s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
+                t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, index=s_idx, key=f"ts_{idx}")
+                tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
+                tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["top", "bottom"], index=0 if tbl.get("position", "top") == "top" else 1, key=f"tp_{idx}")
                 tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl["caption"], key=f"tc_{idx}")
                 tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl["footnote"], key=f"tf_{idx}")
             if st.form_submit_button("Apply (Сохранить таблицы)", type="primary"):
                 st.success("Настройки таблиц сохранены.")
+
+    st.divider()
+    st.subheader("Редактор уравнений (MathLive + нумерация (1), (3a), (3b))")
+    components.html(
+        """
+        <script defer src="https://unpkg.com/mathlive"></script>
+        <div style="font-family: sans-serif; padding: 8px; border: 1px solid #ddd; border-radius: 6px; background: #fafafa;">
+          <div style="font-size: 13px; margin-bottom: 6px; color: #444;">
+            Визуальный ввод формулы (нажмите иконку клавиатуры справа для дробей, сумм, интегралов, индексов):
+          </div>
+          <math-field id="mf" style="width: 100%; font-size: 20px; padding: 6px; background: #fff; border: 1px solid #ccc; border-radius: 4px;">
+            I = A_1 \\cdot e^{-t/\\tau_1} + A_2 \\cdot e^{-t/\\tau_2}
+          </math-field>
+          <div style="margin-top: 8px; display: flex; gap: 8px; align-items: center;">
+            <input id="latex_out" type="text" readonly style="flex: 1; padding: 5px; font-family: monospace; font-size: 13px; border: 1px solid #ccc; border-radius: 4px;" />
+            <button onclick="navigator.clipboard.writeText(document.getElementById('latex_out').value)" style="padding: 6px 12px; cursor: pointer; border-radius: 4px; border: 1px solid #6B1D1D; background: #6B1D1D; color: white;">
+              Копировать LaTeX
+            </button>
+          </div>
+        </div>
+        <script>
+          window.addEventListener('DOMContentLoaded', () => {
+            const mf = document.getElementById('mf');
+            const out = document.getElementById('latex_out');
+            const sync = () => { out.value = mf.value; };
+            mf.addEventListener('input', sync);
+            setTimeout(sync, 500);
+          });
+        </script>
+        """,
+        height=165,
+    )
+
+    eq_blocks = [b for b in st.session_state.parsed_blocks if b["role"] == "Equation"]
+    if eq_blocks:
+        with st.form("form_equations"):
+            for i, b in enumerate(eq_blocks):
+                c1, c2 = st.columns([1, 4])
+                b["eq_label"] = c1.text_input("Номер (напр. 1, 3a)", value=str(b.get("eq_label", i + 1)), key=f"eq_lbl_{b['id']}")
+                b["latex"] = c2.text_input(f"LaTeX уравнения #{b['id']}", value=str(b.get("latex", b.get("raw_text", ""))), key=f"eq_ltx_{b['id']}")
+                st.latex(b["latex"])
+            if st.form_submit_button("Apply (Сохранить уравнения)", type="primary"):
+                st.success("Уравнения и их нумерация сохранены.")
+    else:
+        st.info("Уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 4 или загрузите .docx с формулами Word.")
+
+    st.divider()
+    st.subheader("Контекстный предпросмотр (3 страницы вокруг рисунка/таблицы)")
+    items = [f"Figure {i + 1}" for i in range(len(st.session_state.figures))] + [f"Table {i + 1}" for i in range(len(st.session_state.tables))]
+    if items:
+        c_sel, c_btn = st.columns([3, 1])
+        chosen_item = c_sel.selectbox("Выберите элемент для проверки окрестности:", items)
+        if c_btn.button("Обновить превью PDF", type="primary", use_container_width=True):
+            typ_src = build_typst_document(
+                st.session_state.theme, st.session_state.meta, st.session_state.front_matter,
+                st.session_state.authors, st.session_state.affiliations_df,
+                st.session_state.parsed_blocks, st.session_state.figures,
+                st.session_state.tables, st.session_state.disclaimers,
+            )
+            st.session_state.typst_source = typ_src
+            try:
+                st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
+            except Exception as e:
+                st.error(f"Ошибка компиляции Typst: {e}")
+
+        if st.session_state.pdf_bytes:
+            render_pdf_context_pages(st.session_state.pdf_bytes, f"{chosen_item} •")
 
 
 def render_tab_disclaimers():
@@ -1134,6 +1689,7 @@ def render_tab_preview_and_export():
         if proj_up and st.button("Восстановить проект"):
             load_article_project(proj_up)
             st.success("Проект загружен.")
+            st.rerun()
     with c2:
         st.download_button(
             "Сохранить проект (article.json)",
@@ -1143,10 +1699,16 @@ def render_tab_preview_and_export():
         )
 
     st.divider()
-    if st.button("Собрать PDF", type="primary"):
+    if st.button("Проверить статью и собрать PDF", type="primary"):
+        st.session_state.diagnostics = run_document_diagnostics(
+            st.session_state.parsed_blocks,
+            st.session_state.figures,
+            st.session_state.tables,
+        )
         typ_src = build_typst_document(
             st.session_state.theme,
             st.session_state.meta,
+            st.session_state.front_matter,
             st.session_state.authors,
             st.session_state.affiliations_df,
             st.session_state.parsed_blocks,
@@ -1160,6 +1722,16 @@ def render_tab_preview_and_export():
             st.success("PDF успешно собран!")
         except Exception as e:
             st.error(f"Ошибка компиляции Typst: {e}")
+
+    if st.session_state.diagnostics:
+        st.subheader("Диагностика ссылок, рисунков, таблиц и уравнений")
+        for level, msg in st.session_state.diagnostics:
+            if level == "error":
+                st.error(msg)
+            elif level == "warning":
+                st.warning(msg)
+            else:
+                st.success(msg)
 
     if st.session_state.pdf_bytes:
         st.download_button(
@@ -1180,22 +1752,25 @@ def main():
     tabs = st.tabs([
         "1. Тема и верстка (JSON)",
         "2. Метаданные и Авторы",
-        "3. Парсер и Разметка",
-        "4. Рисунки и Таблицы",
-        "5. Дисклеймеры и CRediT",
-        "6. Сборка PDF",
+        "3. Abstract и Key findings",
+        "4. Парсер и Разметка",
+        "5. Рисунки, Таблицы, Уравнения и Превью",
+        "6. Дисклеймеры и CRediT",
+        "7. Диагностика и PDF",
     ])
     with tabs[0]:
         render_tab_theme()
     with tabs[1]:
         render_tab_metadata()
     with tabs[2]:
-        render_tab_parser_and_tagging()
+        render_tab_front_matter()
     with tabs[3]:
-        render_tab_media_and_tables()
+        render_tab_parser_and_tagging()
     with tabs[4]:
-        render_tab_disclaimers()
+        render_tab_media_and_tables()
     with tabs[5]:
+        render_tab_disclaimers()
+    with tabs[6]:
         render_tab_preview_and_export()
 
 
