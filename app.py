@@ -292,9 +292,9 @@ def _run_xml_to_typst(r_el) -> str:
         if va is not None:
             val = va.get(qn("w:val"))
             if val == "subscript":
-                txt = f"#sub[{txt}]"
+                txt = f'#sub("{raw.replace(chr(34), chr(92) + chr(34))}")'
             elif val == "superscript":
-                txt = f"#super[{txt}]"
+                txt = f'#super("{raw.replace(chr(34), chr(92) + chr(34))}")'
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
             if b_val != "0" and b_val != "false":
@@ -531,10 +531,14 @@ def process_text_crossrefs(
     valid_eqs: set[str],
     valid_ref_count: int,
 ) -> str:
-    # Убираем невидимые пробелы и чиним стыки курсива/жирного с #sub/#super из старых версий парсера
     cleaned_in = typst_text.replace("\u200b", "")
+    # 1. Заменяем #super[\*] на безопасный строковый вызов #super("*")
+    cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*")')
+    # 2. Чиним стыки _X_#sub[...] -> #emph[X]#sub[...]
+    cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
     cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
-    cleaned_in = re.sub(r"\*([^\*\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#strong[\1#\2[\3]]", cleaned_in)
+    # 3. Убираем пробелы перед закрывающей звёздочкой: *Keywords: * -> *Keywords:* 
+    cleaned_in = re.sub(r"\*([^\*\n]+?)\s+\*", r"*\1* ", cleaned_in)
     txt = bind_units_nbsp(cleaned_in)
 
     # 1. Supplementary Figures
@@ -920,7 +924,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
         is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
         if is_corr:
-            aff_letters.append("\\*")
+            aff_letters.append("*")
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
                 if em and em not in corr_emails:
