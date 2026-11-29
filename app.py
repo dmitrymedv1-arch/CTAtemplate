@@ -1403,6 +1403,29 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
     clean_doi = meta["doi"].replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
     mitex_import = '#import "@preview/mitex:0.2.6": *\n' if has_equations else ""
+    is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
+
+    if is_two_col:
+        footnote_setup = '''#set footnote.entry(
+  separator: line(length: 30%, stroke: 0.5pt + black),
+  clearance: 8pt,
+  gap: 4pt,
+  indent: 0pt,
+)
+#show footnote.entry: set text(size: 8pt, fill: black, hyphenate: true)
+#show footnote.entry: set par(justify: true, leading: 0.45em)'''
+    else:
+        footnote_setup = '''#set footnote.entry(
+  separator: pad(x: 2cm)[#line(length: 30%, stroke: 0.5pt + black)],
+  clearance: 8pt,
+  gap: 4pt,
+  indent: 0pt,
+)
+#show footnote.entry: it => pad(x: 2cm)[
+  #set text(size: 8pt, fill: black, hyphenate: true)
+  #set par(justify: true, leading: 0.45em)
+  #it
+]'''
 
     return f'''
 {mitex_import}#show link: set text(fill: rgb("{hdr_col}"))
@@ -1434,14 +1457,7 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 )
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
-#set footnote.entry(
-  separator: line(length: 30%, stroke: 0.5pt + black),
-  clearance: 8pt,
-  gap: 4pt,
-  indent: 0pt,
-)
-#show footnote.entry: set text(size: 8pt, hyphenate: true)
-#show footnote.entry: set par(justify: true, leading: 0.45em)
+{footnote_setup}
 #show heading.where(level: 1): it => block(above: 10pt, below: 4pt, width: 100%)[
   #align(left)[
     #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
