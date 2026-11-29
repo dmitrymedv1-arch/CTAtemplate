@@ -1493,13 +1493,15 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
 
 
 def sanitize_typst_source(src: str) -> str:
-    # 1. Убираем недопустимый escape \~ (в Typst тильда пишется просто как ~ или #sym.tilde.op)
+    # 1. Недопустимый escape \~ -> ~
     src = src.replace(r"\~", "~")
-    # 2. Убираем невидимые пробелы нулевой ширины из Word
+    # 2. Невидимые символы из Word
     src = src.replace("\u200b", "").replace("\ufeff", "")
-    # 3. Заменяем сырые _X_ на #emph[X], чтобы одиночные подчёркивания не ломали парсер
+    # 3. Висячий обратный слэш переноса строки перед пустой строкой или #v(...)
+    src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
+    # 4. Сырые _X_ -> #emph[X]
     src = re.sub(r"(?<![a-zA-Z0-9_])_([^_\[\]\n]+?)_(?![a-zA-Z0-9_])", r"#emph[\1]", src)
-    # 4. Проверяем все #image("...") — если файл битый или SVG под видом PNG, меняем на рамку-заглушку
+    # 5. Проверка всех #image("...")
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
         abs_p = os.path.join(BASE_DIR, img_path) if not os.path.isabs(img_path) else img_path
@@ -1519,11 +1521,12 @@ def sanitize_typst_source(src: str) -> str:
 
 def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
     clean_source = sanitize_typst_source(typst_source)
-    build_file = "_temp_build.typ"
+    build_file = os.path.join(BASE_DIR, "_temp_build.typ")
     with open(build_file, "w", encoding="utf-8") as f:
         f.write(clean_source)
-    font_paths = [font_dir] if os.path.isdir(font_dir) else []
-    return typst.compile(build_file, font_paths=font_paths)
+    abs_font_dir = os.path.join(BASE_DIR, font_dir)
+    font_paths = [abs_font_dir] if os.path.isdir(abs_font_dir) else []
+    return typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
 
 
 def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
