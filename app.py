@@ -1584,7 +1584,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
     orcid_path = resolve_asset("assets/orcid.png")
     orcid_icon = (
-        f'#super[#image("{orcid_path}", height: 0.22cm)]'
+        f'#box(baseline: -15%)[#image("{orcid_path}", height: 0.22cm)]'
         if orcid_path
         else '#super[#text(size: 6pt, fill: rgb("#A6CE39"))[*iD*]]'
     )
@@ -1630,11 +1630,11 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         orcid_str = ""
         if orcid_val:
             orcid_clean = re.sub(r"^https?://orcid\.org/", "", orcid_val, flags=re.IGNORECASE).strip()
-            orcid_spacer = " " if not sup_str else ""
+            orcid_spacer = "~" if not sup_str else ""
             orcid_str = f'{orcid_spacer}#link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
 
-        sep = ", " if idx < len(authors) - 1 else ""
-        author_chunks.append(f"*{name}*{sup_str}{orcid_str}{sep}")
+        comma = "," if idx < len(authors) - 1 else ""
+        author_chunks.append(f"#box[*{name}*{sup_str}{orcid_str}{comma}]")
 
     aff_lines = []
     for aff in affiliations:
@@ -1654,7 +1654,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
 #v(0.2cm)
-#text(size: 10pt)[{"".join(author_chunks)}]
+#text(size: 10pt)[{" ".join(author_chunks)}]
 #v(0.15cm)
 #text(size: 8pt)[
 {" \\\n".join(aff_lines)}
