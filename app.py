@@ -282,7 +282,7 @@ def bind_units_nbsp(typst_text: str) -> str:
 
 def _run_xml_to_typst(r_el) -> str:
     texts = [t.text for t in r_el.findall(qn("w:t")) if t.text]
-    raw = "".join(texts)
+    raw = "".join(texts).replace("\u200b", "")
     if not raw:
         return ""
     txt = escape_typst(raw)
@@ -298,11 +298,11 @@ def _run_xml_to_typst(r_el) -> str:
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
             if b_val != "0" and b_val != "false":
-                txt = f"*{txt}*"
+                txt = f"#strong[{txt}]"
         if rPr.find(qn("w:i")) is not None:
             i_val = rPr.find(qn("w:i")).get(qn("w:val"))
             if i_val != "0" and i_val != "false":
-                txt = f"_{txt}_"
+                txt = f"#emph[{txt}]"
     return txt
 
 
@@ -321,7 +321,7 @@ def convert_paragraph_with_links_to_typst(paragraph) -> str:
             if inner:
                 parts.append(f'#link("{url}")[{inner}]' if url else inner)
     result = "".join(parts).strip()
-    result = result.replace("__", "").replace("**", "")
+    result = result.replace("#emph[]", "").replace("#strong[]", "")
     return result if result else escape_typst(paragraph.text.strip())
 
 
@@ -903,16 +903,23 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     author_chunks = []
     corr_emails = []
     for idx, a in enumerate(authors):
-        name = escape_typst((a.get("name") or a.get("full_name") or "").strip())
+        raw_name = (
+            a.get("name")
+            or a.get("full_name")
+            or f"{a.get('first_name', '')} {a.get('middle_initial', '')} {a.get('last_name', '')}"
+        )
+        name = escape_typst(re.sub(r"\s+", " ", raw_name).strip())
         if not name:
             continue
-        aff_letters = [str(x).strip() for x in a.get("affiliations", []) if str(x).strip()]
-        is_corr = bool(a.get("is_corresponding", False))
+        aff_source = a.get("affil_letters") if "affil_letters" in a else a.get("affiliations", [])
+        aff_letters = [str(x).strip() for x in aff_source if str(x).strip()]
+        is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
         if is_corr:
             aff_letters.append("\\*")
-            em = str(a.get("email", "")).strip()
-            if em:
-                corr_emails.append(em)
+            for em_key in ("email_1", "email_2", "email"):
+                em = str(a.get(em_key, "")).strip()
+                if em and em not in corr_emails:
+                    corr_emails.append(em)
 
         sup_str = f'#super[{", ".join(aff_letters)}]' if aff_letters else ""
         orcid_val = str(a.get("orcid", "")).strip()
@@ -1457,8 +1464,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_page_setup(theme, meta, has_equations=has_eqs),
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
-        render_typst_title_and_authors(theme, meta, authors, blocks),
-        render_typst_affiliations(affiliations_df, authors),
+        render_typst_title_and_authors(theme, meta, authors, affiliations_df.to_dict(orient="records")),
         render_typst_page1_asymmetric_grid(theme, meta, front_matter),
         render_typst_body_and_headings(theme, blocks, figures, tables),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
