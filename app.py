@@ -1555,15 +1555,38 @@ def render_typst_badges_and_qr(meta: dict, qr_path: str) -> str:
 '''
 
 
+def _format_short_author_name(author: dict) -> str:
+    fn = str(author.get("first_name", "")).strip()
+    mi = str(author.get("middle_initial", "")).strip()
+    ln = str(author.get("last_name", "")).strip()
+
+    if fn or ln:
+        parts = []
+        if fn:
+            parts.append(f"{fn[0].upper()}.")
+        if mi:
+            parts.append(f"{mi[0].upper()}.")
+        if ln:
+            parts.append(ln)
+        return " ".join(parts)
+
+    raw_full = str(author.get("name") or author.get("full_name") or "").strip()
+    tokens = raw_full.split()
+    if len(tokens) >= 2:
+        inits = " ".join(f"{t[0].upper()}." for t in tokens[:-1])
+        return f"{inits} {tokens[-1]}"
+    return raw_full
+
+
 def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], affiliations: list[dict]) -> str:
     primary = theme["primary_color"]
     title = escape_typst(meta.get("title", "Title of this manuscript"))
 
     orcid_path = resolve_asset("assets/orcid.png")
     orcid_icon = (
-        f'#box(baseline: 20%)[#image("{orcid_path}", height: 0.32cm)]'
+        f'#super[#image("{orcid_path}", height: 0.22cm)]'
         if orcid_path
-        else '#text(size: 7pt, fill: rgb("#A6CE39"))[*iD*]'
+        else '#super[#text(size: 6pt, fill: rgb("#A6CE39"))[*iD*]]'
     )
     ror_path = resolve_asset("assets/ror.png")
     ror_icon = (
@@ -1573,7 +1596,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     )
 
     author_chunks = []
-    corr_emails = []
+    corr_entries = []
     for idx, a in enumerate(authors):
         raw_name = (
             a.get("name")
@@ -1586,20 +1609,29 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 
         aff_source = a.get("affil_letters") if "affil_letters" in a else a.get("affiliations", [])
         aff_letters = [str(x).strip() for x in aff_source if str(x).strip()]
+        aff_joined = "".join(aff_letters)
 
-        if bool(a.get("is_corr", a.get("is_corresponding", False))):
-            aff_letters.append("*")
+        is_corr = bool(a.get("is_corr", a.get("is_corresponding", False)))
+        if is_corr:
+            sup_payload = f"{aff_joined}, *" if aff_joined else "*"
+            short_name = escape_typst(_format_short_author_name(a))
             for em_key in ("email_1", "email_2", "email"):
                 em = str(a.get(em_key, "")).strip()
-                if em and em not in corr_emails:
-                    corr_emails.append(em)
+                if em:
+                    em_esc = escape_typst(em)
+                    entry = f'#link("mailto:{em}")[{em_esc}] ({short_name})' if short_name else f'#link("mailto:{em}")[{em_esc}]'
+                    if entry not in corr_entries:
+                        corr_entries.append(entry)
+        else:
+            sup_payload = aff_joined
 
-        sup_str = f'#super("{", ".join(aff_letters)}");' if aff_letters else ""
+        sup_str = f'~#super("{sup_payload}");' if sup_payload else ""
         orcid_val = str(a.get("orcid", "")).strip()
         orcid_str = ""
         if orcid_val:
             orcid_clean = re.sub(r"^https?://orcid\.org/", "", orcid_val, flags=re.IGNORECASE).strip()
-            orcid_str = f' #link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
+            orcid_spacer = " " if not sup_str else ""
+            orcid_str = f'{orcid_spacer}#link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
 
         sep = ", " if idx < len(authors) - 1 else ""
         author_chunks.append(f"*{name}*{sup_str}{orcid_str}{sep}")
@@ -1616,9 +1648,8 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         if letter and text_aff:
             aff_lines.append(f"*{letter}:* {text_aff}{ror_part}")
 
-    if corr_emails:
-        em_links = ", ".join([f'#link("mailto:{e}")[{escape_typst(e)}]' for e in corr_emails])
-        aff_lines.append(f"*\\* Corresponding author:* {em_links}")
+    if corr_entries:
+        aff_lines.append(f"*\\* Corresponding author:* {', '.join(corr_entries)}")
 
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
