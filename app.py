@@ -3440,8 +3440,8 @@ def render_tab_parser_and_tagging():
                 hide_index=True,
                 disabled=["#", "Текст"],
                 column_config={
-                    "#": st.column_config.NumberColumn("#", width=55),
-                    "Роль": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True, width=175),
+                    "#": st.column_config.NumberColumn("#", width=35),
+                    "Роль": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True, width=150),
                     "Текст": st.column_config.TextColumn("Текст", width="large"),
                 },
                 key="parser_blocks_editor",
