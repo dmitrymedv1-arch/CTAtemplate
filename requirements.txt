@@ -6,3 +6,4 @@ qrcode
 pillow
 pymupdf
 olefile
+rapid-latex-ocr
