@@ -366,6 +366,7 @@ def load_project_zip(uploaded_file) -> None:
             st.session_state.source_docx_bytes = None
             st.session_state.source_docx_name = ""
 
+    _clear_author_widget_keys()
     st.session_state.theme = data.get("theme", st.session_state.theme)
     st.session_state.meta = data.get("meta", st.session_state.meta)
     st.session_state.front_matter = data.get("front_matter", st.session_state.front_matter)
@@ -1486,7 +1487,12 @@ def sync_detected_captions_from_blocks(blocks: list[dict]) -> int:
                 total += len(matched)
     return total
 
-
+def _clear_author_widget_keys():
+    prefixes = ("a_fn_", "a_mi_", "a_ln_", "a_orc_", "a_aff_", "a_cred_", "a_corr_", "a_em1_", "a_em2_")
+    for k in list(st.session_state.keys()):
+        if k.startswith(prefixes):
+            del st.session_state[k]
+    
 def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
     if not selected_blocks:
         return ""
@@ -1502,6 +1508,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.raw_authors_preview = joined_nl
         parsed = parse_authors_blocks(selected_blocks)
         if parsed:
+            _clear_author_widget_keys()
             st.session_state.authors = parsed
             return f"Распознано авторов: {len(parsed)}. Проверьте и уточните на вкладке 3."
         return "Фрагмент сохранён в предпросмотр авторов на вкладке 3 (автораспознавание не нашло записей)."
