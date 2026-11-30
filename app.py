@@ -967,7 +967,9 @@ def clean_mathtype_latex(raw_str: str) -> str:
     s = s.replace(r"\[", "").replace(r"\]", "")
     s = re.sub(r"(\\(?:rangle|langle))(?=[A-Za-z])", r"\1 ", s)
     s = re.sub(r"\\kai\b", r"\\kappa", s)
-    s = re.sub(r"\{\s*\^", r"{{}^", s)
+    s = re.sub(r"\{\s*\^\{\\prime\}\s*\}", r"'", s)
+    s = re.sub(r"(^|[\{\s])(?:\{\})?\^\{\\prime\}", r"\1'", s)
+    s = re.sub(r"(^|[\{\s])(?:\{\})?\^", r"\1\\text{}^", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
