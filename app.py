@@ -1420,6 +1420,40 @@ def parse_affiliations_blocks(selected_blocks: list[dict]) -> pd.DataFrame:
         return pd.DataFrame(columns=["letter", "text", "colab_url"])
     return pd.DataFrame(rows)
 
+def _strip_caption_prefix_typst(typst_text: str, prefix_re: re.Pattern) -> str:
+    txt = typst_text.strip()
+    txt = re.sub(r"^#(?:strong|emph)\[(.*?)\]", r"\1", txt)
+    m = prefix_re.match(txt)
+    if m:
+        txt = txt[m.end():].strip()
+    return txt
+
+
+def _render_caption_typst(
+    item: dict,
+    primary: str,
+    valid_figs: set[int],
+    valid_tbls: set[int],
+    valid_eqs: set[str],
+    valid_ref_count: int,
+    valid_secs: set[str],
+    valid_schs: set[int],
+) -> str:
+    raw_cap = item.get("caption", "")
+    stored_raw = item.get("_caption_raw_ref")
+    stored_typ = item.get("caption_typst", "")
+
+    if stored_typ and stored_raw == raw_cap:
+        base_typ = stored_typ
+    else:
+        base_typ = escape_typst(raw_cap)
+
+    linked = process_text_crossrefs(
+        base_typ, primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs, valid_schs
+    )
+    if item.get("inline_maths"):
+        linked = _inject_inline_maths(linked, item["inline_maths"])
+    return linked
 
 def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]) -> str:
     is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
@@ -1455,6 +1489,10 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
             cap_text = raw
         next_fallback_idx = slot_idx + 1
 
+        typ_src = b.get("typst_text", "").strip()
+        cap_typst = _strip_caption_prefix_typst(typ_src, prefix_re) if typ_src else escape_typst(cap_text)
+        inl_maths = copy.deepcopy(b.get("inline_maths", []))
+
         if target_role in ("Figure caption", "Scheme caption"):
             while len(target_list) <= slot_idx:
                 target_list.append({
@@ -1464,10 +1502,16 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
                     "caption": "",
                 })
             target_list[slot_idx]["caption"] = cap_text
+            target_list[slot_idx]["_caption_raw_ref"] = cap_text
+            target_list[slot_idx]["caption_typst"] = cap_typst
+            target_list[slot_idx]["inline_maths"] = inl_maths
             updated += 1
         elif target_role == "Table caption":
             if slot_idx < len(target_list):
                 target_list[slot_idx]["caption"] = cap_text
+                target_list[slot_idx]["_caption_raw_ref"] = cap_text
+                target_list[slot_idx]["caption_typst"] = cap_typst
+                target_list[slot_idx]["inline_maths"] = inl_maths
                 updated += 1
 
     if updated > 0:
@@ -2483,15 +2527,27 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
 '''
 
 
-def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str, valid_ref_count: int) -> str:
+def render_typst_figure(
+    fig: dict,
+    fig_num: int,
+    is_two_col: bool,
+    primary: str,
+    valid_ref_count: int,
+    valid_figs: set[int] | None = None,
+    valid_tbls: set[int] | None = None,
+    valid_eqs: set[str] | None = None,
+    valid_secs: set[str] | None = None,
+    valid_schs: set[int] | None = None,
+) -> str:
     width_cm = float(fig.get("width_cm", 8.5 if is_two_col else 14.0))
     width_val = f"{width_cm:.1f}cm"
     pos = fig.get("position", "top")
     if pos not in ("top", "bottom"):
         pos = "top"
     img_path = fig.get("path", "")
-    raw_cap = escape_typst(fig.get("caption", ""))
-    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
+    cap_linked = _render_caption_typst(
+        fig, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
+    )
     img_el = (
         f'image("{img_path}", width: {width_val})'
         if (img_path and os.path.exists(img_path))
@@ -2529,15 +2585,27 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
 '''
 
 
-def render_typst_scheme(sch: dict, sch_num: int, is_two_col: bool, primary: str, valid_ref_count: int) -> str:
+def render_typst_scheme(
+    sch: dict,
+    sch_num: int,
+    is_two_col: bool,
+    primary: str,
+    valid_ref_count: int,
+    valid_figs: set[int] | None = None,
+    valid_tbls: set[int] | None = None,
+    valid_eqs: set[str] | None = None,
+    valid_secs: set[str] | None = None,
+    valid_schs: set[int] | None = None,
+) -> str:
     width_cm = float(sch.get("width_cm", 8.5 if is_two_col else 14.0))
     width_val = f"{width_cm:.1f}cm"
     pos = sch.get("position", "top")
     if pos not in ("top", "bottom"):
         pos = "top"
     img_path = sch.get("path", "")
-    raw_cap = escape_typst(sch.get("caption", ""))
-    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
+    cap_linked = _render_caption_typst(
+        sch, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
+    )
     img_el = (
         f'image("{img_path}", width: {width_val})'
         if (img_path and os.path.exists(img_path))
@@ -2575,7 +2643,18 @@ def render_typst_scheme(sch: dict, sch_num: int, is_two_col: bool, primary: str,
 '''
 
 
-def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, valid_ref_count: int) -> str:
+def render_typst_table(
+    theme: dict,
+    tbl: dict,
+    tbl_num: int,
+    is_two_col: bool,
+    valid_ref_count: int,
+    valid_figs: set[int] | None = None,
+    valid_tbls: set[int] | None = None,
+    valid_eqs: set[str] | None = None,
+    valid_secs: set[str] | None = None,
+    valid_schs: set[int] | None = None,
+) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
     rows = tbl.get("rows", [])
@@ -2608,8 +2687,9 @@ def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, v
             txt = bind_units_nbsp(base_txt)
             cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
 
-    raw_cap = escape_typst(tbl.get("caption", ""))
-    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
+    cap_linked = _render_caption_typst(
+        tbl, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
+    )
     footnote = bind_units_nbsp(escape_typst(tbl.get("footnote", "")))
     fn_block = (
         f'#align(left)[#par(justify: false, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8pt)[{footnote}]]]'
@@ -2806,20 +2886,20 @@ def render_typst_body_and_headings(
                 fn = int(m.group(1))
                 if fn in valid_figs and fn not in placed_figs:
                     placed_figs.add(fn)
-                    out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
+                    out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
             for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)*)\b", raw, re.IGNORECASE):
                 spec = re.sub(r"\b(?:and|и)\b", ",", m.group(1), flags=re.IGNORECASE)
                 for sn in expand_num_list(spec):
                     if sn in valid_schs and sn not in placed_schs:
                         placed_schs.add(sn)
-                        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count))
+                        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
             for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
                 tn = int(m.group(1))
                 if tn in valid_tbls and tn not in placed_tbls:
                     placed_tbls.add(tn)
-                    out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
+                    out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
         elif role == "Equation":
             eq_lbl = str(b.get("eq_label", eq_counter)).strip()
@@ -2843,15 +2923,15 @@ def render_typst_body_and_headings(
             eq_counter += 1
 
     for fn in sorted(valid_figs - placed_figs):
-        out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
+        out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
     for sn in sorted(valid_schs - placed_schs):
-        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count))
+        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
     for tn in sorted(valid_tbls - placed_tbls):
-        out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
+        out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
     body_joined = "\n".join(out)
     return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
-
+    
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
     primary = theme["primary_color"]
@@ -3038,7 +3118,11 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     has_display_eqs = any(b["role"] == "Equation" and str(b.get("latex", "")).strip() for b in blocks)
     has_inline_eqs = any(any(str(im.get("latex", "")).strip() for im in b.get("inline_maths", [])) for b in blocks)
     has_table_eqs = any("#mi(" in str(c) for t in tables for r in t.get("rows", []) for c in r)
-    has_eqs = has_display_eqs or has_inline_eqs or has_table_eqs
+    has_cap_eqs = any(
+        any(str(im.get("latex", "")).strip() for im in item.get("inline_maths", []))
+        for item in (figures + (schemes or []) + tables)
+    )
+    has_eqs = has_display_eqs or has_inline_eqs or has_table_eqs or has_cap_eqs
 
     affiliations_list = affiliations_df.to_dict(orient="records") if isinstance(affiliations_df, pd.DataFrame) else affiliations_df
 
