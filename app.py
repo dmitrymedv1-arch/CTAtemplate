@@ -3064,6 +3064,7 @@ def render_typst_body_and_headings(
     tables: list[dict],
     include_toc: bool = False,
     schemes: list[dict] | None = None,
+    extra_tail: str = "",
 ) -> str:
     schemes = schemes or []
     primary = theme["primary_color"]
@@ -3198,11 +3199,13 @@ def render_typst_body_and_headings(
     for tn in sorted(valid_tbls - placed_tbls):
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
+    if extra_tail:
+        out.append(extra_tail)
     body_joined = "\n".join(out)
     return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
     
 
-def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
+def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict], inline_in_columns: bool = False) -> str:
     primary = theme["primary_color"]
     credit_lines = []
     for a in authors:
@@ -3254,7 +3257,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
             continue
         rendered_blocks.append((
             _estimate_block_lines(body),
-            f'''#block(width: 100%, above: 2pt, below: 6pt)[
+            f'''#block(width: 100%, breakable: false, above: 4pt, below: 6pt)[
   #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
   #v(0.05cm)
   #align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{body}]]]
@@ -3263,6 +3266,9 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
 
     if not rendered_blocks:
         return ""
+
+    if inline_in_columns:
+        return "#v(0.2cm)\n" + "\n".join(blk for _, blk in rendered_blocks)
 
     if len(rendered_blocks) == 1:
         left_col = [rendered_blocks[0][1]]
@@ -3412,9 +3418,19 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_title_and_authors(theme, meta, authors, affiliations_list),
         render_typst_page1_asymmetric_grid(theme, meta, front_matter),
         render_typst_body_and_headings(
-            theme, blocks, figures, tables, include_toc=bool(meta.get("include_toc", False)), schemes=schemes
+            theme,
+            blocks,
+            figures,
+            tables,
+            include_toc=bool(meta.get("include_toc", False)),
+            schemes=schemes,
+            extra_tail=render_typst_disclaimers_two_col(theme, disclaimers, authors, inline_in_columns=True)
+            if theme.get("layout_mode", "2 колонки") == "2 колонки"
+            else "",
         ),
-        render_typst_disclaimers_two_col(theme, disclaimers, authors),
+        ""
+        if theme.get("layout_mode", "2 колонки") == "2 колонки"
+        else render_typst_disclaimers_two_col(theme, disclaimers, authors, inline_in_columns=False),
         render_typst_references_two_col(theme, blocks),
     ]
     raw_doc = "\n".join(parts)
