@@ -2705,7 +2705,7 @@ def render_typst_figure(
         scope_arg = ', scope: "parent"' if is_two_col else ""
         return f'''
 #place(top, float: true{scope_arg})[
-  #block(width: 100%, height: 25.0cm)[
+  #block(width: 100%, height: 25.7cm)[
     #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
@@ -2785,7 +2785,7 @@ def render_typst_scheme(
         scope_arg = ', scope: "parent"' if is_two_col else ""
         return f'''
 #place(top, float: true{scope_arg})[
-  #block(width: 100%, height: 25.0cm)[
+  #block(width: 100%, height: 25.7cm)[
     #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
