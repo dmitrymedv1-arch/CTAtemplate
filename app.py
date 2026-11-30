@@ -422,12 +422,46 @@ def get_sdg_icon_path(sdg_number: int) -> str:
     return ""
 
 
+def _optimize_raster_bytes(raw_bytes: bytes, ext: str, max_width_px: int = 2200) -> bytes:
+    ext = ext.lower().lstrip(".")
+    if ext not in ("png", "jpg", "jpeg"):
+        return raw_bytes
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            w, h = img.size
+            if w > max_width_px:
+                new_h = max(1, round(h * (max_width_px / w)))
+                img = img.resize((max_width_px, new_h), Image.Resampling.LANCZOS)
+
+            out = io.BytesIO()
+            if ext in ("jpg", "jpeg"):
+                if img.mode not in ("RGB", "L"):
+                    img = img.convert("RGB")
+                img.save(out, format="JPEG", quality=88, optimize=True, dpi=(300, 300))
+            else:
+                has_alpha = img.mode in ("RGBA", "LA") or ("transparency" in img.info)
+                if not has_alpha:
+                    # Квантование до 256 цветов для графиков/схем без полупрозрачности сжимает PNG в 3-5 раз без потери четкости
+                    q_img = img.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+                    q_img.save(out, format="PNG", optimize=True, dpi=(300, 300))
+                else:
+                    img.save(out, format="PNG", optimize=True, dpi=(300, 300))
+
+            optimized = out.getvalue()
+            return optimized if len(optimized) < len(raw_bytes) else raw_bytes
+    except Exception:
+        return raw_bytes
+
+
 def save_uploaded_asset(uploaded_file, target_dir: str = TEMP_ASSETS_DIR) -> str:
     os.makedirs(target_dir, exist_ok=True)
     safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", uploaded_file.name)
     path = os.path.join(target_dir, safe_name)
+    ext = os.path.splitext(safe_name)[1]
+    raw_bytes = uploaded_file.getvalue()
+    final_bytes = _optimize_raster_bytes(raw_bytes, ext)
     with open(path, "wb") as f:
-        f.write(uploaded_file.getvalue())
+        f.write(final_bytes)
     return path.replace("\\", "/")
 
 
