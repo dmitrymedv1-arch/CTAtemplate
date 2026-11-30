@@ -220,6 +220,10 @@ def init_session_state():
         st.session_state.typst_source = ""
     if "diagnostics" not in st.session_state:
         st.session_state.diagnostics = []
+    if "source_docx_bytes" not in st.session_state:
+        st.session_state.source_docx_bytes = None
+    if "source_docx_name" not in st.session_state:
+        st.session_state.source_docx_name = ""
 
 
 def discover_theme_files() -> list[str]:
@@ -235,39 +239,150 @@ def export_theme_json(theme: dict) -> str:
     return json.dumps(theme, indent=2, ensure_ascii=False)
 
 
-def export_article_project() -> str:
-    payload = {
-        "theme": st.session_state.theme,
-        "meta": st.session_state.meta,
-        "front_matter": st.session_state.front_matter,
-        "affiliations": st.session_state.affiliations_df.to_dict(orient="records"),
-        "authors": st.session_state.authors,
-        "raw_authors_preview": st.session_state.raw_authors_preview,
-        "raw_affils_preview": st.session_state.raw_affils_preview,
-        "parsed_blocks": st.session_state.parsed_blocks,
-        "figures": st.session_state.figures,
-        "schemes": st.session_state.schemes,
-        "tables": st.session_state.tables,
-        "disclaimers": st.session_state.disclaimers,
-    }
-    return json.dumps(payload, indent=2, ensure_ascii=False)
+def sanitize_filename(name: str, fallback: str = "article") -> str:
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", str(name or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    if not cleaned:
+        return fallback
+    return cleaned[:180]
 
 
-def load_article_project(uploaded_file) -> None:
-    data = json.load(uploaded_file)
+def get_pdf_filename() -> str:
+    meta = st.session_state.meta
+    fallback = f"CTA_{meta.get('year', '2026')}_{meta.get('issue', 'article')}"
+    safe_title = sanitize_filename(meta.get("title", ""), fallback=fallback)
+    return f"{safe_title}.pdf"
+
+
+def get_project_zip_filename() -> str:
+    meta = st.session_state.meta
+    year = re.sub(r"[^0-9]", "", str(meta.get("year", "2026"))) or "2026"
+    issue = re.sub(r"[^a-zA-Z0-9_-]", "", str(meta.get("issue", "article"))) or "article"
+    return f"CTA_{year}_{issue}_project.zip"
+
+
+def export_project_zip() -> bytes:
+    buf = io.BytesIO()
+    figures_copy = copy.deepcopy(st.session_state.figures)
+    schemes_copy = copy.deepcopy(st.session_state.schemes)
+
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for idx, fig in enumerate(figures_copy):
+            p = fig.get("path", "")
+            if p and os.path.exists(p):
+                ext = os.path.splitext(p)[1] or ".png"
+                arc_name = f"media/fig_{idx + 1}_{os.path.basename(p)}"
+                if not arc_name.lower().endswith(ext.lower()):
+                    arc_name += ext
+                zf.write(p, arcname=arc_name)
+                fig["zip_media_path"] = arc_name
+            else:
+                fig["zip_media_path"] = ""
+
+        for idx, sch in enumerate(schemes_copy):
+            p = sch.get("path", "")
+            if p and os.path.exists(p):
+                ext = os.path.splitext(p)[1] or ".png"
+                arc_name = f"media/sch_{idx + 1}_{os.path.basename(p)}"
+                if not arc_name.lower().endswith(ext.lower()):
+                    arc_name += ext
+                zf.write(p, arcname=arc_name)
+                sch["zip_media_path"] = arc_name
+            else:
+                sch["zip_media_path"] = ""
+
+        source_arc_name = ""
+        if st.session_state.get("source_docx_bytes"):
+            safe_doc = sanitize_filename(st.session_state.get("source_docx_name") or "manuscript.docx", fallback="manuscript.docx")
+            if not safe_doc.lower().endswith((".docx", ".doc")):
+                safe_doc += ".docx"
+            source_arc_name = f"source/{safe_doc}"
+            zf.writestr(source_arc_name, st.session_state.source_docx_bytes)
+
+        payload = {
+            "version": 2,
+            "theme": st.session_state.theme,
+            "meta": st.session_state.meta,
+            "front_matter": st.session_state.front_matter,
+            "affiliations": st.session_state.affiliations_df.to_dict(orient="records"),
+            "authors": st.session_state.authors,
+            "raw_authors_preview": st.session_state.raw_authors_preview,
+            "raw_affils_preview": st.session_state.raw_affils_preview,
+            "parsed_blocks": st.session_state.parsed_blocks,
+            "figures": figures_copy,
+            "schemes": schemes_copy,
+            "tables": st.session_state.tables,
+            "disclaimers": st.session_state.disclaimers,
+            "source_docx_arc": source_arc_name,
+            "source_docx_name": st.session_state.get("source_docx_name", ""),
+        }
+        zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
+
+    return buf.getvalue()
+
+
+def load_project_zip(uploaded_file) -> None:
+    raw_bytes = uploaded_file.getvalue()
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+        if "project.json" not in zf.namelist():
+            raise ValueError("В архиве не найден файл project.json.")
+        data = json.loads(zf.read("project.json").decode("utf-8"))
+
+        if os.path.exists(TEMP_ASSETS_DIR):
+            shutil.rmtree(TEMP_ASSETS_DIR, ignore_errors=True)
+        os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
+
+        figures_restored = []
+        for fig in data.get("figures", []):
+            arc_p = fig.pop("zip_media_path", "")
+            if arc_p and arc_p in zf.namelist():
+                fname = os.path.basename(arc_p)
+                out_path = os.path.join(TEMP_ASSETS_DIR, fname).replace("\\", "/")
+                with open(out_path, "wb") as f:
+                    f.write(zf.read(arc_p))
+                fig["path"] = out_path
+            else:
+                fig["path"] = ""
+            figures_restored.append(fig)
+
+        schemes_restored = []
+        for sch in data.get("schemes", []):
+            arc_p = sch.pop("zip_media_path", "")
+            if arc_p and arc_p in zf.namelist():
+                fname = os.path.basename(arc_p)
+                out_path = os.path.join(TEMP_ASSETS_DIR, fname).replace("\\", "/")
+                with open(out_path, "wb") as f:
+                    f.write(zf.read(arc_p))
+                sch["path"] = out_path
+            else:
+                sch["path"] = ""
+            schemes_restored.append(sch)
+
+        src_arc = data.get("source_docx_arc", "")
+        if src_arc and src_arc in zf.namelist():
+            st.session_state.source_docx_bytes = zf.read(src_arc)
+            st.session_state.source_docx_name = data.get("source_docx_name") or os.path.basename(src_arc)
+        else:
+            st.session_state.source_docx_bytes = None
+            st.session_state.source_docx_name = ""
+
     st.session_state.theme = data.get("theme", st.session_state.theme)
     st.session_state.meta = data.get("meta", st.session_state.meta)
     st.session_state.front_matter = data.get("front_matter", st.session_state.front_matter)
-    st.session_state.affiliations_df = pd.DataFrame(data.get("affiliations", []))
+    aff_records = data.get("affiliations", [])
+    st.session_state.affiliations_df = pd.DataFrame(aff_records) if aff_records else pd.DataFrame(columns=["letter", "text", "colab_url"])
     st.session_state.authors = data.get("authors", [])
     st.session_state.raw_authors_preview = data.get("raw_authors_preview", "")
     st.session_state.raw_affils_preview = data.get("raw_affils_preview", "")
     st.session_state.parsed_blocks = data.get("parsed_blocks", [])
-    st.session_state.figures = data.get("figures", [])
-    st.session_state.schemes = data.get("schemes", [])
+    st.session_state.figures = figures_restored
+    st.session_state.schemes = schemes_restored
     st.session_state.tables = data.get("tables", [])
     st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
     st.session_state.undo_stack = []
+    st.session_state.pdf_bytes = None
+    st.session_state.typst_source = ""
+    st.session_state.diagnostics = []
 
 
 def parse_iso_date(val: str) -> datetime.date:
@@ -313,6 +428,10 @@ def save_uploaded_asset(uploaded_file, target_dir: str = TEMP_ASSETS_DIR) -> str
     with open(path, "wb") as f:
         f.write(uploaded_file.getvalue())
     return path.replace("\\", "/")
+
+
+def natural_sort_key(filename: str):
+    return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", str(filename))]
 
 
 def validate_image_dpi(image_bytes: bytes, min_dpi: int = 300) -> tuple[bool, int]:
@@ -1029,11 +1148,11 @@ def parse_table_with_merges(table) -> dict:
 def auto_detect_role(text: str, style_name: str) -> str:
     stripped = text.strip()
     st_low = style_name.lower()
-    if re.match(r"^(?:Figure|Fig\.)\s+\d+\.", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Figure|Fig\.)\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
         return "Figure caption"
-    if re.match(r"^(?:Scheme|Схема)\s+\d+\.", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Scheme|Схема)\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
         return "Scheme caption"
-    if re.match(r"^Table\s+\d+\.", stripped, re.IGNORECASE):
+    if re.match(r"^Table\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
         return "Table caption"
     if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
         return "H1 (Section)"
@@ -1302,6 +1421,73 @@ def parse_affiliations_blocks(selected_blocks: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]) -> str:
+    is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
+    default_w = 8.5 if is_two_col else 14.0
+    updated = 0
+
+    if target_role == "Figure caption":
+        prefix_re = re.compile(r"^(?:Figure|Fig\.?)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        target_list = st.session_state.figures
+        label_ru = "рисунков"
+    elif target_role == "Scheme caption":
+        prefix_re = re.compile(r"^(?:Scheme|Схема)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        target_list = st.session_state.schemes
+        label_ru = "схем"
+    elif target_role == "Table caption":
+        prefix_re = re.compile(r"^(?:Table|Таблица)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        target_list = st.session_state.tables
+        label_ru = "таблиц"
+    else:
+        return ""
+
+    next_fallback_idx = 0
+    for b in selected_blocks:
+        raw = b.get("raw_text", "").strip()
+        if not raw:
+            continue
+        m = prefix_re.match(raw)
+        if m:
+            slot_idx = max(0, int(m.group(1)) - 1)
+            cap_text = raw[m.end():].strip()
+        else:
+            slot_idx = next_fallback_idx
+            cap_text = raw
+        next_fallback_idx = slot_idx + 1
+
+        if target_role in ("Figure caption", "Scheme caption"):
+            while len(target_list) <= slot_idx:
+                target_list.append({
+                    "path": "",
+                    "width_cm": default_w,
+                    "position": "top",
+                    "caption": "",
+                })
+            target_list[slot_idx]["caption"] = cap_text
+            updated += 1
+        elif target_role == "Table caption":
+            if slot_idx < len(target_list):
+                target_list[slot_idx]["caption"] = cap_text
+                updated += 1
+
+    if updated > 0:
+        return f"Передано подписей для {label_ru}: {updated}. Проверьте вкладку 5."
+    if target_role == "Table caption":
+        return "В документе не найдено подходящих таблиц для назначения подписи."
+    return ""
+
+
+def sync_detected_captions_from_blocks(blocks: list[dict]) -> int:
+    total = 0
+    for role in ("Figure caption", "Scheme caption", "Table caption"):
+        matched = [b for b in blocks if b.get("role") == role]
+        if matched:
+            msg = _apply_caption_blocks_to_media(role, matched)
+            if msg:
+                total += len(matched)
+    return total
+
+
 def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
     if not selected_blocks:
         return ""
@@ -1353,6 +1539,9 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         kfs = (items[:5] + ["", "", "", "", ""])[:5]
         st.session_state.front_matter["key_findings"] = kfs
         return f"Key findings ({len(items[:5])} п.) перенесены на вкладку 4."
+
+    if target_role in ("Figure caption", "Scheme caption", "Table caption"):
+        return _apply_caption_blocks_to_media(target_role, selected_blocks)
 
     disclaimer_map = {
         "Supplementary materials": ("supplementary", r"^supplementary\s+materials?\s*[:.\-–—]?\s*"),
@@ -1731,6 +1920,13 @@ def run_document_diagnostics(
             empty_inline = [im["idx"] + 1 for im in b.get("inline_maths", []) if not str(im.get("latex", "")).strip()]
             if empty_inline:
                 issues.append(("warning", f"Абзац #{b['id']}: не распознаны строчные формулы (№ {empty_inline}) — заполните их на вкладке 5."))
+
+    for i, f in enumerate(figures):
+        if not f.get("path") or not os.path.exists(f.get("path", "")):
+            issues.append(("error", f"Figure {i + 1}: файл изображения не загружен (загрузите на вкладке 5)."))
+    for i, s in enumerate(schemes):
+        if not s.get("path") or not os.path.exists(s.get("path", "")):
+            issues.append(("error", f"Scheme {i + 1}: файл схемы не загружен (загрузите на вкладке 5)."))
 
     fig_captions = {i + 1: f.get("caption", "") for i, f in enumerate(figures)}
     sch_captions = {i + 1: s.get("caption", "") for i, s in enumerate(schemes)}
@@ -2828,6 +3024,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 
 def build_typst_document(theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers, schemes=None) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
+    os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
     qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_current.png").replace("\\", "/")
     with open(qr_path, "wb") as f:
         f.write(qr_bytes)
@@ -2896,6 +3093,34 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
     return typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
 
 
+def run_build_and_diagnostics() -> tuple[bool, str]:
+    st.session_state.diagnostics = run_document_diagnostics(
+        st.session_state.parsed_blocks,
+        st.session_state.figures,
+        st.session_state.tables,
+        schemes=st.session_state.schemes,
+    )
+    typ_src = build_typst_document(
+        st.session_state.theme,
+        st.session_state.meta,
+        st.session_state.front_matter,
+        st.session_state.authors,
+        st.session_state.affiliations_df,
+        st.session_state.parsed_blocks,
+        st.session_state.figures,
+        st.session_state.tables,
+        st.session_state.disclaimers,
+        schemes=st.session_state.schemes,
+    )
+    st.session_state.typst_source = typ_src
+    try:
+        st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
+        return True, "PDF успешно собран!"
+    except Exception as e:
+        err_lines = [line for line in str(e).splitlines() if line.strip()][:8]
+        return False, "Ошибка компиляции Typst:\n" + "\n".join(err_lines)
+
+
 def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
     if not HAS_PYMUPDF:
         st.info("Для 3-страничного предпросмотра установите `pymupdf` (добавьте в requirements.txt).")
@@ -2918,7 +3143,125 @@ def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
         col.image(pix.tobytes("png"), caption=label, use_container_width=True)
 
 
+def render_full_pdf_viewer(pdf_bytes: bytes):
+    if not HAS_PYMUPDF:
+        st.info("Для встроенного просмотра PDF установите `pymupdf` (добавьте в requirements.txt).")
+        return
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    total_pages = len(doc)
+    if total_pages == 0:
+        return
+
+    st.subheader(f"Предпросмотр PDF ({total_pages} стр.)")
+    c_mode, c_opt = st.columns([1.5, 2.5])
+    view_mode = c_mode.radio("Режим просмотра", ["Постранично", "Сетка всех страниц"], horizontal=True, key="pdf_view_mode")
+
+    if view_mode == "Постранично":
+        if total_pages > 1:
+            page_num = c_opt.slider("Страница", min_value=1, max_value=total_pages, value=1, key="pdf_view_page")
+        else:
+            page_num = 1
+        pix = doc[page_num - 1].get_pixmap(dpi=150)
+        st.image(pix.tobytes("png"), caption=f"Страница {page_num} из {total_pages}", use_container_width=True)
+    else:
+        grid_cols = c_opt.radio("Колонок в сетке", [2, 3], horizontal=True, key="pdf_grid_cols")
+        for start_i in range(0, total_pages, grid_cols):
+            cols = st.columns(grid_cols)
+            for offset, col in enumerate(cols):
+                p_idx = start_i + offset
+                if p_idx < total_pages:
+                    pix = doc[p_idx].get_pixmap(dpi=110)
+                    col.image(pix.tobytes("png"), caption=f"Стр. {p_idx + 1}", use_container_width=True)
+
+
+def render_sidebar():
+    with st.sidebar:
+        st.header("Проект и статус")
+
+        st.download_button(
+            "💾 Сохранить проект (.zip)",
+            data=export_project_zip(),
+            file_name=get_project_zip_filename(),
+            mime="application/zip",
+            use_container_width=True,
+            help="Сохраняет все вкладки 1–6, рисунки, схемы и исходный .docx в один архив.",
+        )
+
+        st.divider()
+        st.subheader("Готовность статьи")
+
+        blocks = st.session_state.parsed_blocks
+        if blocks:
+            doc_info = f" ({st.session_state.source_docx_name})" if st.session_state.source_docx_name else ""
+            st.markdown(f"✅ Рукопись: **{len(blocks)}** абзацев{doc_info}")
+        else:
+            st.markdown("⬜ Рукопись не загружена")
+
+        eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
+        inl_fail = sum(
+            1 for b in blocks if b["role"] == "Body text"
+            for im in b.get("inline_maths", []) if not str(im.get("latex", "")).strip()
+        )
+        if eq_fail or inl_fail:
+            st.markdown(f"⚠️ Нераспознанных формул: **{eq_fail}** выкл., **{inl_fail}** строч.")
+        elif blocks:
+            st.markdown("✅ Формулы заполнены")
+
+        missing_figs = sum(1 for f in st.session_state.figures if not f.get("path") or not os.path.exists(f.get("path", "")))
+        missing_schs = sum(1 for s in st.session_state.schemes if not s.get("path") or not os.path.exists(s.get("path", "")))
+        if missing_figs or missing_schs:
+            st.markdown(f"⚠️ Без файла: **{missing_figs}** рис., **{missing_schs}** схем")
+        elif st.session_state.figures or st.session_state.schemes:
+            st.markdown(f"✅ Медиа: **{len(st.session_state.figures)}** рис., **{len(st.session_state.schemes)}** схем")
+
+        if st.session_state.diagnostics:
+            err_cnt = sum(1 for lvl, _ in st.session_state.diagnostics if lvl == "error")
+            warn_cnt = sum(1 for lvl, _ in st.session_state.diagnostics if lvl == "warning")
+            if err_cnt:
+                st.markdown(f"❌ Диагностика: **{err_cnt}** ош., **{warn_cnt}** пред.")
+            elif warn_cnt:
+                st.markdown(f"⚠️ Диагностика: **{warn_cnt}** пред.")
+            else:
+                st.markdown("✅ Диагностика пройдена")
+
+        st.divider()
+        if st.button("🚀 Проверить и собрать PDF", type="primary", use_container_width=True, key="sidebar_build_pdf"):
+            ok, msg = run_build_and_diagnostics()
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
+
+        if st.session_state.pdf_bytes:
+            st.download_button(
+                "📄 Скачать PDF",
+                data=st.session_state.pdf_bytes,
+                file_name=get_pdf_filename(),
+                mime="application/pdf",
+                use_container_width=True,
+                key="sidebar_download_pdf",
+            )
+
+
 def render_tab_theme():
+    st.subheader("Восстановить работу из архива проекта (.zip)")
+    zip_up = st.file_uploader(
+        "Загрузить проект (.zip) — полностью перезапишет текущее состояние всех вкладок",
+        type=["zip"],
+        key="tab1_zip_uploader",
+    )
+    if zip_up is not None and st.session_state.get("last_loaded_zip_id") != zip_up.file_id:
+        try:
+            load_project_zip(zip_up)
+            st.session_state.last_loaded_zip_id = zip_up.file_id
+            st.success(f"Проект из {zip_up.name} полностью восстановлен.")
+            st.rerun()
+        except Exception as e:
+            st.error(f"Ошибка загрузки архива проекта: {e}")
+
+    st.divider()
+    st.subheader("Настройки темы и вёрстки")
+
     uploaded_theme = st.file_uploader("Загрузить theme.json (свойства применятся автоматически)", type=["json"], key="theme_json_uploader")
     if uploaded_theme is not None and st.session_state.get("last_uploaded_theme_id") != uploaded_theme.file_id:
         try:
@@ -2988,6 +3331,8 @@ def render_tab_parser_and_tagging():
     )
     if up_docx and st.button("Распарсить .docx"):
         raw_bytes = up_docx.getvalue()
+        st.session_state.source_docx_bytes = raw_bytes
+        st.session_state.source_docx_name = up_docx.name
         if use_lo:
             converted = convert_docx_via_libreoffice(raw_bytes)
             if converted:
@@ -2997,11 +3342,16 @@ def render_tab_parser_and_tagging():
         st.session_state.parsed_blocks = blocks
         st.session_state.tables = parsed_tables
         st.session_state.undo_stack = []
+        cap_cnt = sync_detected_captions_from_blocks(blocks)
         eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
         eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
         inline_cnt = sum(len(b.get("inline_maths", [])) for b in blocks)
         fn_cnt = sum(len(b.get("footnotes", [])) for b in blocks)
-        st.success(f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}.")
+        st.success(
+            f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, "
+            f"выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}"
+            + (f", автопередано подписей на вкладку 5: {cap_cnt}." if cap_cnt else ".")
+        )
         if eq_fail > 0:
             st.warning(f"Не удалось автоматически распознать {eq_fail} выключных уравнений — поля для их заполнения уже созданы на вкладке 5.")
 
@@ -3012,7 +3362,7 @@ def render_tab_parser_and_tagging():
     if st.session_state.get("parser_last_msg"):
         st.success(st.session_state.pop("parser_last_msg"))
 
-    col_ctrl, col_doc = st.columns([1, 2])
+    col_ctrl, col_doc = st.columns([1, 2.2])
     with col_ctrl:
         st.subheader("Назначение роли фрагменту")
         with st.form("form_assign_fragment"):
@@ -3038,16 +3388,94 @@ def render_tab_parser_and_tagging():
                     st.session_state.parser_last_msg = msg
                 st.rerun()
 
-        if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0):
+        if st.button("↩️ Отменить последнее действие (Undo)", disabled=len(st.session_state.undo_stack) == 0, use_container_width=True):
             st.session_state.parsed_blocks = st.session_state.undo_stack.pop()
             st.rerun()
 
+        st.divider()
+        with st.expander("✏️ Редактировать текст абзаца", expanded=False):
+            edit_id = st.number_input("Номер абзаца (#)", min_value=1, max_value=len(blocks), value=1, step=1, key="edit_block_id")
+            target_blk = next((b for b in blocks if b["id"] == edit_id), None)
+            if target_blk:
+                st.caption(f"Текущая роль: `{target_blk['role']}`")
+                new_raw = st.text_area("Текст абзаца", value=target_blk["raw_text"], height=130, key=f"edit_blk_txt_{edit_id}")
+                if st.button("Сохранить правку абзаца", type="primary", use_container_width=True):
+                    st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                    target_blk["raw_text"] = new_raw
+                    if target_blk["role"] == "Equation":
+                        target_blk["latex"] = clean_mathtype_latex(new_raw)
+                        target_blk["typst_text"] = target_blk["latex"]
+                    else:
+                        target_blk["typst_text"] = escape_typst(new_raw)
+                    st.session_state.parser_last_msg = f"Абзац #{edit_id} обновлён."
+                    st.rerun()
+
     with col_doc:
-        st.subheader("Текст документа (как в файле)")
-        with st.container(height=550, border=True):
-            for b in blocks:
-                fn_badge = f" `[сносок: {len(b['footnotes'])}]`" if b.get("footnotes") else ""
-                st.markdown(f"**`#{b['id']}`** `[{b['role']}]`{fn_badge} {b['raw_text']}")
+        st.subheader("Текст документа (таблица разметки)")
+        f1, f2 = st.columns([1.2, 1.8])
+        role_filter = f1.selectbox("Фильтр по роли", ["Все роли"] + BLOCK_ROLES, key="parser_role_filter")
+        search_q = f2.text_input("Поиск по тексту", value="", placeholder="Введите слово или фразу...", key="parser_search_q").strip().lower()
+
+        filtered_blocks = [
+            b for b in blocks
+            if (role_filter == "Все роли" or b["role"] == role_filter)
+            and (not search_q or search_q in b["raw_text"].lower())
+        ]
+
+        if not filtered_blocks:
+            st.info("По заданному фильтру абзацы не найдены.")
+        else:
+            df_view = pd.DataFrame([
+                {
+                    "#": b["id"],
+                    "Роль": b["role"],
+                    "Текст": (f"[сносок: {len(b['footnotes'])}] " if b.get("footnotes") else "") + b["raw_text"],
+                }
+                for b in filtered_blocks
+            ])
+
+            edited_df = st.data_editor(
+                df_view,
+                use_container_width=True,
+                height=500,
+                hide_index=True,
+                disabled=["#", "Текст"],
+                column_config={
+                    "#": st.column_config.NumberColumn("#", width="small"),
+                    "Роль": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True, width="medium"),
+                    "Текст": st.column_config.TextColumn("Текст", width="large"),
+                },
+                key="parser_blocks_editor",
+            )
+
+            if st.button("Применить изменения ролей из таблицы", type="primary"):
+                changes_by_role: dict[str, list[dict]] = {}
+                changed_any = False
+                role_lookup = dict(zip(edited_df["#"].tolist(), edited_df["Роль"].tolist()))
+
+                for b in st.session_state.parsed_blocks:
+                    new_role = role_lookup.get(b["id"])
+                    if new_role and new_role != b["role"]:
+                        if not changed_any:
+                            st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                            changed_any = True
+                        b["role"] = new_role
+                        if new_role == "Equation" and "latex" not in b:
+                            m_num = re.match(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$", b["raw_text"].strip())
+                            b["eq_label"] = m_num.group(1) if m_num else str(b["id"])
+                            b["latex"] = "" if m_num else b["raw_text"]
+                        changes_by_role.setdefault(new_role, []).append(b)
+
+                if changed_any:
+                    msgs = []
+                    for r_name, r_blocks in changes_by_role.items():
+                        m_txt = apply_role_to_session(r_name, r_blocks)
+                        if m_txt:
+                            msgs.append(m_txt)
+                    st.session_state.parser_last_msg = " ".join(msgs) if msgs else "Роли обновлены."
+                    st.rerun()
+                else:
+                    st.info("Изменений в ролях не обнаружено.")
 
 
 def render_tab_metadata():
@@ -3134,47 +3562,60 @@ def render_tab_metadata():
                 st.caption("Назначьте роль `Authors` на вкладке 2, чтобы увидеть здесь исходный текст.")
 
     with col_auth_ed:
-        with st.form("form_authors"):
-            updated_authors = []
-            for idx, auth in enumerate(st.session_state.authors):
-                with st.expander(f"Автор {idx + 1}: {auth.get('first_name', '')} {auth.get('last_name', '')}", expanded=True):
-                    r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
-                    fn = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
-                    mi = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
-                    ln = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
-                    orcid = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
+        move_up_idx = None
+        move_down_idx = None
+        delete_idx = None
+        n_authors = len(st.session_state.authors)
 
-                    r2c1, r2c2 = st.columns(2)
-                    default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
-                    sel_aff = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
-                    sel_cred = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
+        for idx, auth in enumerate(st.session_state.authors):
+            header_name = f"{auth.get('first_name', '')} {auth.get('last_name', '')}".strip() or "Новый автор"
+            with st.expander(f"Автор {idx + 1}: {header_name}", expanded=True):
+                b1, b2, b3, _ = st.columns([0.6, 0.6, 0.6, 4.2])
+                if b1.button("⬆️", key=f"auth_up_{idx}", disabled=(idx == 0), help="Переместить выше"):
+                    move_up_idx = idx
+                if b2.button("⬇️", key=f"auth_dn_{idx}", disabled=(idx == n_authors - 1), help="Переместить ниже"):
+                    move_down_idx = idx
+                if b3.button("🗑️", key=f"auth_del_{idx}", disabled=(n_authors <= 1), help="Удалить автора"):
+                    delete_idx = idx
 
-                    r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
-                    is_corr = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
-                    em1 = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
-                    em2 = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
+                r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
+                auth["first_name"] = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
+                auth["middle_initial"] = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
+                auth["last_name"] = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
+                auth["orcid"] = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
 
-                    updated_authors.append({
-                        "first_name": fn, "middle_initial": mi, "last_name": ln,
-                        "affil_letters": sel_aff, "orcid": orcid, "is_corr": is_corr,
-                        "email_1": em1, "email_2": em2, "credit_roles": sel_cred,
-                    })
+                r2c1, r2c2 = st.columns(2)
+                default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
+                auth["affil_letters"] = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
+                auth["credit_roles"] = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
 
-            if st.form_submit_button("Apply (Сохранить авторов)", type="primary"):
-                st.session_state.authors = updated_authors
-                st.success("Список авторов и CRediT сохранены.")
+                r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
+                auth["is_corr"] = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
+                auth["email_1"] = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
+                auth["email_2"] = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
 
-        col_add, col_del, _ = st.columns([1.5, 1.5, 2])
-        if col_add.button("➕ Добавить соавтора", use_container_width=True):
+        if move_up_idx is not None:
+            st.session_state.authors[move_up_idx - 1], st.session_state.authors[move_up_idx] = (
+                st.session_state.authors[move_up_idx],
+                st.session_state.authors[move_up_idx - 1],
+            )
+            st.rerun()
+        if move_down_idx is not None:
+            st.session_state.authors[move_down_idx + 1], st.session_state.authors[move_down_idx] = (
+                st.session_state.authors[move_down_idx],
+                st.session_state.authors[move_down_idx + 1],
+            )
+            st.rerun()
+        if delete_idx is not None:
+            st.session_state.authors.pop(delete_idx)
+            st.rerun()
+
+        if st.button("➕ Добавить соавтора", type="primary"):
             st.session_state.authors.append({
                 "first_name": "", "middle_initial": "", "last_name": "",
                 "affil_letters": [], "orcid": "", "is_corr": False,
                 "email_1": "", "email_2": "", "credit_roles": [],
             })
-            st.rerun()
-
-        if col_del.button("➖ Удалить последнего", use_container_width=True, disabled=len(st.session_state.authors) <= 1):
-            st.session_state.authors.pop()
             st.rerun()
 
 
@@ -3201,111 +3642,188 @@ def render_tab_front_matter():
             st.success("Abstract, Keywords, Key findings и Funding сохранены.")
 
 
+def _attach_uploaded_media_batch(files: list, target_list: list[dict], width_cm: float, position: str) -> tuple[int, list[str]]:
+    sorted_files = sorted(files, key=lambda f: natural_sort_key(f.name))
+    warnings = []
+    added_count = 0
+
+    for f in sorted_files:
+        ok_dpi, dpi_val = validate_image_dpi(f.getvalue())
+        if not ok_dpi and dpi_val > 0:
+            warnings.append(f"{f.name}: разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
+        path = save_uploaded_asset(f)
+
+        empty_slot = next((item for item in target_list if not item.get("path")), None)
+        if empty_slot is not None:
+            empty_slot["path"] = path
+            empty_slot["width_cm"] = round(float(width_cm), 1)
+            empty_slot["position"] = position
+        else:
+            target_list.append({
+                "path": path,
+                "width_cm": round(float(width_cm), 1),
+                "position": position,
+                "caption": "",
+            })
+        added_count += 1
+
+    return added_count, warnings
+
+
 def render_tab_media_and_tables():
     is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
     span_opts = ["1 колонка", "2 колонки (вся ширина)"] if is_two_col else ["14 см", "18 см (широкий)"]
     default_fig_w = 8.5 if is_two_col else 14.0
 
     with st.form("form_add_figure"):
-        st.subheader("Добавить рисунок")
-        fig_file = st.file_uploader("Файл (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
+        st.subheader("Добавить рисунки (поддерживается пакетная загрузка)")
+        fig_files = st.file_uploader(
+            "Файлы (PNG/JPG/SVG) — можно выбрать сразу несколько, они автоматически привяжутся к подписям с вкладки 2",
+            type=["png", "jpg", "jpeg", "svg"],
+            accept_multiple_files=True,
+        )
         c1, c2 = st.columns(2)
-        f_width = c1.number_input("Ширина рисунка (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
+        f_width = c1.number_input("Ширина по умолчанию (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
         f_pos = c2.selectbox("Позиция на странице (исключает разрыв текста)", ["top", "bottom"])
-        f_cap = st.text_input("Подпись (без 'Figure N.', только текст подписи)")
 
-        if st.form_submit_button("Apply (Добавить рисунок)", type="primary"):
-            if fig_file is not None:
-                ok_dpi, dpi_val = validate_image_dpi(fig_file.getvalue())
-                if not ok_dpi and dpi_val > 0:
-                    st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
-                path = save_uploaded_asset(fig_file)
-                st.session_state.figures.append({
-                    "path": path,
-                    "width_cm": round(float(f_width), 1),
-                    "position": f_pos,
-                    "caption": f_cap,
-                })
-                st.success("Рисунок добавлен.")
+        if st.form_submit_button("Добавить рисунки", type="primary"):
+            if fig_files:
+                cnt, warns = _attach_uploaded_media_batch(fig_files, st.session_state.figures, f_width, f_pos)
+                for w in warns:
+                    st.warning(w)
+                st.success(f"Загружено рисунков: {cnt}.")
+                st.rerun()
 
     if st.session_state.figures:
         st.subheader("Настройки добавленных рисунков")
-        del_idx = None
+        del_idx, up_idx, dn_idx = None, None, None
+        n_figs = len(st.session_state.figures)
+
         for idx, fig in enumerate(st.session_state.figures):
-            c1, c2, c3, c4 = st.columns([3, 1.2, 1.2, 0.6])
-            fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig["caption"], key=f"fc_{idx}")
+            c_thumb, c1, c2, c3, c_act = st.columns([0.9, 2.8, 1.1, 1.1, 1.2])
+            with c_thumb:
+                if fig.get("path") and os.path.exists(fig["path"]):
+                    st.image(fig["path"], caption=f"Fig {idx + 1}", use_container_width=True)
+                else:
+                    st.warning(f"Fig {idx + 1}: нет файла")
+                    single_up = st.file_uploader(f"Загрузить Fig {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_fig_up_{idx}", label_visibility="collapsed")
+                    if single_up is not None:
+                        fig["path"] = save_uploaded_asset(single_up)
+                        st.rerun()
+
+            fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig.get("caption", ""), key=f"fc_{idx}")
             curr_w = float(fig.get("width_cm", default_fig_w))
             fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
-            fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig["position"] == "top" else 1, key=f"fp_{idx}")
-            c4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if c4.button("🗑️", key=f"del_fig_{idx}", help=f"Удалить Figure {idx + 1}"):
-                del_idx = idx
+            fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig.get("position", "top") == "top" else 1, key=f"fp_{idx}")
 
+            with c_act:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                ba, bb, bc = st.columns(3)
+                if ba.button("⬆️", key=f"up_fig_{idx}", disabled=(idx == 0), help="Выше"):
+                    up_idx = idx
+                if bb.button("⬇️", key=f"dn_fig_{idx}", disabled=(idx == n_figs - 1), help="Ниже"):
+                    dn_idx = idx
+                if bc.button("🗑️", key=f"del_fig_{idx}", help=f"Удалить Figure {idx + 1}"):
+                    del_idx = idx
+
+        if up_idx is not None:
+            st.session_state.figures[up_idx - 1], st.session_state.figures[up_idx] = st.session_state.figures[up_idx], st.session_state.figures[up_idx - 1]
+            st.rerun()
+        if dn_idx is not None:
+            st.session_state.figures[dn_idx + 1], st.session_state.figures[dn_idx] = st.session_state.figures[dn_idx], st.session_state.figures[dn_idx + 1]
+            st.rerun()
         if del_idx is not None:
             st.session_state.figures.pop(del_idx)
             st.rerun()
 
-        if st.button("Apply (Обновить рисунки)"):
-            st.success("Настройки рисунков обновлены.")
-
     if has_scheme_mentions(st.session_state.parsed_blocks, st.session_state.schemes):
         st.divider()
         with st.form("form_add_scheme"):
-            st.subheader("Добавить схему (обнаружены упоминания Scheme/Схема в тексте)")
-            sch_file = st.file_uploader("Файл схемы (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
+            st.subheader("Добавить схемы (обнаружены упоминания Scheme/Схема в тексте)")
+            sch_files = st.file_uploader(
+                "Файлы схем (PNG/JPG/SVG) — поддерживается пакетная загрузка",
+                type=["png", "jpg", "jpeg", "svg"],
+                accept_multiple_files=True,
+            )
             c1, c2 = st.columns(2)
-            s_width = c1.number_input("Ширина схемы (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
+            s_width = c1.number_input("Ширина схемы по умолчанию (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
             s_pos = c2.selectbox("Позиция схемы на странице", ["top", "bottom"])
-            s_cap = st.text_input("Подпись (без 'Scheme N.', только текст подписи)")
 
-            if st.form_submit_button("Apply (Добавить схему)", type="primary"):
-                if sch_file is not None:
-                    ok_dpi, dpi_val = validate_image_dpi(sch_file.getvalue())
-                    if not ok_dpi and dpi_val > 0:
-                        st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
-                    path = save_uploaded_asset(sch_file)
-                    st.session_state.schemes.append({
-                        "path": path,
-                        "width_cm": round(float(s_width), 1),
-                        "position": s_pos,
-                        "caption": s_cap,
-                    })
-                    st.success("Схема добавлена.")
+            if st.form_submit_button("Добавить схемы", type="primary"):
+                if sch_files:
+                    cnt, warns = _attach_uploaded_media_batch(sch_files, st.session_state.schemes, s_width, s_pos)
+                    for w in warns:
+                        st.warning(w)
+                    st.success(f"Загружено схем: {cnt}.")
+                    st.rerun()
 
         if st.session_state.schemes:
             st.subheader("Настройки добавленных схем")
-            del_s_idx = None
+            del_s_idx, up_s_idx, dn_s_idx = None, None, None
+            n_schs = len(st.session_state.schemes)
+
             for idx, sch in enumerate(st.session_state.schemes):
-                c1, c2, c3, c4 = st.columns([3, 1.2, 1.2, 0.6])
-                sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch["caption"], key=f"sc_{idx}")
+                c_thumb, c1, c2, c3, c_act = st.columns([0.9, 2.8, 1.1, 1.1, 1.2])
+                with c_thumb:
+                    if sch.get("path") and os.path.exists(sch["path"]):
+                        st.image(sch["path"], caption=f"Sch {idx + 1}", use_container_width=True)
+                    else:
+                        st.warning(f"Sch {idx + 1}: нет файла")
+                        single_s_up = st.file_uploader(f"Загрузить Sch {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_sch_up_{idx}", label_visibility="collapsed")
+                        if single_s_up is not None:
+                            sch["path"] = save_uploaded_asset(single_s_up)
+                            st.rerun()
+
+                sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch.get("caption", ""), key=f"sc_{idx}")
                 curr_w = float(sch.get("width_cm", default_fig_w))
                 sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), 1)
-                sch["position"] = c3.selectbox(f"Позиция Scheme {idx + 1}", ["top", "bottom"], index=0 if sch["position"] == "top" else 1, key=f"sp_{idx}")
-                c4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if c4.button("🗑️", key=f"del_sch_{idx}", help=f"Удалить Scheme {idx + 1}"):
-                    del_s_idx = idx
+                sch["position"] = c3.selectbox(f"Позиция Scheme {idx + 1}", ["top", "bottom"], index=0 if sch.get("position", "top") == "top" else 1, key=f"sp_{idx}")
 
+                with c_act:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    ba, bb, bc = st.columns(3)
+                    if ba.button("⬆️", key=f"up_sch_{idx}", disabled=(idx == 0), help="Выше"):
+                        up_s_idx = idx
+                    if bb.button("⬇️", key=f"dn_sch_{idx}", disabled=(idx == n_schs - 1), help="Ниже"):
+                        dn_s_idx = idx
+                    if bc.button("🗑️", key=f"del_sch_{idx}", help=f"Удалить Scheme {idx + 1}"):
+                        del_s_idx = idx
+
+            if up_s_idx is not None:
+                st.session_state.schemes[up_s_idx - 1], st.session_state.schemes[up_s_idx] = st.session_state.schemes[up_s_idx], st.session_state.schemes[up_s_idx - 1]
+                st.rerun()
+            if dn_s_idx is not None:
+                st.session_state.schemes[dn_s_idx + 1], st.session_state.schemes[dn_s_idx] = st.session_state.schemes[dn_s_idx], st.session_state.schemes[dn_s_idx + 1]
+                st.rerun()
             if del_s_idx is not None:
                 st.session_state.schemes.pop(del_s_idx)
                 st.rerun()
 
-            if st.button("Apply (Обновить схемы)"):
-                st.success("Настройки схем обновлены.")
-
     if st.session_state.tables:
-        with st.form("form_tables"):
-            st.subheader("Таблицы из документа")
-            for idx, tbl in enumerate(st.session_state.tables):
-                st.markdown(f"**Table {idx + 1}**")
-                c1, c2 = st.columns(2)
-                s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
-                t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, index=s_idx, key=f"ts_{idx}")
-                tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
-                tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["top", "bottom"], index=0 if tbl.get("position", "top") == "top" else 1, key=f"tp_{idx}")
-                tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl["caption"], key=f"tc_{idx}")
-                tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl["footnote"], key=f"tf_{idx}")
-            if st.form_submit_button("Apply (Сохранить таблицы)", type="primary"):
-                st.success("Настройки таблиц сохранены.")
+        st.divider()
+        st.subheader("Таблицы из документа")
+        for idx, tbl in enumerate(st.session_state.tables):
+            st.markdown(f"**Table {idx + 1}**")
+            c1, c2 = st.columns(2)
+            s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
+            t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, index=s_idx, key=f"ts_{idx}")
+            tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
+            tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["top", "bottom"], index=0 if tbl.get("position", "top") == "top" else 1, key=f"tp_{idx}")
+            tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{idx}")
+            tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{idx}")
+
+            with st.expander(f"✏️ Редактировать ячейки Table {idx + 1}", expanded=False):
+                raw_rows = tbl.get("raw_rows") or tbl.get("rows") or []
+                if raw_rows:
+                    ncols = max(len(r) for r in raw_rows)
+                    padded = [list(r) + [""] * (ncols - len(r)) for r in raw_rows]
+                    df_tbl = pd.DataFrame(padded, columns=[f"Col {c + 1}" for c in range(ncols)])
+                    ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{idx}")
+                    if st.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
+                        new_raw = [["" if pd.isna(v) else str(v) for v in row] for row in ed_tbl.values.tolist()]
+                        tbl["raw_rows"] = new_raw
+                        tbl["rows"] = [[escape_typst(c) for c in row] for row in new_raw]
+                        st.success(f"Ячейки Table {idx + 1} обновлены.")
 
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
@@ -3482,46 +4000,32 @@ def render_tab_disclaimers():
 def render_tab_preview_and_export():
     c1, c2 = st.columns(2)
     with c1:
-        proj_up = st.file_uploader("Загрузить проект (article.json)", type=["json"])
-        if proj_up and st.button("Восстановить проект"):
-            load_article_project(proj_up)
-            st.success("Проект загружен.")
-            st.rerun()
+        proj_up = st.file_uploader("Загрузить проект (.zip) — перезапишет текущее состояние", type=["zip"], key="tab7_zip_uploader")
+        if proj_up is not None and st.session_state.get("last_loaded_zip_id_tab7") != proj_up.file_id:
+            try:
+                load_project_zip(proj_up)
+                st.session_state.last_loaded_zip_id_tab7 = proj_up.file_id
+                st.success(f"Проект из {proj_up.name} загружен.")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Ошибка загрузки архива: {e}")
     with c2:
         st.download_button(
-            "Сохранить проект (article.json)",
-            data=export_article_project(),
-            file_name="article_project.json",
-            mime="application/json",
+            "💾 Сохранить проект (.zip)",
+            data=export_project_zip(),
+            file_name=get_project_zip_filename(),
+            mime="application/zip",
+            use_container_width=True,
+            key="tab7_download_zip",
         )
 
     st.divider()
-    if st.button("Проверить статью и собрать PDF", type="primary"):
-        st.session_state.diagnostics = run_document_diagnostics(
-            st.session_state.parsed_blocks,
-            st.session_state.figures,
-            st.session_state.tables,
-            schemes=st.session_state.schemes,
-        )
-        typ_src = build_typst_document(
-            st.session_state.theme,
-            st.session_state.meta,
-            st.session_state.front_matter,
-            st.session_state.authors,
-            st.session_state.affiliations_df,
-            st.session_state.parsed_blocks,
-            st.session_state.figures,
-            st.session_state.tables,
-            st.session_state.disclaimers,
-            schemes=st.session_state.schemes,
-        )
-        st.session_state.typst_source = typ_src
-        try:
-            st.session_state.pdf_bytes = compile_typst_to_pdf(typ_src)
-            st.success("PDF успешно собран!")
-        except Exception as e:
-            err_lines = [line for line in str(e).splitlines() if line.strip()][:8]
-            st.error("Ошибка компиляции Typst:\n" + "\n".join(err_lines))
+    if st.button("Проверить статью и собрать PDF", type="primary", key="tab7_build_pdf"):
+        ok, msg = run_build_and_diagnostics()
+        if ok:
+            st.success(msg)
+        else:
+            st.error(msg)
 
     if st.session_state.diagnostics:
         st.subheader("Диагностика ссылок, рисунков, схем, таблиц и уравнений")
@@ -3535,11 +4039,15 @@ def render_tab_preview_and_export():
 
     if st.session_state.pdf_bytes:
         st.download_button(
-            "Скачать готовый PDF",
+            f"📄 Скачать готовый PDF ({get_pdf_filename()})",
             data=st.session_state.pdf_bytes,
-            file_name=f"CTA_{st.session_state.meta['year']}_{st.session_state.meta['issue']}.pdf",
+            file_name=get_pdf_filename(),
             mime="application/pdf",
+            type="primary",
+            key="tab7_download_pdf",
         )
+        st.divider()
+        render_full_pdf_viewer(st.session_state.pdf_bytes)
 
     if st.session_state.typst_source:
         with st.expander("Показать сгенерированный код Typst"):
@@ -3548,9 +4056,10 @@ def render_tab_preview_and_export():
 
 def main():
     init_session_state()
+    render_sidebar()
     st.title("Chimica Techno Acta — Typesetter")
     tabs = st.tabs([
-        "1. Тема и верстка (JSON)",
+        "1. Тема и верстка (JSON / ZIP)",
         "2. Парсер и Разметка",
         "3. Метаданные и Авторы",
         "4. Abstract и Key findings",
