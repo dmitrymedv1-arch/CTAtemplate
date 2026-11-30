@@ -2823,7 +2823,8 @@ def render_typst_table(
             for i in range(ncols)
         ]
 
-    cells_typ = []
+    header_cells_typ = []
+    body_cells_typ = []
     for r_idx, row in enumerate(padded_rows):
         for c in row:
             base_txt = str(c) if has_typst_rows else escape_typst(str(c))
@@ -2837,7 +2838,10 @@ def render_typst_table(
                 valid_secs or set(),
                 valid_schs or set(),
             )
-            cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
+            if r_idx == 0:
+                header_cells_typ.append(f"[*{txt}*]")
+            else:
+                body_cells_typ.append(f"[{txt}]")
 
     cap_linked = _render_caption_typst(
         tbl, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
@@ -2858,7 +2862,66 @@ def render_typst_table(
         else ""
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
+    cap_cont_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} (continued)]'
 
+    # Оцениваем визуальную высоту таблицы, чтобы длинные таблицы разрывались по страницам
+    est_lines = 0
+    for r in padded_raw:
+        row_lines = max((max(1, (len(str(cell).strip()) + 24) // 25) for cell in r), default=1)
+        est_lines += row_lines
+    is_long_table = (len(padded_rows) > 18) or (est_lines > 28)
+
+    span = tbl.get("span", "1 колонка")
+    w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+
+    if is_long_table:
+        cap_header_cell = f'''table.cell(colspan: {ncols}, stroke: none, fill: none, inset: (x: 0pt, top: 0pt, bottom: 4pt))[
+          #context {{
+            let q = query(<tbl-{tbl_num}>)
+            let is_first = q.len() == 0 or here().page() == q.first().location().page()
+            if is_first {{
+              align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+            }} else {{
+              align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_cont_prefix}]]]
+            }}
+          }}
+        ]'''
+
+        long_table_core = f'''
+#v(0.25cm)
+#block(width: 100%)[
+  #set text(size: 8.5pt, hyphenate: false)
+  #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
+  #table(
+    columns: ({", ".join(col_specs)}),
+    align: left + top,
+    stroke: (x, y) => (
+      top: if y == 1 {{ 1.2pt + rgb("{primary}") }} else if y == 2 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+      bottom: if y == {len(padded_rows)} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+    ),
+    fill: (x, y) => if y == 1 {{ rgb("{bg_tint}") }} else {{ none }},
+    inset: (x: 4pt, y: 3pt),
+    table.header(
+      repeat: true,
+      {cap_header_cell},
+      {", ".join(header_cells_typ)}
+    ),
+    {", ".join(body_cells_typ)}
+  ) <tbl-{tbl_num}>
+  {f"#v(0.12cm)\n  {fn_block}" if fn_block else ""}
+]
+#v(0.25cm)
+'''
+        if is_two_col:
+            return long_table_core
+        return f'''
+#align(center)[
+  #block(width: {w})[{long_table_core}]
+]
+'''
+
+    # Короткая таблица — остаётся плавающей (top / bottom), чтобы не разрывать текст
+    all_cells_typ = header_cells_typ + body_cells_typ
     stack_items = [
         f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]',
         f'''block(width: 100%)[
@@ -2873,7 +2936,7 @@ def render_typst_table(
         ),
         fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
         inset: (x: 4pt, y: 3pt),
-        {", ".join(cells_typ)}
+        {", ".join(all_cells_typ)}
       )
     ]''',
     ]
@@ -2892,12 +2955,10 @@ def render_typst_table(
     pos = tbl.get("position", "top")
     if pos not in ("top", "bottom"):
         pos = "top"
-    span = tbl.get("span", "1 колонка")
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
         return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
-    w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
     return f'''
 #place({pos}, float: true, clearance: 16pt)[
   #block(width: 100%)[
