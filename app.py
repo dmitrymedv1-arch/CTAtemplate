@@ -1570,16 +1570,45 @@ def _clear_author_widget_keys():
     for k in list(st.session_state.keys()):
         if k.startswith(prefixes):
             del st.session_state[k]
-    
+
+def _render_rich_field_typst(container: dict, key: str, apply_nbsp: bool = False) -> str:
+    raw_val = str(container.get(key, ""))
+    ref_val = container.get(f"_{key}_raw_ref")
+    typ_val = container.get(f"{key}_typst", "")
+
+    if typ_val and ref_val == raw_val:
+        res = typ_val
+    else:
+        res = escape_typst(raw_val)
+
+    if apply_nbsp:
+        res = bind_units_nbsp(res)
+
+    inl = container.get(f"{key}_inline_maths", [])
+    if inl:
+        res = _inject_inline_maths(res, inl)
+    return res
+
 def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
     if not selected_blocks:
         return ""
     raw_lines = [b["raw_text"].strip() for b in selected_blocks if b.get("raw_text", "").strip()]
+    typ_lines = [b.get("typst_text", "").strip() or escape_typst(b["raw_text"].strip()) for b in selected_blocks if b.get("raw_text", "").strip()]
     joined_space = " ".join(raw_lines).strip()
     joined_nl = "\n".join(raw_lines).strip()
+    joined_typ_space = " ".join(typ_lines).strip()
+    joined_typ_nl = " \\\n".join(typ_lines).strip()
+
+    merged_inline_maths = []
+    for b in selected_blocks:
+        for im in b.get("inline_maths", []):
+            merged_inline_maths.append(copy.deepcopy(im))
 
     if target_role == "Title":
         st.session_state.meta["title"] = joined_space
+        st.session_state.meta["_title_raw_ref"] = joined_space
+        st.session_state.meta["title_typst"] = joined_typ_space
+        st.session_state.meta["title_inline_maths"] = merged_inline_maths
         return "Заголовок статьи обновлён на вкладке 3."
 
     if target_role == "Authors":
@@ -1601,28 +1630,57 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
 
     if target_role == "Abstract":
         cleaned = re.sub(r"^abstract\s*[:.\-–—]?\s*", "", joined_nl, flags=re.IGNORECASE).strip()
+        cleaned_typ = re.sub(r"^(?:#(?:strong|emph)\[)?abstract(?:\])?\s*[:.\-–—]?\s*", "", joined_typ_nl, flags=re.IGNORECASE).strip()
         st.session_state.front_matter["abstract"] = cleaned
+        st.session_state.front_matter["_abstract_raw_ref"] = cleaned
+        st.session_state.front_matter["abstract_typst"] = cleaned_typ
+        st.session_state.front_matter["abstract_inline_maths"] = merged_inline_maths
         return "Abstract перенесён на вкладку 4."
 
     if target_role == "Keywords":
         cleaned = re.sub(r"^key\s*words?\s*[:.\-–—]?\s*", "", joined_space, flags=re.IGNORECASE).strip()
         parts = [p.strip(" .;") for p in re.split(r"[;,]", cleaned) if p.strip(" .;")]
-        st.session_state.front_matter["keywords"] = "; ".join(parts) if parts else cleaned
+        final_raw = "; ".join(parts) if parts else cleaned
+
+        cleaned_typ = re.sub(r"^(?:#(?:strong|emph)\[)?key\s*words?(?:\])?\s*[:.\-–—]?\s*", "", joined_typ_space, flags=re.IGNORECASE).strip()
+        typ_parts = [p.strip(" .;") for p in re.split(r"[;,]", cleaned_typ) if p.strip(" .;")]
+        final_typ = "; ".join(typ_parts) if typ_parts else cleaned_typ
+
+        st.session_state.front_matter["keywords"] = final_raw
+        st.session_state.front_matter["_keywords_raw_ref"] = final_raw
+        st.session_state.front_matter["keywords_typst"] = final_typ
+        st.session_state.front_matter["keywords_inline_maths"] = merged_inline_maths
         return "Keywords перенесены на вкладку 4."
 
     if target_role == "Key findings":
-        items = []
-        for ln in raw_lines:
-            if re.fullmatch(r"(?:key\s*findings?|highlights?)\s*[:.\-–—]?", ln, flags=re.IGNORECASE):
+        items_raw = []
+        items_typ = []
+        for b in selected_blocks:
+            r_ln = b.get("raw_text", "").strip()
+            t_ln = b.get("typst_text", "").strip() or escape_typst(r_ln)
+            if not r_ln or re.fullmatch(r"(?:key\s*findings?|highlights?)\s*[:.\-–—]?", r_ln, flags=re.IGNORECASE):
                 continue
-            for sub in ln.splitlines():
-                sub = re.sub(r"^(?:key\s*findings?|highlights?)\s*[:.\-–—]\s*", "", sub.strip(), flags=re.IGNORECASE)
-                sub = re.sub(r"^(?:[•●▪◦\-–—*]|\d+[.)])\s*", "", sub).strip()
-                if sub:
-                    items.append(sub)
-        kfs = (items[:5] + ["", "", "", "", ""])[:5]
-        st.session_state.front_matter["key_findings"] = kfs
-        return f"Key findings ({len(items[:5])} п.) перенесены на вкладку 4."
+            r_subs = r_ln.splitlines()
+            t_subs = t_ln.split(" \\\n") if " \\\n" in t_ln else t_ln.splitlines()
+            if len(t_subs) != len(r_subs):
+                t_subs = [escape_typst(s) for s in r_subs]
+
+            for r_sub, t_sub in zip(r_subs, t_subs):
+                r_clean = re.sub(r"^(?:key\s*findings?|highlights?)\s*[:.\-–—]\s*", "", r_sub.strip(), flags=re.IGNORECASE)
+                r_clean = re.sub(r"^(?:[•●▪◦\-–—*]|\d+[.)])\s*", "", r_clean).strip()
+                t_clean = re.sub(r"^(?:#(?:strong|emph)\[)?(?:key\s*findings?|highlights?)(?:\])?\s*[:.\-–—]\s*", "", t_sub.strip(), flags=re.IGNORECASE)
+                t_clean = re.sub(r"^(?:[•●▪◦\-–—]|\\\*|\d+[.)])\s*", "", t_clean).strip()
+                if r_clean:
+                    items_raw.append(r_clean)
+                    items_typ.append(t_clean)
+
+        kfs_raw = (items_raw[:5] + ["", "", "", "", ""])[:5]
+        kfs_typ = (items_typ[:5] + ["", "", "", "", ""])[:5]
+        st.session_state.front_matter["key_findings"] = kfs_raw
+        st.session_state.front_matter["_key_findings_raw_ref"] = list(kfs_raw)
+        st.session_state.front_matter["key_findings_typst"] = kfs_typ
+        st.session_state.front_matter["key_findings_inline_maths"] = merged_inline_maths
+        return f"Key findings ({len(items_raw[:5])} п.) перенесены на вкладку 4."
 
     if target_role in ("Figure caption", "Scheme caption", "Table caption"):
         return _apply_caption_blocks_to_media(target_role, selected_blocks)
@@ -2373,7 +2431,7 @@ def _format_short_author_name(author: dict) -> str:
 
 def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict], affiliations: list[dict]) -> str:
     primary = theme["primary_color"]
-    title = escape_typst(meta.get("title", "Title of this manuscript"))
+    title = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title of this manuscript")
 
     orcid_path = resolve_asset("assets/orcid.png")
     orcid_icon = (
@@ -2462,7 +2520,6 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 #v(0.05cm)
 '''
 
-
 def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
@@ -2470,18 +2527,33 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     copyright_year = parse_iso_date(str(rec_raw)).year if rec_raw else meta.get("year", "2026")
     year = escape_typst(str(copyright_year))
 
-    raw_abs = front_matter.get("abstract") or meta.get("abstract", "")
-    abstract_text = bind_units_nbsp(escape_typst(raw_abs))
+    abstract_text = _render_rich_field_typst(front_matter, "abstract", apply_nbsp=True)
 
     raw_kf = front_matter.get("key_findings") or meta.get("key_findings", [])
-    kf_list = [bind_units_nbsp(escape_typst(k.strip())) for k in raw_kf if str(k).strip()]
+    ref_kf = front_matter.get("_key_findings_raw_ref", [])
+    typ_kf = front_matter.get("key_findings_typst", [])
+    kf_inl = front_matter.get("key_findings_inline_maths", [])
+
+    kf_list = []
+    for idx, k in enumerate(raw_kf):
+        k_str = str(k).strip()
+        if not k_str:
+            continue
+        if idx < len(typ_kf) and idx < len(ref_kf) and ref_kf[idx] == k and typ_kf[idx]:
+            item_t = typ_kf[idx]
+        else:
+            item_t = escape_typst(k_str)
+        item_t = bind_units_nbsp(item_t)
+        if kf_inl:
+            item_t = _inject_inline_maths(item_t, kf_inl)
+        kf_list.append(item_t)
     kf_bullets = "\n".join([f"- {k}" for k in kf_list]) if kf_list else "- Key finding 1."
 
     rec = escape_typst(str(meta.get("received_date") or meta.get("received", "")))
     rev = escape_typst(str(meta.get("revised_date") or meta.get("revised", "")))
     acc = escape_typst(str(meta.get("accepted_date") or meta.get("accepted", "")))
     ava = escape_typst(str(meta.get("available_online") or meta.get("available_date", "")))
-    kw = escape_typst(str(front_matter.get("keywords") or meta.get("keywords", "")))
+    kw = _render_rich_field_typst(front_matter, "keywords", apply_nbsp=True)
     funding = bind_units_nbsp(escape_typst(str(front_matter.get("funding") or meta.get("funding", "None."))))
 
     read_path = resolve_asset("assets/read_btn.png", "assets/read.png")
@@ -3158,7 +3230,16 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         any(str(im.get("latex", "")).strip() for im in item.get("inline_maths", []))
         for item in (figures + (schemes or []) + tables)
     )
-    has_eqs = has_display_eqs or has_inline_eqs or has_table_eqs or has_cap_eqs
+    has_front_eqs = any(
+        any(str(im.get("latex", "")).strip() for im in lst)
+        for lst in (
+            meta.get("title_inline_maths", []),
+            front_matter.get("abstract_inline_maths", []),
+            front_matter.get("keywords_inline_maths", []),
+            front_matter.get("key_findings_inline_maths", []),
+        )
+    )
+    has_eqs = has_display_eqs or has_inline_eqs or has_table_eqs or has_cap_eqs or has_front_eqs
 
     affiliations_list = affiliations_df.to_dict(orient="records") if isinstance(affiliations_df, pd.DataFrame) else affiliations_df
 
