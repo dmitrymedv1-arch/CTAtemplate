@@ -3201,8 +3201,62 @@ def render_typst_body_and_headings(
 
     if extra_tail:
         out.append(extra_tail)
-    body_joined = "\n".join(out)
-    return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
+    if not is_two_col:
+        return "\n".join(out)
+
+    items_array = ",\n    ".join(f"[{item}]" for item in out)
+    return f'''#context {{
+  let items = (
+    {items_array}
+  )
+  let n = items.len()
+  let last_lbl = label("body-end")
+  let last_targets = query(last_lbl)
+
+  let split_idx = none
+  if last_targets.len() > 0 {{
+    let last_page = last_targets.first().location().page()
+    let on_last = ()
+    for i in range(n) {{
+      let q = query(label("body-item-" + str(i)))
+      if q.len() > 0 and q.first().location().page() == last_page {{
+        on_last.push(i)
+      }}
+    }}
+    if on_last.len() >= 2 {{
+      let col_w = (page.width - 3cm - 14pt) / 2
+      let heights = ()
+      let total_h = 0pt
+      for idx in on_last {{
+        let h = measure(width: col_w, items.at(idx)).height
+        heights.push(h)
+        total_h += h
+      }}
+      let acc = 0pt
+      let best_k = 1
+      let best_diff = total_h
+      for k in range(1, on_last.len()) {{
+        acc += heights.at(k - 1)
+        let diff = calc.abs(total_h - 2 * acc)
+        if diff < best_diff {{
+          best_diff = diff
+          best_k = k
+        }}
+      }}
+      split_idx = on_last.at(best_k)
+    }}
+  }}
+
+  let out_flow = ()
+  for i in range(n) {{
+    if split_idx != none and i == split_idx {{
+      out_flow.push(colbreak())
+    }}
+    out_flow.push([#items.at(i) #label("body-item-" + str(i))])
+  }}
+  out_flow.push([#metadata("end") #label("body-end")])
+  columns(2, gutter: 14pt, out_flow.join())
+}}'''
     
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict], inline_in_columns: bool = False) -> str:
@@ -3242,25 +3296,72 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
 
     rendered_blocks = []
     for title, body in sections:
+    atoms = []
+    for title, body in sections:
         if not body.strip():
             continue
-        rendered_blocks.append(
-            f'''#block(width: 100%, above: 4pt, below: 6pt)[
-  #block(sticky: true, above: 0pt, below: 2pt, width: 100%)[
-    #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
-  ]
-  #align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{body}]]]
+        lines = [ln.strip() for ln in body.split("\\\n") if ln.strip()]
+        if not lines:
+            lines = [body.strip()]
+        for idx_l, ln in enumerate(lines):
+            is_first = (idx_l == 0)
+            is_last = (idx_l == len(lines) - 1)
+            top_sp = "4pt" if is_first else "1pt"
+            bot_sp = "6pt" if is_last else "1pt"
+            hdr_part = (
+                f'''#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
+  #v(0.05cm)
+  '''
+                if is_first
+                else ""
+            )
+            atoms.append(
+                f'''block(width: 100%, above: {top_sp}, below: {bot_sp})[
+  {hdr_part}#align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{ln}]]]
 ]'''
-        )
+            )
 
-    if not rendered_blocks:
+    if not atoms:
         return ""
 
+    items_array = ",\n    ".join(atoms)
     return f'''
 #v(0.25cm)
-#columns(2, gutter: 14pt)[
-{"\n".join(rendered_blocks)}
-]
+#context {{
+  let items = (
+    {items_array}
+  )
+  let n = items.len()
+  let col_w = (page.width - 3cm - 14pt) / 2
+  let heights = ()
+  let total_h = 0pt
+  for it in items {{
+    let h = measure(width: col_w, it).height
+    heights.push(h)
+    total_h += h
+  }}
+
+  let best_split = 1
+  let best_diff = total_h
+  let acc = 0pt
+  for k in range(1, n) {{
+    acc += heights.at(k - 1)
+    let diff = calc.abs(total_h - 2 * acc)
+    if diff < best_diff {{
+      best_diff = diff
+      best_split = k
+    }}
+  }}
+
+  let out_flow = ()
+  for i in range(n) {{
+    if n >= 2 and i == best_split {{
+      out_flow.push(colbreak())
+    }}
+    out_flow.push(items.at(i))
+  }}
+  columns(2, gutter: 14pt, out_flow.join())
+}}
 '''
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
