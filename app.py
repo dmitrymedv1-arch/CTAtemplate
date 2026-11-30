@@ -2827,13 +2827,31 @@ def render_typst_table(
     for r_idx, row in enumerate(padded_rows):
         for c in row:
             base_txt = str(c) if has_typst_rows else escape_typst(str(c))
-            txt = bind_units_nbsp(base_txt)
+            txt = process_text_crossrefs(
+                base_txt,
+                primary,
+                valid_figs or set(),
+                valid_tbls or set(),
+                valid_eqs or set(),
+                valid_ref_count,
+                valid_secs or set(),
+                valid_schs or set(),
+            )
             cells_typ.append(f"[*{txt}*]" if r_idx == 0 else f"[{txt}]")
 
     cap_linked = _render_caption_typst(
         tbl, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
     )
-    footnote = bind_units_nbsp(escape_typst(tbl.get("footnote", "")))
+    footnote = process_text_crossrefs(
+        escape_typst(tbl.get("footnote", "")),
+        primary,
+        valid_figs or set(),
+        valid_tbls or set(),
+        valid_eqs or set(),
+        valid_ref_count,
+        valid_secs or set(),
+        valid_schs or set(),
+    )
     fn_block = (
         f'#align(left)[#par(justify: false, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8pt)[{footnote}]]]'
         if footnote
