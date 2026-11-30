@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -20,10 +21,12 @@ CROSSREF_API_URL = "https://api.crossref.org/works"
 CROSSREF_HEADERS = {
     "User-Agent": "CTA-Typesetter/1.0 (mailto:chimicatechnoacta@urfu.ru)"
 }
-CROSSREF_WORKERS = 4
-CROSSREF_RETRY_WORKERS = 2
-REQUEST_TIMEOUT = 20
-CACHE_TTL_HOURS = 24 * 7
+CROSSREF_WORKERS = 6
+CROSSREF_RETRY_WORKERS = 3
+REQUEST_TIMEOUT = 25
+MAX_RETRY_ROUNDS = 3
+RETRY_DELAY_SEC = 0.8
+CACHE_TTL_HOURS = 1
 
 
 def _escape_typst(text: str) -> str:
@@ -380,7 +383,7 @@ def process_reference_blocks(
     - Библиографический поиск -> форматирует в стиль CTA и ставит флаг 'bib_pending'
       для подтверждения или отклонения оператором.
     - Неполные метаданные или DOI не найден -> оставляет исходный текст без изменений.
-    - Проверяет дубликаты (только для вывода в интерфейс/диагностику).
+    - 3 цикла повторений для неудачных запросов к Crossref.
     """
     ref_blocks = [b for b in blocks if b.get("role") == "References"]
     to_process = [b for b in ref_blocks if force or not b.get("cta_ref_info")]
@@ -391,10 +394,11 @@ def process_reference_blocks(
 
     total = len(to_process)
 
-    # Шаг 1: поиск DOI (явный -> библиографический)
+    # Шаг 1: поиск DOI (явный в raw_text / typst_text -> библиографический)
     def _resolve_doi(blk: Dict[str, Any]) -> Tuple[int, Optional[str], Optional[str]]:
         raw = blk.get("raw_text", "")
-        exp = find_explicit_doi(raw)
+        typ = blk.get("typst_text", "")
+        exp = find_explicit_doi(raw) or find_explicit_doi(typ)
         if exp:
             return blk["id"], exp, "explicit"
         bib = find_bibliographic_doi(raw)
@@ -411,9 +415,9 @@ def process_reference_blocks(
             doi_map[bid] = (doi, src)
             done += 1
             if progress_callback:
-                progress_callback(0.5 * (done / total), f"Поиск DOI: {done}/{total}")
+                progress_callback(0.4 * (done / total), f"Поиск DOI: {done}/{total}")
 
-    # Шаг 2: загрузка метаданных Crossref (+ повтор для сбойных)
+    # Шаг 2: загрузка метаданных Crossref + 3 цикла повторений для сбойных
     unique_dois = list({d for d, _ in doi_map.values() if d})
     meta_map: Dict[str, Optional[Dict[str, Any]]] = {}
 
@@ -426,10 +430,21 @@ def process_reference_blocks(
                 meta_map[d] = fut.result()
                 done += 1
                 if progress_callback:
-                    progress_callback(0.5 + 0.4 * (done / len(unique_dois)), f"Загрузка метаданных: {done}/{len(unique_dois)}")
+                    progress_callback(
+                        0.4 + 0.4 * (done / len(unique_dois)),
+                        f"Загрузка метаданных: {done}/{len(unique_dois)}",
+                    )
 
-        failed = [d for d, m in meta_map.items() if m is None]
-        if failed:
+        for attempt in range(1, MAX_RETRY_ROUNDS + 1):
+            failed = [d for d, m in meta_map.items() if m is None]
+            if not failed:
+                break
+            if progress_callback:
+                progress_callback(
+                    0.8 + 0.05 * attempt,
+                    f"Повторная попытка {attempt}/{MAX_RETRY_ROUNDS} для {len(failed)} DOI...",
+                )
+            time.sleep(RETRY_DELAY_SEC * attempt)
             with concurrent.futures.ThreadPoolExecutor(max_workers=CROSSREF_RETRY_WORKERS) as ex:
                 futs = {ex.submit(fetch_crossref_metadata, d): d for d in failed}
                 for fut in concurrent.futures.as_completed(futs):
@@ -554,3 +569,53 @@ def reject_bibliographic_ref(block: Dict[str, Any]):
     block["raw_text"] = info.get("original_raw", block.get("raw_text", ""))
     block["typst_text"] = info.get("original_typst", block.get("typst_text", ""))
     info["status"] = "bib_rejected"
+
+def apply_manual_doi_to_block(
+    block: Dict[str, Any],
+    raw_doi_input: str,
+    all_blocks: List[Dict[str, Any]],
+) -> Tuple[bool, str]:
+    """
+    Применяет введённый вручную DOI (в любом формате) к блоку References,
+    запрашивает Crossref и форматирует ссылку в стиль CTA.
+    """
+    doi = find_explicit_doi(raw_doi_input)
+    if not doi:
+        return False, "Не удалось распознать формат DOI. Пример: 10.1007/s12598-024-03027-7"
+
+    metadata = None
+    for attempt in range(MAX_RETRY_ROUNDS):
+        metadata = fetch_crossref_metadata(doi)
+        if metadata:
+            break
+        time.sleep(RETRY_DELAY_SEC)
+
+    if not metadata:
+        return False, f"Crossref не вернул данные по DOI: {doi}"
+
+    fmt_raw, fmt_typst = format_cta_reference(metadata)
+    orig_raw = (block.get("cta_ref_info") or {}).get("original_raw") or block.get("raw_text", "")
+    orig_typst = (block.get("cta_ref_info") or {}).get("original_typst") or block.get("typst_text", "")
+    missing = _get_missing_fields(metadata)
+
+    block["raw_text"] = fmt_raw
+    block["typst_text"] = fmt_typst
+    block["cta_ref_info"] = {
+        "status": "explicit_ok",
+        "source": "manual",
+        "doi": doi,
+        "original_raw": orig_raw,
+        "original_typst": orig_typst,
+        "formatted_raw": fmt_raw,
+        "formatted_typst": fmt_typst,
+        "missing_fields": missing,
+        "duplicate_of": None,
+        "meta_hash": _metadata_hash(metadata),
+    }
+
+    ref_blocks = [b for b in all_blocks if b.get("role") == "References"]
+    _refresh_duplicates(ref_blocks)
+
+    if missing:
+        return True, f"Ссылка собрана по DOI `{doi}`, но в Crossref отсутствуют поля: {', '.join(missing)} (проверьте результат)."
+    return True, f"Ссылка успешно собрана по DOI `{doi}`."
