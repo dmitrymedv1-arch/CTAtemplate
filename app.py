@@ -3240,64 +3240,46 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         ("Additional information", bind_units_nbsp(escape_typst(disclaimers.get("additional_info", "")))),
     ]
 
-    def _estimate_block_lines(raw_typst_body: str) -> float:
-        plain = re.sub(r"#(?:text|link|super|sub)\([^)]*\)\[([^\]]*)\]", r"\1", raw_typst_body)
-        plain = plain.replace("*", "").replace("~", " ")
-        visual_lines = 0.0
-        for line in plain.split("\n"):
-            clean_l = line.rstrip("\\ ").strip()
-            if not clean_l:
-                continue
-            visual_lines += max(1.0, (len(clean_l) + 51) // 52)
-        return visual_lines + 2.2
-
     rendered_blocks = []
     for title, body in sections:
         if not body.strip():
             continue
-        rendered_blocks.append((
-            _estimate_block_lines(body),
-            f'''#block(width: 100%, breakable: false, above: 4pt, below: 6pt)[
-  #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
-  #v(0.05cm)
+        rendered_blocks.append(
+            f'''block(width: 100%, above: 4pt, below: 6pt)[
+  #block(sticky: true, above: 0pt, below: 2pt, width: 100%)[
+    #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
+  ]
   #align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{body}]]]
 ]'''
-        ))
+        )
 
     if not rendered_blocks:
         return ""
 
     if inline_in_columns:
-        return "#v(0.2cm)\n" + "\n".join(blk for _, blk in rendered_blocks)
+        return "#v(0.2cm)\n" + "\n".join(f"#{blk}" for blk in rendered_blocks)
 
-    if len(rendered_blocks) == 1:
-        left_col = [rendered_blocks[0][1]]
-        right_col = []
-    else:
-        weights = [w for w, _ in rendered_blocks]
-        best_split = 1
-        best_diff = float("inf")
-        for split_idx in range(1, len(rendered_blocks)):
-            diff = abs(sum(weights[:split_idx]) - sum(weights[split_idx:]))
-            if diff < best_diff:
-                best_diff = diff
-                best_split = split_idx
-        left_col = [blk for _, blk in rendered_blocks[:best_split]]
-        right_col = [blk for _, blk in rendered_blocks[best_split:]]
-
+    items_array = ",\n    ".join(rendered_blocks)
     return f'''
 #v(0.3cm)
-#grid(
-  columns: (1fr, 1fr),
-  gutter: 14pt,
-  align: (left + top, left + top),
-  [
-{"\n".join(left_col)}
-  ],
-  [
-{"\n".join(right_col)}
+#context {{
+  let items = (
+    {items_array}
+  )
+  let total_h = 0pt
+  let heights = ()
+  for it in items {{
+    let h = measure(width: (page.width - 3cm - 14pt) / 2, it).height
+    heights.push(h)
+    total_h += h
+  }}
+  let target_h = total_h / 2 + 4pt
+  block(height: target_h, width: 100%)[
+    #columns(2, gutter: 14pt)[
+      #for it in items {{ it }}
+    ]
   ]
-)
+}}
 '''
 
 
