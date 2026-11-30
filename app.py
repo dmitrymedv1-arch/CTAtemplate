@@ -2354,19 +2354,21 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         else '#text(size: 7pt, fill: gray)[[ROR]]'
     )
 
-    author_chunks = []
-    corr_entries = []
-    corr_authors_with_email = 0
-    for idx, a in enumerate(authors):
+    valid_authors = []
+    for a in authors:
         raw_name = (
             a.get("name")
             or a.get("full_name")
             or f"{a.get('first_name', '')} {a.get('middle_initial', '')} {a.get('last_name', '')}"
         )
         name = escape_typst(re.sub(r"\s+", " ", raw_name).strip())
-        if not name:
-            continue
+        if name:
+            valid_authors.append((a, name))
 
+    author_chunks = []
+    corr_entries = []
+    corr_authors_with_email = 0
+    for idx, (a, name) in enumerate(valid_authors):
         aff_source = a.get("affil_letters") if "affil_letters" in a else a.get("affiliations", [])
         aff_letters = [str(x).strip() for x in aff_source if str(x).strip()]
         aff_joined = "".join(aff_letters)
@@ -2396,7 +2398,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
             orcid_clean = re.sub(r"^https?://orcid\.org/", "", orcid_val, flags=re.IGNORECASE).strip()
             orcid_str = f'~#link("https://orcid.org/{orcid_clean}")[{orcid_icon}]'
 
-        comma = "," if idx < len(authors) - 1 else ""
+        comma = "," if idx < len(valid_authors) - 1 else ""
         author_chunks.append(f"#box[*{name}*{sup_str}{orcid_str}{comma}]")
 
     aff_lines = []
