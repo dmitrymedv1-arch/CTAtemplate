@@ -2698,6 +2698,22 @@ def render_typst_figure(
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
+    if fig.get("landscape", False):
+        return f'''
+#page(flipped: true)[
+  #align(center + horizon)[
+    #block(width: 100%)[
+      #stack(
+        dir: ttb,
+        spacing: 0.15cm,
+        align(center)[#{img_el}],
+        align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+      )
+    ] <fig-{fig_num}>
+  ]
+]
+'''
+
     if is_two_col:
         scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
         return f'''
@@ -2755,6 +2771,22 @@ def render_typst_scheme(
         else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing scheme]'
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Scheme {sch_num} •]'
+
+    if sch.get("landscape", False):
+        return f'''
+#page(flipped: true)[
+  #align(center + horizon)[
+    #block(width: 100%)[
+      #stack(
+        dir: ttb,
+        spacing: 0.15cm,
+        align(center)[#{img_el}],
+        align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+      )
+    ] <sch-{sch_num}>
+  ]
+]
+'''
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
@@ -3151,8 +3183,24 @@ def render_typst_body_and_headings(
     for tn in sorted(valid_tbls - placed_tbls):
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
-    body_joined = "\n".join(out)
-    return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
+    if not is_two_col:
+        return "\n".join(out)
+
+    setup_rules = "\n".join(out[:2])
+    body_items = out[2:]
+    chunks = []
+    buf = []
+    for item in body_items:
+        if item.lstrip().startswith("#page(flipped: true"):
+            if buf:
+                chunks.append("#columns(2, gutter: 14pt)[\n" + "\n".join(buf) + "\n]")
+                buf = []
+            chunks.append(item)
+        else:
+            buf.append(item)
+    if buf:
+        chunks.append("#columns(2, gutter: 14pt)[\n" + "\n".join(buf) + "\n]")
+    return setup_rules + "\n" + "\n".join(chunks)
     
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
@@ -3282,7 +3330,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
             formatted_ref = body if body.endswith(")") else f"{body}."
 
         ref_items_typst.append(
-            f'[#block(width: 100%, above: 4.5pt, below: 4.5pt)[#par(justify: true, leading: 0.48em, hanging-indent: 0.65cm)[\\[{idx}\\] {formatted_ref}]] <ref-{idx}>]'
+            f'[#block(width: 100%, above: 4.5pt, below: 4.5pt)[#grid(columns: (num_w, 1fr), column-gutter: 4pt, align: (right + top, left + top), [\\[{idx}\\]], [#par(justify: true, leading: 0.48em)[{formatted_ref}]])] <ref-{idx}>]'
         )
 
     items_array = ",\n    ".join(ref_items_typst)
@@ -3295,6 +3343,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 #context {{
   set text(size: 8pt, hyphenate: false)
   set par(justify: true, leading: 0.48em)
+  let num_w = measure([\\[{len(refs)}\\]]).width
   let items = (
     {items_array}
   )
@@ -4131,9 +4180,22 @@ def render_tab_media_and_tables():
                         st.rerun()
 
             fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig.get("caption", ""), key=f"fc_{idx}")
-            curr_w = float(fig.get("width_cm", default_fig_w))
-            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
-            fig["position"] = c3.selectbox(f"Позиция Fig {idx + 1}", ["top", "bottom"], index=0 if fig.get("position", "top") == "top" else 1, key=f"fp_{idx}")
+            fig["landscape"] = c1.checkbox(
+                "Альбомный формат (отдельная стр.)",
+                value=bool(fig.get("landscape", False)),
+                key=f"fl_{idx}",
+                help="Эта опция должна быть активна только для больших и широких рисунков.",
+            )
+            max_fig_w = 26.0 if fig["landscape"] else 18.0
+            curr_w = min(float(fig.get("width_cm", default_fig_w)), max_fig_w)
+            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=max_fig_w, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
+            fig["position"] = c3.selectbox(
+                f"Позиция Fig {idx + 1}",
+                ["top", "bottom"],
+                index=0 if fig.get("position", "top") == "top" else 1,
+                key=f"fp_{idx}",
+                disabled=fig["landscape"],
+            )
 
             with c_act:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -4194,9 +4256,22 @@ def render_tab_media_and_tables():
                             st.rerun()
 
                 sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch.get("caption", ""), key=f"sc_{idx}")
-                curr_w = float(sch.get("width_cm", default_fig_w))
-                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), 1)
-                sch["position"] = c3.selectbox(f"Позиция Scheme {idx + 1}", ["top", "bottom"], index=0 if sch.get("position", "top") == "top" else 1, key=f"sp_{idx}")
+                sch["landscape"] = c1.checkbox(
+                    "Альбомный формат (отдельная стр.)",
+                    value=bool(sch.get("landscape", False)),
+                    key=f"sl_{idx}",
+                    help="Эта опция должна быть активна только для больших и широких схем.",
+                )
+                max_sch_w = 26.0 if sch["landscape"] else 18.0
+                curr_w = min(float(sch.get("width_cm", default_fig_w)), max_sch_w)
+                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=max_sch_w, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), 1)
+                sch["position"] = c3.selectbox(
+                    f"Позиция Scheme {idx + 1}",
+                    ["top", "bottom"],
+                    index=0 if sch.get("position", "top") == "top" else 1,
+                    key=f"sp_{idx}",
+                    disabled=sch["landscape"],
+                )
 
                 with c_act:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
