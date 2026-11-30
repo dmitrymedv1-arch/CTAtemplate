@@ -3316,7 +3316,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
         cleaned = re.sub(r"^\\\[\d+\\\]\s*", "", r).strip()
         cleaned = cleaned.replace("__", "").replace("**", "")
         cleaned = cleaned.replace("~", " ").replace("\u00a0", " ")
-        cleaned = re.sub(r"\s*\\\s*", " ", cleaned)
+        cleaned = re.sub(r"\s+\\\s+", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
         m = doi_tail_pattern.search(cleaned)
