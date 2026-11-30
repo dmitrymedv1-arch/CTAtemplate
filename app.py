@@ -3294,8 +3294,6 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         ("Additional information", bind_units_nbsp(escape_typst(disclaimers.get("additional_info", "")))),
     ]
 
-    rendered_blocks = []
-    for title, body in sections:
     atoms = []
     for title, body in sections:
         if not body.strip():
