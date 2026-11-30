@@ -150,7 +150,7 @@ def init_session_state():
         st.session_state.meta = {
             "article_type": "FOCUS REVIEW",
             "year": int(st.session_state.theme.get("year", today.year)),
-            "vol": "13(4)",
+            "vol": "11(1)",
             "issue": "10434",
             "doi": "10.15826/chimtech.10434",
             "title": "Title of this manuscript",
@@ -2394,7 +2394,7 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
     )
     art_type = escape_typst(meta.get("article_type", "ARTICLE").upper())
     year = escape_typst(str(meta.get("year", "2026")))
-    vol = escape_typst(str(meta.get("vol") or meta.get("volume", "13(4)")))
+    vol = escape_typst(str(meta.get("vol") or meta.get("volume", "14(1)")))
     art_num = escape_typst(str(meta.get("issue") or meta.get("article_number", "10434")))
     doi_raw = str(meta.get("doi", "10.15826/chimtech.10434")).strip()
     doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi_raw, flags=re.IGNORECASE).strip()
