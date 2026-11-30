@@ -1148,11 +1148,11 @@ def parse_table_with_merges(table) -> dict:
 def auto_detect_role(text: str, style_name: str) -> str:
     stripped = text.strip()
     st_low = style_name.lower()
-    if re.match(r"^(?:Figure|Fig\.)\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Figure|Fig\.)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
         return "Figure caption"
-    if re.match(r"^(?:Scheme|Схема)\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Scheme|Схема)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
         return "Scheme caption"
-    if re.match(r"^Table\s+\d+[\.\:\-–—]?", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Table|Таблица)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
         return "Table caption"
     if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
         return "H1 (Section)"
@@ -1163,7 +1163,6 @@ def auto_detect_role(text: str, style_name: str) -> str:
     if re.match(r"^\[\d+\]", stripped):
         return "References"
     return "Body text"
-
 
 def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     footnotes_map = extract_docx_footnotes(file_bytes)
@@ -3441,8 +3440,8 @@ def render_tab_parser_and_tagging():
                 hide_index=True,
                 disabled=["#", "Текст"],
                 column_config={
-                    "#": st.column_config.NumberColumn("#", width="small"),
-                    "Роль": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True, width="medium"),
+                    "#": st.column_config.NumberColumn("#", width=55),
+                    "Роль": st.column_config.SelectboxColumn("Роль", options=BLOCK_ROLES, required=True, width=175),
                     "Текст": st.column_config.TextColumn("Текст", width="large"),
                 },
                 key="parser_blocks_editor",
