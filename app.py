@@ -3770,10 +3770,48 @@ def render_tab_parser_and_tagging():
         if incomplete or not_found or duplicates:
             with st.expander("Проблемные ссылки (не найден DOI, неполные метаданные, дубликаты)", expanded=True):
                 for ref_num, b in incomplete:
-                    miss = ", ".join(b["cta_ref_info"].get("missing_fields", []))
-                    st.warning(f"**[{ref_num}] (абзац #{b['id']}):** неполные метаданные ({miss}) — оставлен исходный текст. Проверьте вручную (возможна книга/тезисы).")
+                    info = b["cta_ref_info"]
+                    miss = ", ".join(info.get("missing_fields", []))
+                    with st.container(border=True):
+                        st.warning(f"**[{ref_num}] (абзац #{b['id']}):** неполные метаданные ({miss}) — оставлен исходный текст. Проверьте вручную (возможна книга/тезисы).")
+                        st.caption(b["raw_text"])
+                        c_in, c_btn = st.columns([3, 1])
+                        manual_doi = c_in.text_input(
+                            "DOI (в любом формате)",
+                            value=info.get("doi", ""),
+                            key=f"man_doi_inc_{b['id']}",
+                            label_visibility="collapsed",
+                            placeholder="Вставьте DOI (10.xxx/yyy, doi:... или https://doi.org/...)",
+                        )
+                        if c_btn.button("🔄 Подтянуть из Crossref", key=f"btn_doi_inc_{b['id']}", use_container_width=True):
+                            ok, msg = cta_doi.apply_manual_doi_to_block(b, manual_doi, st.session_state.parsed_blocks)
+                            if ok:
+                                st.session_state.parser_last_msg = msg
+                                st.rerun()
+                            else:
+                                st.error(msg)
+
                 for ref_num, b in not_found:
-                    st.error(f"**[{ref_num}] (абзац #{b['id']}):** DOI не найден — оставлен исходный текст. Проверьте и отредактируйте вручную.")
+                    info = b["cta_ref_info"]
+                    with st.container(border=True):
+                        st.error(f"**[{ref_num}] (абзац #{b['id']}):** DOI не найден или Crossref не ответил — оставлен исходный текст.")
+                        st.caption(b["raw_text"])
+                        c_in, c_btn = st.columns([3, 1])
+                        manual_doi = c_in.text_input(
+                            "DOI (в любом формате)",
+                            value=info.get("doi", ""),
+                            key=f"man_doi_nf_{b['id']}",
+                            label_visibility="collapsed",
+                            placeholder="Вставьте DOI (10.xxx/yyy, doi:... или https://doi.org/...)",
+                        )
+                        if c_btn.button("🔄 Подтянуть из Crossref", key=f"btn_doi_nf_{b['id']}", use_container_width=True):
+                            ok, msg = cta_doi.apply_manual_doi_to_block(b, manual_doi, st.session_state.parsed_blocks)
+                            if ok:
+                                st.session_state.parser_last_msg = msg
+                                st.rerun()
+                            else:
+                                st.error(msg)
+
                 for ref_num, b in duplicates:
                     orig_n = b["cta_ref_info"]["duplicate_of"]
                     st.info(f"**[{ref_num}] (абзац #{b['id']}):** возможный дубликат ссылки **[{orig_n}]**.")
