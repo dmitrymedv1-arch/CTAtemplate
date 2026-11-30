@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import qrcode
+import doi as cta_doi
 import docx
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
@@ -1565,6 +1566,24 @@ def sync_detected_captions_from_blocks(blocks: list[dict]) -> int:
                 total += len(matched)
     return total
 
+def auto_process_cta_references(blocks: list[dict]):
+    """Автоматически конвертирует новые блоки References в формат CTA по DOI."""
+    has_unprocessed = any(
+        b.get("role") == "References" and not b.get("cta_ref_info")
+        for b in blocks
+    )
+    if not has_unprocessed:
+        return
+    p_bar = st.progress(0.0, text="Обработка References по DOI (CTA)...")
+    try:
+        cta_doi.process_reference_blocks(
+            blocks,
+            force=False,
+            progress_callback=lambda frac, msg: p_bar.progress(min(1.0, max(0.0, frac)), text=msg),
+        )
+    finally:
+        p_bar.empty()
+
 def _clear_author_widget_keys():
     prefixes = ("a_fn_", "a_mi_", "a_ln_", "a_orc_", "a_aff_", "a_cred_", "a_corr_", "a_em1_", "a_em2_")
     for k in list(st.session_state.keys()):
@@ -2219,6 +2238,20 @@ def run_document_diagnostics(
                 max_seen = n
         if out_of_order:
             issues.append(("warning", f"Нарушен последовательный порядок первого упоминания ссылок (скачок на): {out_of_order}."))
+
+    ref_blocks_diag = [b for b in blocks if b.get("role") == "References"]
+    for ref_i, b in enumerate(ref_blocks_diag, start=1):
+        info = b.get("cta_ref_info") or {}
+        st_ref = info.get("status")
+        if st_ref == "bib_pending":
+            issues.append(("warning", f"Reference [{ref_i}]: найдено библиографическим поиском Crossref — требуется подтверждение или отклонение на вкладке 2."))
+        elif st_ref == "incomplete":
+            miss = ", ".join(info.get("missing_fields", []))
+            issues.append(("warning", f"Reference [{ref_i}]: неполные метаданные ({miss}), оставлен исходный текст — проверьте вручную."))
+        elif st_ref == "not_found":
+            issues.append(("warning", f"Reference [{ref_i}]: DOI не найден, оставлен исходный текст — проверьте вручную."))
+        if info.get("duplicate_of"):
+            issues.append(("warning", f"Reference [{ref_i}]: дубликат ссылки [{info['duplicate_of']}]."))
 
     if not issues:
         issues.append(("success", "Проверка пройдена: все разделы, рисунки, схемы, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
@@ -3524,7 +3557,6 @@ def render_tab_theme():
         mime="application/json",
     )
 
-
 def render_tab_parser_and_tagging():
     if not HAS_OLEFILE:
         st.info("Для автоматического декодирования формул MathType добавьте `olefile` в `requirements.txt`. Без него формулы MathType будут автоматически помечены для ручного ввода на вкладке 5.")
@@ -3549,6 +3581,7 @@ def render_tab_parser_and_tagging():
         st.session_state.parsed_blocks = blocks
         st.session_state.tables = parsed_tables
         st.session_state.undo_stack = []
+        auto_process_cta_references(blocks)
         cap_cnt = sync_detected_captions_from_blocks(blocks)
         eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
         eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
@@ -3591,6 +3624,8 @@ def render_tab_parser_and_tagging():
                             b["latex"] = "" if m_num else b["raw_text"]
                         selected_blocks.append(b)
                 msg = apply_role_to_session(target_role, selected_blocks)
+                if target_role == "References":
+                    auto_process_cta_references(st.session_state.parsed_blocks)
                 if msg:
                     st.session_state.parser_last_msg = msg
                 st.rerun()
@@ -3679,11 +3714,69 @@ def render_tab_parser_and_tagging():
                         m_txt = apply_role_to_session(r_name, r_blocks)
                         if m_txt:
                             msgs.append(m_txt)
+                    if "References" in changes_by_role:
+                        auto_process_cta_references(st.session_state.parsed_blocks)
                     st.session_state.parser_last_msg = " ".join(msgs) if msgs else "Роли обновлены."
                     st.rerun()
                 else:
                     st.info("Изменений в ролях не обнаружено.")
 
+    ref_blocks = [b for b in st.session_state.parsed_blocks if b.get("role") == "References"]
+    if ref_blocks:
+        st.divider()
+        st.subheader("Проверка списка литературы (DOI → CTA)")
+
+        bib_pending = [
+            (idx, b) for idx, b in enumerate(ref_blocks, start=1)
+            if (b.get("cta_ref_info") or {}).get("status") == "bib_pending"
+        ]
+        not_found = [
+            (idx, b) for idx, b in enumerate(ref_blocks, start=1)
+            if (b.get("cta_ref_info") or {}).get("status") == "not_found"
+        ]
+        incomplete = [
+            (idx, b) for idx, b in enumerate(ref_blocks, start=1)
+            if (b.get("cta_ref_info") or {}).get("status") == "incomplete"
+        ]
+        duplicates = [
+            (idx, b) for idx, b in enumerate(ref_blocks, start=1)
+            if (b.get("cta_ref_info") or {}).get("duplicate_of")
+        ]
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Всего References", len(ref_blocks))
+        m2.metric("На проверке (библ. поиск)", len(bib_pending))
+        m3.metric("Не найден DOI / неполные", len(not_found) + len(incomplete))
+        m4.metric("Дубликаты", len(duplicates))
+
+        if bib_pending:
+            st.warning("Ниже ссылки без явного DOI, найденные через библиографический поиск Crossref. Проверьте соответствие и примите или отклоните форматирование:")
+            for ref_num, b in bib_pending:
+                info = b["cta_ref_info"]
+                with st.container(border=True):
+                    st.markdown(f"**[{ref_num}] (абзац #{b['id']})** — найден DOI: `{info.get('doi', '')}`")
+                    st.caption("Исходная ссылка:")
+                    st.text(info.get("original_raw", ""))
+                    st.caption("Предложенный формат CTA:")
+                    st.markdown(info.get("formatted_raw", ""))
+                    c_acc, c_rej, _ = st.columns([1, 1, 3])
+                    if c_acc.button("✅ Принять", key=f"acc_ref_{b['id']}", use_container_width=True):
+                        cta_doi.accept_bibliographic_ref(b)
+                        st.rerun()
+                    if c_rej.button("❌ Отклонить (вернуть оригинал)", key=f"rej_ref_{b['id']}", use_container_width=True):
+                        cta_doi.reject_bibliographic_ref(b)
+                        st.rerun()
+
+        if incomplete or not_found or duplicates:
+            with st.expander("Проблемные ссылки (не найден DOI, неполные метаданные, дубликаты)", expanded=True):
+                for ref_num, b in incomplete:
+                    miss = ", ".join(b["cta_ref_info"].get("missing_fields", []))
+                    st.warning(f"**[{ref_num}] (абзац #{b['id']}):** неполные метаданные ({miss}) — оставлен исходный текст. Проверьте вручную (возможна книга/тезисы).")
+                for ref_num, b in not_found:
+                    st.error(f"**[{ref_num}] (абзац #{b['id']}):** DOI не найден — оставлен исходный текст. Проверьте и отредактируйте вручную.")
+                for ref_num, b in duplicates:
+                    orig_n = b["cta_ref_info"]["duplicate_of"]
+                    st.info(f"**[{ref_num}] (абзац #{b['id']}):** возможный дубликат ссылки **[{orig_n}]**.")
 
 def render_tab_metadata():
     with st.form("form_meta"):
