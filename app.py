@@ -10,6 +10,10 @@ import copy
 import struct
 import zipfile
 import datetime
+import base64
+import shutil
+import subprocess
+import tempfile
 import qrcode
 import docx
 from docx.oxml import parse_xml
@@ -28,6 +32,14 @@ try:
     HAS_OLEFILE = True
 except ImportError:
     HAS_OLEFILE = False
+
+try:
+    from rapid_latex_ocr import LaTeXOCR
+    HAS_RAPID_OCR = True
+except ImportError:
+    HAS_RAPID_OCR = False
+
+SOFFICE_PATH = shutil.which("soffice") or shutil.which("libreoffice")
 
 st.set_page_config(page_title="CTA Typesetter", layout="wide")
 
@@ -52,6 +64,7 @@ BLOCK_ROLES = [
     "Body text",
     "Equation",
     "Figure caption",
+    "Scheme caption",
     "Table caption",
     "Supplementary materials",
     "Data availability statement",
@@ -109,6 +122,8 @@ UNICODE_TO_LATEX = {
     "−": "-", "–": "-", "—": "-", "′": "'", "″": "''", "°": r"^\circ ",
     "‖": r"\parallel ", "∥": r"\parallel ",
 }
+
+SCHEME_MENTION_RE = re.compile(r"\b(?:Schemes?|Схем[аы]?)\s+(?:S?\d+)\b", re.IGNORECASE)
 
 
 def init_session_state():
@@ -181,13 +196,14 @@ def init_session_state():
         st.session_state.raw_authors_preview = ""
     if "raw_affils_preview" not in st.session_state:
         st.session_state.raw_affils_preview = ""
-
     if "parsed_blocks" not in st.session_state:
         st.session_state.parsed_blocks = []
     if "undo_stack" not in st.session_state:
         st.session_state.undo_stack = []
     if "figures" not in st.session_state:
         st.session_state.figures = []
+    if "schemes" not in st.session_state:
+        st.session_state.schemes = []
     if "tables" not in st.session_state:
         st.session_state.tables = []
     if "disclaimers" not in st.session_state:
@@ -230,6 +246,7 @@ def export_article_project() -> str:
         "raw_affils_preview": st.session_state.raw_affils_preview,
         "parsed_blocks": st.session_state.parsed_blocks,
         "figures": st.session_state.figures,
+        "schemes": st.session_state.schemes,
         "tables": st.session_state.tables,
         "disclaimers": st.session_state.disclaimers,
     }
@@ -247,6 +264,7 @@ def load_article_project(uploaded_file) -> None:
     st.session_state.raw_affils_preview = data.get("raw_affils_preview", "")
     st.session_state.parsed_blocks = data.get("parsed_blocks", [])
     st.session_state.figures = data.get("figures", [])
+    st.session_state.schemes = data.get("schemes", [])
     st.session_state.tables = data.get("tables", [])
     st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
     st.session_state.undo_stack = []
@@ -330,9 +348,6 @@ def bind_units_nbsp(typst_text: str) -> str:
     return txt
 
 
-# ==============================================================================
-# МОДУЛЬ ДЕКОДИРОВАНИЯ MATHTYPE (MTEF -> LaTeX), OMML И СНОСОК DOCX
-# ==============================================================================
 class _MTEFReader:
     def __init__(self, data: bytes):
         self.data = data
@@ -663,6 +678,88 @@ def decode_mathtype_ole_to_latex(ole_bytes: bytes) -> str:
         return ""
 
 
+@st.cache_resource
+def _get_latex_ocr_model():
+    if not HAS_RAPID_OCR:
+        return None
+    try:
+        return LaTeXOCR()
+    except Exception:
+        return None
+
+
+def convert_docx_via_libreoffice(file_bytes: bytes) -> bytes | None:
+    if not SOFFICE_PATH:
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            in_path = os.path.join(tmpdir, "input.docx")
+            out_dir = os.path.join(tmpdir, "out")
+            os.makedirs(out_dir, exist_ok=True)
+            with open(in_path, "wb") as f:
+                f.write(file_bytes)
+            subprocess.run(
+                [SOFFICE_PATH, "--headless", "--convert-to", "docx", "--outdir", out_dir, in_path],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+            )
+            out_path = os.path.join(out_dir, "input.docx")
+            if os.path.exists(out_path):
+                with open(out_path, "rb") as f:
+                    return f.read()
+    except Exception:
+        return None
+    return None
+
+
+def _convert_formula_preview_to_png(img_bytes: bytes, ext: str) -> bytes | None:
+    ext = ext.lower().lstrip(".")
+    if ext == "png":
+        return img_bytes
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            buf = io.BytesIO()
+            im.convert("RGBA").save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception:
+        pass
+
+    if SOFFICE_PATH and ext in ("wmf", "emf"):
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                in_path = os.path.join(tmpdir, f"eq.{ext}")
+                with open(in_path, "wb") as f:
+                    f.write(img_bytes)
+                subprocess.run(
+                    [SOFFICE_PATH, "--headless", "--convert-to", "png", "--outdir", tmpdir, in_path],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=20,
+                )
+                out_path = os.path.join(tmpdir, "eq.png")
+                if os.path.exists(out_path):
+                    with open(out_path, "rb") as f:
+                        return f.read()
+        except Exception:
+            pass
+    return None
+
+
+def ocr_formula_from_b64(img_b64: str) -> str:
+    model = _get_latex_ocr_model()
+    if not model or not img_b64:
+        return ""
+    try:
+        png_bytes = base64.b64decode(img_b64)
+        res, _ = model(png_bytes)
+        return clean_mathtype_latex(res)
+    except Exception:
+        return ""
+
+
 def clean_mathtype_latex(raw_str: str) -> str:
     if not raw_str:
         return ""
@@ -718,20 +815,40 @@ def clean_mathtype_latex(raw_str: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _extract_mathtype_latex_from_object(obj_el, rels) -> tuple[bool, str]:
+def _extract_mathtype_latex_from_object(obj_el, rels) -> tuple[bool, str, str]:
     ole_el = obj_el.find(".//{urn:schemas-microsoft-com:office:office}OLEObject")
     if ole_el is None:
-        return False, ""
+        return False, "", ""
     prog_id = (ole_el.get("ProgID") or "").lower()
     if "equation" not in prog_id and "mathtype" not in prog_id:
-        return False, ""
+        return False, "", ""
+
+    img_b64 = ""
+    img_el = obj_el.find(".//{urn:schemas-microsoft-com:vml}imagedata")
+    if img_el is not None:
+        img_rid = img_el.get(qn("r:id"))
+        if img_rid and img_rid in rels:
+            try:
+                part = rels[img_rid].target_part
+                ext = os.path.splitext(str(part.partname))[1]
+                png_bytes = _convert_formula_preview_to_png(part.blob, ext)
+                if png_bytes:
+                    img_b64 = base64.b64encode(png_bytes).decode("ascii")
+            except Exception:
+                pass
+
+    ltx = ""
     r_id = ole_el.get(qn("r:id"))
-    if not r_id or r_id not in rels:
-        return True, ""
-    try:
-        return True, decode_mathtype_ole_to_latex(rels[r_id].target_part.blob)
-    except Exception:
-        return True, ""
+    if r_id and r_id in rels:
+        try:
+            ltx = decode_mathtype_ole_to_latex(rels[r_id].target_part.blob)
+        except Exception:
+            ltx = ""
+
+    if not ltx and img_b64 and HAS_RAPID_OCR:
+        ltx = ocr_formula_from_b64(img_b64)
+
+    return True, ltx, img_b64
 
 
 def _run_xml_to_typst(r_el) -> str:
@@ -833,9 +950,9 @@ def convert_paragraph_to_typst_with_math(paragraph, footnotes_map: dict[str, str
     rels = paragraph.part.rels
     math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
-    def _register_inline_math(ltx: str) -> str:
+    def _register_inline_math(ltx: str, img_b64: str = "") -> str:
         idx_m = len(inline_maths)
-        inline_maths.append({"idx": idx_m, "latex": ltx, "failed": not bool(ltx.strip())})
+        inline_maths.append({"idx": idx_m, "latex": ltx, "failed": not bool(ltx.strip()), "img_b64": img_b64})
         return f"@@INLINEMATH_{idx_m}@@"
 
     for child in paragraph._p:
@@ -856,9 +973,9 @@ def convert_paragraph_to_typst_with_math(paragraph, footnotes_map: dict[str, str
                 if txt_part:
                     parts.append(txt_part)
                 for obj_el in obj_els:
-                    is_math, ltx = _extract_mathtype_latex_from_object(obj_el, rels)
+                    is_math, ltx, img_b64 = _extract_mathtype_latex_from_object(obj_el, rels)
                     if is_math:
-                        parts.append(_register_inline_math(ltx))
+                        parts.append(_register_inline_math(ltx, img_b64))
             else:
                 parts.append(_run_xml_to_typst(child))
         elif tag == qn("w:hyperlink"):
@@ -914,6 +1031,8 @@ def auto_detect_role(text: str, style_name: str) -> str:
     st_low = style_name.lower()
     if re.match(r"^(?:Figure|Fig\.)\s+\d+\.", stripped, re.IGNORECASE):
         return "Figure caption"
+    if re.match(r"^(?:Scheme|Схема)\s+\d+\.", stripped, re.IGNORECASE):
+        return "Scheme caption"
     if re.match(r"^Table\s+\d+\.", stripped, re.IGNORECASE):
         return "Table caption"
     if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
@@ -942,7 +1061,8 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
         omaths = p._p.findall(f".//{math_ns}oMath")
         obj_els = p._p.findall(f".//{qn('w:object')}")
         mt_results = [_extract_mathtype_latex_from_object(o, rels) for o in obj_els]
-        mt_found = [ltx for is_m, ltx in mt_results if is_m]
+        mt_found = [ltx for is_m, ltx, _ in mt_results if is_m]
+        mt_imgs = [img for is_m, _, img in mt_results if is_m and img]
         raw = p.text.strip()
 
         eq_num_match = eq_num_only_re.match(raw) if raw else None
@@ -964,6 +1084,7 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
                 "latex": latex_str,
                 "eq_label": eq_label,
                 "math_failed": not bool(latex_str),
+                "img_b64": mt_imgs[0] if mt_imgs else "",
                 "inline_maths": [],
                 "footnotes": [],
             })
@@ -1002,9 +1123,6 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     return blocks, tables
 
 
-# ==============================================================================
-# АВТОПАРСИНГ МЕТАДАННЫХ ИЗ РАЗМЕЧЕННЫХ ФРАГМЕНТОВ
-# ==============================================================================
 def _index_token_to_letter(tok: str) -> str:
     tok = tok.strip()
     if tok.isdigit():
@@ -1060,18 +1178,15 @@ def parse_authors_blocks(selected_blocks: list[dict]) -> list[dict]:
     typ_joined = ", ".join(b.get("typst_text", "").strip() for b in selected_blocks if b.get("typst_text", "").strip())
     raw_joined = ", ".join(b.get("raw_text", "").strip() for b in selected_blocks if b.get("raw_text", "").strip())
 
-    # Способ 1: используем надстрочные индексы #super("..."); из .docx
     if '#super("' in typ_joined:
         norm = re.sub(r"#(?:strong|emph)\[([^\]]*)\]", r"\1", typ_joined)
         norm = norm.replace(r"\*", "*").replace(r"\,", ",")
-        # Склеиваем подряд идущие #super("a");#super(",b");
         while True:
             merged = re.sub(r'#super\("([^"]*)"\);?\s*#super\("([^"]*)"\);?', r'#super("\1\2");', norm)
             if merged == norm:
                 break
             norm = merged
 
-        # Заменяем #super("...") на защищённый маркер, чтобы не разрезать по запятым внутри индекса
         sup_store: list[str] = []
 
         def _hide_sup(m):
@@ -1087,7 +1202,6 @@ def parse_authors_blocks(selected_blocks: list[dict]) -> list[dict]:
             sup_indices = re.findall(r"@@SUP(\d+)@@", ch)
             sup_text = ",".join(sup_store[int(i)] for i in sup_indices)
             name_part = re.sub(r"@@SUP\d+@@", "", ch).strip(" ,;*∗")
-            # Проверяем звёздочку, если она была вне #super
             extra_corr = any(sym in ch for sym in ("*", "∗"))
             if not name_part:
                 continue
@@ -1107,13 +1221,10 @@ def parse_authors_blocks(selected_blocks: list[dict]) -> list[dict]:
         if authors:
             return authors
 
-    # Способ 2: резервный парсинг по обычному тексту (если в Word не было superscript)
     text = re.sub(r"\s+and\s+", ", ", raw_joined)
-    # Разделяем по запятой только если после неё идёт заглавная буква (начало имени следующего автора)
     raw_chunks = [c.strip() for c in re.split(r",\s*(?=[A-ZА-ЯЁ])", text) if c.strip()]
     authors = []
     for ch in raw_chunks:
-        # Ищем хвостовые индексы: цифры/буквы через запятую и/или *
         m = re.match(
             r"^(?P<name>.+?)(?:\s+(?P<idx_sp>(?:[0-9]+|[a-z])(?:\s*,\s*(?:[0-9]+|[a-z]|\*|∗))*|\*|∗)|"
             r"(?P<idx_num>[0-9]+(?:\s*,\s*(?:[0-9]+|\*|∗))*)|"
@@ -1154,13 +1265,11 @@ def parse_affiliations_blocks(selected_blocks: list[dict]) -> pd.DataFrame:
         raw_lines = [ln.strip() for ln in b.get("raw_text", "").splitlines() if ln.strip()]
         typ_text = b.get("typst_text", "").strip()
 
-        # Если 1 строка в абзаце и есть ведущий #super("...");
         if len(raw_lines) == 1 and typ_text:
             m_sup = re.match(r'^#super\("([^"]+)"\);?\s*(.*)$', typ_text)
             if m_sup:
                 raw_marker = m_sup.group(1).strip(" .)")
                 letter = _index_token_to_letter(raw_marker) or _index_token_to_letter(str(auto_idx))
-                # Убираем маркер из начала raw_text
                 raw_line = raw_lines[0]
                 if raw_line.startswith(raw_marker):
                     clean_text = raw_line[len(raw_marker):].lstrip(" .):,")
@@ -1171,7 +1280,6 @@ def parse_affiliations_blocks(selected_blocks: list[dict]) -> pd.DataFrame:
                 continue
 
         for line in raw_lines:
-            # Варианты: "1 Lab...", "1Lab...", "a Lab...", "aLab...", "a: Lab...", "1. Lab..."
             m = re.match(r"^(?:(\d{1,2})\s*[.):,]?\s*([A-ZА-ЯЁ].*)|([a-z])\s*[.):,]?\s+([A-ZА-ЯЁ].*)|([a-z])([A-ZА-ЯЁ].*))$", line)
             if m:
                 if m.group(1):
@@ -1262,9 +1370,6 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
     return ""
 
 
-# ==============================================================================
-# МОДУЛЬ НОРМАЛИЗАЦИИ, ГИПЕРССЫЛОК И ВАЛИДАЦИИ
-# ==============================================================================
 def collect_valid_sections(blocks: list[dict]) -> set[str]:
     valid_secs = set()
     h1_num, h2_num, h3_num = 0, 0, 0
@@ -1288,6 +1393,18 @@ def collect_valid_sections(blocks: list[dict]) -> set[str]:
             h3_num += 1
             valid_secs.add(f"{h1_num}.{h2_num}.{h3_num}")
     return valid_secs
+
+
+def has_scheme_mentions(blocks: list[dict], schemes: list[dict]) -> bool:
+    if schemes:
+        return True
+    for b in blocks:
+        if b.get("role") == "Scheme caption":
+            return True
+        if b.get("role") in ("Body text", "H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            if SCHEME_MENTION_RE.search(b.get("raw_text", "")):
+                return True
+    return False
 
 
 def expand_letter_range(spec: str) -> list[str]:
@@ -1369,8 +1486,10 @@ def process_text_crossrefs(
     valid_eqs: set[str],
     valid_ref_count: int,
     valid_secs: set[str] | None = None,
+    valid_schs: set[int] | None = None,
 ) -> str:
     valid_secs = valid_secs or set()
+    valid_schs = valid_schs or set()
     cleaned_in = typst_text.replace("\u200b", "")
     cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*");')
     cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
@@ -1445,6 +1564,75 @@ def process_text_crossrefs(
         return style_bold_primary(f"Table~{n}", primary_color, lbl)
 
     txt = re.sub(r"\b(Tables?)\s+(\d+)\b", repl_tbl, txt, flags=re.IGNORECASE)
+
+    def _sch_word(raw_w: str, plural: bool) -> str:
+        is_ru = raw_w.lower().startswith("схем")
+        if is_ru:
+            return "Схемы" if plural else "Схема"
+        return "Schemes" if plural else "Scheme"
+
+    txt = re.sub(
+        r"\b(Schemes?|Схем[аы]?)\s+S(\d+)(?:\s*\(?([a-z](?:\s*[-–,]\s*[a-z])*)\)?)?\b",
+        lambda m: style_bold_primary(
+            f"{_sch_word(m.group(1), False)}~S{m.group(2)}"
+            + (m.group(3) or "").replace(" ", "").replace("(", "").replace(")", "").replace("-", "–"),
+            primary_color,
+        ),
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sch_range(m):
+        w, n1, n2 = m.group(1), int(m.group(2)), int(m.group(3))
+        p1 = style_bold_primary(f"{_sch_word(w, True)}~{n1}", primary_color, f"sch-{n1}" if n1 in valid_schs else "")
+        dash = style_bold_primary("–", primary_color)
+        p2 = style_bold_primary(str(n2), primary_color, f"sch-{n2}" if n2 in valid_schs else "")
+        return f"{p1}{dash}{p2}"
+
+    txt = re.sub(
+        r"\b(Schemes?|Схем[аы]?)\s+(\d+)\s*[-–—]\s*(\d+)\b",
+        repl_sch_range,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sch_list(m):
+        w = m.group(1)
+        tokens = re.split(r"(\s*,\s*(?:and|и)\s+|\s*,\s*|\s+(?:and|и)\s+)", m.group(2))
+        out_parts = []
+        first = True
+        for tok in tokens:
+            if tok.isdigit():
+                n = int(tok)
+                lbl = f"sch-{n}" if n in valid_schs else ""
+                if first:
+                    out_parts.append(style_bold_primary(f"{_sch_word(w, True)}~{n}", primary_color, lbl))
+                    first = False
+                else:
+                    out_parts.append(style_bold_primary(str(n), primary_color, lbl))
+            else:
+                out_parts.append(tok)
+        return "".join(out_parts)
+
+    txt = re.sub(
+        r"\b(Schemes?|Схем[аы]?)\s+(\d+(?:(?:\s*,\s*(?:and|и)\s+|\s*,\s*|\s+(?:and|и)\s+)\d+)+)\b",
+        repl_sch_list,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sch_single(m):
+        w, n = m.group(1), int(m.group(2))
+        l = (m.group(3) or m.group(4) or "").replace(" ", "").replace("(", "").replace(")", "").replace("-", "–")
+        lbl = f"sch-{n}" if n in valid_schs else ""
+        return style_bold_primary(f"{_sch_word(w, False)}~{n}{l}", primary_color, lbl)
+
+    txt = re.sub(
+        r"\b(Schemes?|Схем[аы]?)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?\b",
+        repl_sch_single,
+        txt,
+        flags=re.IGNORECASE,
+    )
 
     def repl_eq_range(m):
         n1, n2 = m.group(2), m.group(3)
@@ -1521,7 +1709,13 @@ def process_text_crossrefs(
     return txt
 
 
-def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: list[dict]) -> list[tuple[str, str]]:
+def run_document_diagnostics(
+    blocks: list[dict],
+    figures: list[dict],
+    tables: list[dict],
+    schemes: list[dict] | None = None,
+) -> list[tuple[str, str]]:
+    schemes = schemes or []
     issues = []
     ref_count = len([b for b in blocks if b["role"] == "References"])
     eq_blocks = [x for x in blocks if x["role"] == "Equation"]
@@ -1539,12 +1733,15 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
                 issues.append(("warning", f"Абзац #{b['id']}: не распознаны строчные формулы (№ {empty_inline}) — заполните их на вкладке 5."))
 
     fig_captions = {i + 1: f.get("caption", "") for i, f in enumerate(figures)}
+    sch_captions = {i + 1: s.get("caption", "") for i, s in enumerate(schemes)}
     tbl_captions = {i + 1: t.get("caption", "") for i, t in enumerate(tables)}
     fig_panels_avail = {n: extract_panels_from_caption(cap) for n, cap in fig_captions.items()}
+    sch_panels_avail = {n: extract_panels_from_caption(cap) for n, cap in sch_captions.items()}
 
-    cited_figs, cited_tbls, cited_eqs, cited_secs, cited_sfigs, cited_stbls = set(), set(), set(), set(), set(), set()
+    cited_figs, cited_schs, cited_tbls, cited_eqs, cited_secs = set(), set(), set(), set(), set()
+    cited_sfigs, cited_sschs, cited_stbls = set(), set(), set()
     seen_refs_order, seen_refs_set = [], set()
-    checked_fig_caps, checked_tbl_caps = set(), set()
+    checked_fig_caps, checked_sch_caps, checked_tbl_caps = set(), set(), set()
 
     def register_refs(text_str: str):
         for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", text_str):
@@ -1561,6 +1758,8 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
 
         for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+S(\d+)", raw, re.IGNORECASE):
             cited_sfigs.add(int(m.group(1)))
+        for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+S(\d+)", raw, re.IGNORECASE):
+            cited_sschs.add(int(m.group(1)))
         for m in re.finditer(r"\bTables?\s+S(\d+)", raw, re.IGNORECASE):
             cited_stbls.add(int(m.group(1)))
 
@@ -1583,6 +1782,34 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
                 checked_tbl_caps.add(tn)
                 register_refs(tbl_captions[tn])
 
+        for m in re.finditer(
+            r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)+)\b",
+            raw,
+            re.IGNORECASE,
+        ):
+            spec = re.sub(r"\b(?:and|и)\b", ",", m.group(1), flags=re.IGNORECASE)
+            for sn in expand_num_list(spec):
+                cited_schs.add(sn)
+                if sn not in checked_sch_caps and sn in sch_captions:
+                    checked_sch_caps.add(sn)
+                    register_refs(sch_captions[sn])
+
+        for m in re.finditer(
+            r"\b(?:Schemes?|Схем[аы]?)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?",
+            raw,
+            re.IGNORECASE,
+        ):
+            sn = int(m.group(1))
+            cited_schs.add(sn)
+            panel_spec = m.group(2) or m.group(3) or ""
+            if panel_spec and sn in sch_panels_avail:
+                for p in expand_letter_range(panel_spec):
+                    if p not in sch_panels_avail[sn]:
+                        issues.append(("warning", f"Scheme {sn}: в тексте есть ссылка на панель ({p}), но в подписи она не найдена."))
+            if sn not in checked_sch_caps and sn in sch_captions:
+                checked_sch_caps.add(sn)
+                register_refs(sch_captions[sn])
+
         for m in re.finditer(r"\bEquations?\s*\((\d+[a-z]?)\)(?:\s*[-–—,]\s*\((\d+[a-z]?)\))?", raw, re.IGNORECASE):
             cited_eqs.add(m.group(1))
             if m.group(2):
@@ -1598,6 +1825,17 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
     for fn in sorted(cited_figs):
         if fn not in fig_captions:
             issues.append(("error", f"В тексте есть ссылка на Figure {fn}, но сам рисунок не загружен."))
+
+    for sn in sorted(sch_captions.keys()):
+        if sn not in cited_schs:
+            issues.append(("warning", f"Scheme {sn} добавлена, но ни разу не упомянута в тексте."))
+    for sn in sorted(cited_schs):
+        if sn not in sch_captions:
+            issues.append(("error", f"В тексте есть ссылка на Scheme {sn}, но сама схема не загружена."))
+    if cited_schs:
+        missing_sch = [i for i in range(1, max(cited_schs) + 1) if i not in cited_schs]
+        if missing_sch:
+            issues.append(("warning", f"Пропущены упоминания схем в тексте: {[f'Scheme {i}' for i in missing_sch]}."))
 
     for tn in sorted(tbl_captions.keys()):
         if tn not in cited_tbls:
@@ -1618,6 +1856,10 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
         missing_sf = [i for i in range(1, max(cited_sfigs) + 1) if i not in cited_sfigs]
         if missing_sf:
             issues.append(("warning", f"Пропущены сопроводительные рисунки: {[f'Figure S{i}' for i in missing_sf]}."))
+    if cited_sschs:
+        missing_ssch = [i for i in range(1, max(cited_sschs) + 1) if i not in cited_sschs]
+        if missing_ssch:
+            issues.append(("warning", f"Пропущены сопроводительные схемы: {[f'Scheme S{i}' for i in missing_ssch]}."))
     if cited_stbls:
         missing_st = [i for i in range(1, max(cited_stbls) + 1) if i not in cited_stbls]
         if missing_st:
@@ -1641,13 +1883,10 @@ def run_document_diagnostics(blocks: list[dict], figures: list[dict], tables: li
             issues.append(("warning", f"Нарушен последовательный порядок первого упоминания ссылок (скачок на): {out_of_order}."))
 
     if not issues:
-        issues.append(("success", "Проверка пройдена: все разделы, рисунки, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
+        issues.append(("success", "Проверка пройдена: все разделы, рисунки, схемы, панели, таблицы, уравнения, S-материалы и ссылки согласованы."))
     return issues
 
 
-# ==============================================================================
-# ГЕНЕРАЦИЯ TYPST
-# ==============================================================================
 def format_author_initials(author: dict) -> str:
     parts = []
     for k in ("first_name", "middle_initial", "last_name"):
@@ -2088,6 +2327,52 @@ def render_typst_figure(fig: dict, fig_num: int, is_two_col: bool, primary: str,
 '''
 
 
+def render_typst_scheme(sch: dict, sch_num: int, is_two_col: bool, primary: str, valid_ref_count: int) -> str:
+    width_cm = float(sch.get("width_cm", 8.5 if is_two_col else 14.0))
+    width_val = f"{width_cm:.1f}cm"
+    pos = sch.get("position", "top")
+    if pos not in ("top", "bottom"):
+        pos = "top"
+    img_path = sch.get("path", "")
+    raw_cap = escape_typst(sch.get("caption", ""))
+    cap_linked = process_text_crossrefs(raw_cap, primary, set(), set(), set(), valid_ref_count)
+    img_el = (
+        f'image("{img_path}", width: {width_val})'
+        if (img_path and os.path.exists(img_path))
+        else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing scheme]'
+    )
+    cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Scheme {sch_num} •]'
+
+    if is_two_col:
+        scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
+        return f'''
+#figure(
+  {img_el},
+  caption: [#align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]],
+  supplement: none,
+  placement: {pos}{scope_arg},
+  gap: 0.12cm
+) <sch-{sch_num}>
+'''
+    return f'''
+#place({pos}, float: true, clearance: 16pt)[
+  #block(width: 100%)[
+    #align(center)[
+      #block(width: 14cm)[
+        #stack(
+          dir: ttb,
+          spacing: 0.12cm,
+          align(center)[#{img_el}],
+          align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+        )
+        #v(0.1cm)
+      ] <sch-{sch_num}>
+    ]
+  ]
+]
+'''
+
+
 def render_typst_table(theme: dict, tbl: dict, tbl_num: int, is_two_col: bool, valid_ref_count: int) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
@@ -2203,6 +2488,7 @@ def _inject_footnotes(
     valid_eqs: set[str],
     valid_ref_count: int,
     valid_secs: set[str],
+    valid_schs: set[int],
 ) -> str:
     for fn in footnotes:
         ph = f"@@FOOTNOTE_{fn['idx']}@@"
@@ -2214,6 +2500,7 @@ def _inject_footnotes(
             valid_eqs,
             valid_ref_count,
             valid_secs,
+            valid_schs,
         )
         txt = txt.replace(ph, f"#footnote[{fn_txt}]")
     return txt
@@ -2225,17 +2512,20 @@ def render_typst_body_and_headings(
     figures: list[dict],
     tables: list[dict],
     include_toc: bool = False,
+    schemes: list[dict] | None = None,
 ) -> str:
+    schemes = schemes or []
     primary = theme["primary_color"]
     is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
 
     valid_figs = set(range(1, len(figures) + 1))
+    valid_schs = set(range(1, len(schemes) + 1))
     valid_tbls = set(range(1, len(tables) + 1))
     valid_eqs = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
     valid_secs = collect_valid_sections(blocks)
 
-    placed_figs, placed_tbls = set(), set()
+    placed_figs, placed_schs, placed_tbls = set(), set(), set()
     out = [
         "#set text(hyphenate: true)",
         "#set par(justify: true, leading: 0.6em, first-line-indent: 0cm)",
@@ -2274,13 +2564,13 @@ def render_typst_body_and_headings(
         if role not in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)", "Body text", "Equation"):
             continue
         txt = process_text_crossrefs(
-            b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs
+            b["typst_text"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs, valid_schs
         )
         if b.get("inline_maths"):
             txt = _inject_inline_maths(txt, b["inline_maths"])
         if b.get("footnotes"):
             txt = _inject_footnotes(
-                txt, b["footnotes"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs
+                txt, b["footnotes"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs, valid_schs
             )
 
         if role == "H1 (Section)":
@@ -2316,6 +2606,13 @@ def render_typst_body_and_headings(
                     placed_figs.add(fn)
                     out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
 
+            for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)*)\b", raw, re.IGNORECASE):
+                spec = re.sub(r"\b(?:and|и)\b", ",", m.group(1), flags=re.IGNORECASE)
+                for sn in expand_num_list(spec):
+                    if sn in valid_schs and sn not in placed_schs:
+                        placed_schs.add(sn)
+                        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count))
+
             for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
                 tn = int(m.group(1))
                 if tn in valid_tbls and tn not in placed_tbls:
@@ -2345,6 +2642,8 @@ def render_typst_body_and_headings(
 
     for fn in sorted(valid_figs - placed_figs):
         out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count))
+    for sn in sorted(valid_schs - placed_schs):
+        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count))
     for tn in sorted(valid_tbls - placed_tbls):
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count))
 
@@ -2527,7 +2826,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 '''
 
 
-def build_typst_document(theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers) -> str:
+def build_typst_document(theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers, schemes=None) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
     qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_current.png").replace("\\", "/")
     with open(qr_path, "wb") as f:
@@ -2546,7 +2845,9 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, affiliations_list),
         render_typst_page1_asymmetric_grid(theme, meta, front_matter),
-        render_typst_body_and_headings(theme, blocks, figures, tables, include_toc=bool(meta.get("include_toc", False))),
+        render_typst_body_and_headings(
+            theme, blocks, figures, tables, include_toc=bool(meta.get("include_toc", False)), schemes=schemes
+        ),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
     ]
@@ -2617,9 +2918,6 @@ def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
         col.image(pix.tobytes("png"), caption=label, use_container_width=True)
 
 
-# ==============================================================================
-# ИНТЕРФЕЙС STREAMLIT
-# ==============================================================================
 def render_tab_theme():
     uploaded_theme = st.file_uploader("Загрузить theme.json (свойства применятся автоматически)", type=["json"], key="theme_json_uploader")
     if uploaded_theme is not None and st.session_state.get("last_uploaded_theme_id") != uploaded_theme.file_id:
@@ -2682,8 +2980,20 @@ def render_tab_parser_and_tagging():
         st.info("Для автоматического декодирования формул MathType добавьте `olefile` в `requirements.txt`. Без него формулы MathType будут автоматически помечены для ручного ввода на вкладке 5.")
 
     up_docx = st.file_uploader("Загрузить рукопись (.docx)", type=["docx"])
+    use_lo = st.checkbox(
+        "Автоконвертация MathType → OMML через LibreOffice перед парсингом",
+        value=bool(SOFFICE_PATH),
+        disabled=not bool(SOFFICE_PATH),
+        help="Требуется установленный LibreOffice (soffice). Переводит бинарные формулы MathType в стандартный Word OMML.",
+    )
     if up_docx and st.button("Распарсить .docx"):
-        blocks, parsed_tables = parse_docx(up_docx.getvalue())
+        raw_bytes = up_docx.getvalue()
+        if use_lo:
+            converted = convert_docx_via_libreoffice(raw_bytes)
+            if converted:
+                raw_bytes = converted
+                st.info("Документ предварительно сконвертирован через LibreOffice.")
+        blocks, parsed_tables = parse_docx(raw_bytes)
         st.session_state.parsed_blocks = blocks
         st.session_state.tables = parsed_tables
         st.session_state.undo_stack = []
@@ -2897,7 +3207,7 @@ def render_tab_media_and_tables():
     default_fig_w = 8.5 if is_two_col else 14.0
 
     with st.form("form_add_figure"):
-        st.subheader("Добавить рисунок / схему")
+        st.subheader("Добавить рисунок")
         fig_file = st.file_uploader("Файл (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
         c1, c2 = st.columns(2)
         f_width = c1.number_input("Ширина рисунка (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
@@ -2938,6 +3248,50 @@ def render_tab_media_and_tables():
         if st.button("Apply (Обновить рисунки)"):
             st.success("Настройки рисунков обновлены.")
 
+    if has_scheme_mentions(st.session_state.parsed_blocks, st.session_state.schemes):
+        st.divider()
+        with st.form("form_add_scheme"):
+            st.subheader("Добавить схему (обнаружены упоминания Scheme/Схема в тексте)")
+            sch_file = st.file_uploader("Файл схемы (PNG/JPG/SVG)", type=["png", "jpg", "jpeg", "svg"])
+            c1, c2 = st.columns(2)
+            s_width = c1.number_input("Ширина схемы (см, пропорции авто)", min_value=6.0, max_value=18.0, value=default_fig_w, step=0.1, format="%.1f")
+            s_pos = c2.selectbox("Позиция схемы на странице", ["top", "bottom"])
+            s_cap = st.text_input("Подпись (без 'Scheme N.', только текст подписи)")
+
+            if st.form_submit_button("Apply (Добавить схему)", type="primary"):
+                if sch_file is not None:
+                    ok_dpi, dpi_val = validate_image_dpi(sch_file.getvalue())
+                    if not ok_dpi and dpi_val > 0:
+                        st.warning(f"Разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
+                    path = save_uploaded_asset(sch_file)
+                    st.session_state.schemes.append({
+                        "path": path,
+                        "width_cm": round(float(s_width), 1),
+                        "position": s_pos,
+                        "caption": s_cap,
+                    })
+                    st.success("Схема добавлена.")
+
+        if st.session_state.schemes:
+            st.subheader("Настройки добавленных схем")
+            del_s_idx = None
+            for idx, sch in enumerate(st.session_state.schemes):
+                c1, c2, c3, c4 = st.columns([3, 1.2, 1.2, 0.6])
+                sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch["caption"], key=f"sc_{idx}")
+                curr_w = float(sch.get("width_cm", default_fig_w))
+                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=18.0, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), 1)
+                sch["position"] = c3.selectbox(f"Позиция Scheme {idx + 1}", ["top", "bottom"], index=0 if sch["position"] == "top" else 1, key=f"sp_{idx}")
+                c4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                if c4.button("🗑️", key=f"del_sch_{idx}", help=f"Удалить Scheme {idx + 1}"):
+                    del_s_idx = idx
+
+            if del_s_idx is not None:
+                st.session_state.schemes.pop(del_s_idx)
+                st.rerun()
+
+            if st.button("Apply (Обновить схемы)"):
+                st.success("Настройки схем обновлены.")
+
     if st.session_state.tables:
         with st.form("form_tables"):
             st.subheader("Таблицы из документа")
@@ -2955,35 +3309,63 @@ def render_tab_media_and_tables():
 
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
-    components.html(
-        """
-        <script defer src="https://unpkg.com/mathlive"></script>
-        <div style="font-family: sans-serif; padding: 8px; border: 1px solid #ddd; border-radius: 6px; background: #fafafa;">
-          <div style="font-size: 13px; margin-bottom: 6px; color: #444;">
-            Визуальный ввод формулы (нажмите иконку клавиатуры справа для дробей, сумм, интегралов, индексов):
-          </div>
-          <math-field id="mf" style="width: 100%; font-size: 20px; padding: 6px; background: #fff; border: 1px solid #ccc; border-radius: 4px;">
-            I = A_1 \\cdot e^{-t/\\tau_1} + A_2 \\cdot e^{-t/\\tau_2}
-          </math-field>
-          <div style="margin-top: 8px; display: flex; gap: 8px; align-items: center;">
-            <input id="latex_out" type="text" readonly style="flex: 1; padding: 5px; font-family: monospace; font-size: 13px; border: 1px solid #ccc; border-radius: 4px;" />
-            <button onclick="navigator.clipboard.writeText(document.getElementById('latex_out').value)" style="padding: 6px 12px; cursor: pointer; border-radius: 4px; border: 1px solid #6B1D1D; background: #6B1D1D; color: white;">
-              Копировать LaTeX
-            </button>
-          </div>
-        </div>
-        <script>
-          window.addEventListener('DOMContentLoaded', () => {
-            const mf = document.getElementById('mf');
-            const out = document.getElementById('latex_out');
-            const sync = () => { out.value = mf.value; };
-            mf.addEventListener('input', sync);
-            setTimeout(sync, 500);
-          });
-        </script>
-        """,
-        height=165,
-    )
+    with st.expander("Открыть визуальный редактор формул (полная панель без каскадов)", expanded=False):
+        components.html(
+            """
+            <script defer src="https://unpkg.com/mathlive"></script>
+            <style>
+              .eq-wrap { font-family: sans-serif; padding: 10px; border: 1px solid #ddd; border-radius: 6px; background: #fafafa; }
+              .eq-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+              .eq-btn { padding: 4px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+              .eq-btn:hover { background: #f0e4e4; border-color: #6B1D1D; }
+              .eq-row { margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+            </style>
+            <div class="eq-wrap">
+              <div class="eq-bar" id="toolbar"></div>
+              <math-field id="mf" style="width: 100%; min-height: 54px; font-size: 22px; padding: 8px; background: #fff; border: 1px solid #ccc; border-radius: 4px;">
+                I = A_1 \\cdot e^{-t/\\tau_1} + A_2 \\cdot e^{-t/\\tau_2}
+              </math-field>
+              <div class="eq-row">
+                <input id="latex_out" type="text" readonly style="flex: 1; padding: 6px; font-family: monospace; font-size: 13px; border: 1px solid #ccc; border-radius: 4px;" />
+                <button onclick="navigator.clipboard.writeText(document.getElementById('latex_out').value)" style="padding: 6px 14px; cursor: pointer; border-radius: 4px; border: 1px solid #6B1D1D; background: #6B1D1D; color: white;">
+                  Копировать LaTeX
+                </button>
+                <button onclick="document.getElementById('mf').value=''; document.getElementById('latex_out').value='';" style="padding: 6px 10px; cursor: pointer; border-radius: 4px; border: 1px solid #999; background: #eee;">
+                  Очистить
+                </button>
+              </div>
+            </div>
+            <script>
+              const buttons = [
+                ["a/b", "\\\\frac{#0}{#1}"], ["xⁿ", "^{#0}"], ["xₙ", "_{#0}"], ["xₙᵐ", "_{#0}^{#1}"],
+                ["√", "\\\\sqrt{#0}"], ["ⁿ√", "\\\\sqrt[#0]{#1}"], ["( )", "\\\\left(#0\\\\right)"], ["[ ]", "\\\\left[#0\\\\right]"],
+                ["∑", "\\\\sum_{#0}^{#1}"], ["∫", "\\\\int_{#0}^{#1}"], ["∂", "\\\\partial "], ["mathrm", "\\\\mathrm{#0}"],
+                ["→", "\\\\rightarrow "], ["⇌", "\\\\rightleftharpoons "], ["→(над)", "\\\\xrightarrow{#0}"], ["°C", "^\\\\circ\\\\mathrm{C}"],
+                ["±", "\\\\pm "], ["×", "\\\\times "], ["·", "\\\\cdot "], ["≈", "\\\\approx "], ["≤", "\\\\leq "], ["≥", "\\\\geq "], ["≠", "\\\\neq "], ["∞", "\\\\infty "],
+                ["α", "\\\\alpha "], ["β", "\\\\beta "], ["γ", "\\\\gamma "], ["δ", "\\\\delta "], ["Δ", "\\\\Delta "], ["ε", "\\\\varepsilon "],
+                ["θ", "\\\\theta "], ["λ", "\\\\lambda "], ["μ", "\\\\mu "], ["ν", "\\\\nu "], ["π", "\\\\pi "], ["ρ", "\\\\rho "],
+                ["σ", "\\\\sigma "], ["τ", "\\\\tau "], ["φ", "\\\\varphi "], ["ω", "\\\\omega "], ["Ω", "\\\\Omega "]
+              ];
+              window.addEventListener('DOMContentLoaded', () => {
+                const mf = document.getElementById('mf');
+                const out = document.getElementById('latex_out');
+                const bar = document.getElementById('toolbar');
+                const sync = () => { out.value = mf.value; };
+                buttons.forEach(([label, tpl]) => {
+                  const b = document.createElement('button');
+                  b.className = 'eq-btn';
+                  b.type = 'button';
+                  b.textContent = label;
+                  b.onclick = () => { mf.focus(); mf.insert(tpl); sync(); };
+                  bar.appendChild(b);
+                });
+                mf.addEventListener('input', sync);
+                setTimeout(sync, 400);
+              });
+            </script>
+            """,
+            height=340,
+        )
 
     eq_blocks = [b for b in st.session_state.parsed_blocks if b["role"] == "Equation"]
     if eq_blocks:
@@ -2994,6 +3376,9 @@ def render_tab_media_and_tables():
                 ltx_val = str(b.get("latex", "")).strip()
                 if not ltx_val:
                     st.warning(f"⚠️ Уравнение ({lbl_val}) [абзац #{b['id']}] не распознано автоматически — вставьте LaTeX ниже:")
+                if b.get("img_b64"):
+                    st.caption(f"Оригинал из .docx (Equation {lbl_val}):")
+                    st.image(base64.b64decode(b["img_b64"]))
                 c1, c2 = st.columns([1, 4])
                 b["eq_label"] = c1.text_input("Номер (напр. 1, 3a)", value=lbl_val, key=f"eq_lbl_{b['id']}")
                 raw_in = c2.text_input(f"LaTeX уравнения ({lbl_val}) [#{b['id']}]", value=ltx_val, key=f"eq_ltx_{b['id']}")
@@ -3020,6 +3405,8 @@ def render_tab_media_and_tables():
                     for im in b["inline_maths"]:
                         im_ltx = str(im.get("latex", "")).strip()
                         prefix = "⚠️ " if not im_ltx else ""
+                        if im.get("img_b64"):
+                            st.image(base64.b64decode(im["img_b64"]))
                         raw_inl = st.text_input(
                             f"{prefix}Строчная формула #{im['idx'] + 1} (абзац #{b['id']})",
                             value=im_ltx,
@@ -3033,8 +3420,12 @@ def render_tab_media_and_tables():
                     st.success("Строчные формулы сохранены.")
 
     st.divider()
-    st.subheader("Контекстный предпросмотр (3 страницы вокруг рисунка/таблицы)")
-    items = [f"Figure {i + 1}" for i in range(len(st.session_state.figures))] + [f"Table {i + 1}" for i in range(len(st.session_state.tables))]
+    st.subheader("Контекстный предпросмотр (3 страницы вокруг рисунка/схемы/таблицы)")
+    items = (
+        [f"Figure {i + 1}" for i in range(len(st.session_state.figures))]
+        + [f"Scheme {i + 1}" for i in range(len(st.session_state.schemes))]
+        + [f"Table {i + 1}" for i in range(len(st.session_state.tables))]
+    )
     if items:
         c_sel, c_btn = st.columns([3, 1])
         chosen_item = c_sel.selectbox("Выберите элемент для проверки окрестности:", items)
@@ -3044,6 +3435,7 @@ def render_tab_media_and_tables():
                 st.session_state.authors, st.session_state.affiliations_df,
                 st.session_state.parsed_blocks, st.session_state.figures,
                 st.session_state.tables, st.session_state.disclaimers,
+                schemes=st.session_state.schemes,
             )
             st.session_state.typst_source = typ_src
             try:
@@ -3109,6 +3501,7 @@ def render_tab_preview_and_export():
             st.session_state.parsed_blocks,
             st.session_state.figures,
             st.session_state.tables,
+            schemes=st.session_state.schemes,
         )
         typ_src = build_typst_document(
             st.session_state.theme,
@@ -3120,6 +3513,7 @@ def render_tab_preview_and_export():
             st.session_state.figures,
             st.session_state.tables,
             st.session_state.disclaimers,
+            schemes=st.session_state.schemes,
         )
         st.session_state.typst_source = typ_src
         try:
@@ -3130,7 +3524,7 @@ def render_tab_preview_and_export():
             st.error("Ошибка компиляции Typst:\n" + "\n".join(err_lines))
 
     if st.session_state.diagnostics:
-        st.subheader("Диагностика ссылок, рисунков, таблиц и уравнений")
+        st.subheader("Диагностика ссылок, рисунков, схем, таблиц и уравнений")
         for level, msg in st.session_state.diagnostics:
             if level == "error":
                 st.error(msg)
