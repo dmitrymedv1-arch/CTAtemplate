@@ -2626,12 +2626,13 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
   [
     #pad(left: -1.5cm)[
       #block(fill: rgb("{bg_tint}"), inset: (left: 1.5cm, right: 10pt, top: 10pt, bottom: 10pt), width: 100%)[
+        #set par(spacing: 0.6em)
         #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Abstract]
-        #v(0.15cm)
+        #v(0.6em, weak: true)
         #text(size: 9pt)[{abstract_text}]
-        #v(0.3cm)
+        #v(0.8em, weak: true)
         #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
-        #v(0.1cm)
+        #v(0.6em, weak: true)
         #text(size: 9pt)[
 {kf_bullets}
         ]
@@ -2643,8 +2644,9 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     ]]
   ],
   [
+    #set par(spacing: 0.6em)
     #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Accompanying information]
-    #v(0.2cm)
+    #v(0.6em, weak: true)
     #text(size: 8pt)[
       #text(weight: "bold", fill: rgb("{primary}"))[Article history] \\
       Received: {rec} \\
