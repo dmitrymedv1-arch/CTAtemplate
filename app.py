@@ -2918,6 +2918,18 @@ def render_typst_table(
         est_lines += row_lines
     is_long_table = (len(padded_rows) > 18) or (est_lines > 28)
 
+    use_zebra = bool(tbl.get("zebra", False)) and len(padded_rows) > 6
+    long_fill_expr = (
+        f'(x, y) => if y == 1 or (y > 2 and calc.odd(y)) {{ rgb("{bg_tint}") }} else {{ none }}'
+        if use_zebra
+        else f'(x, y) => if y == 1 {{ rgb("{bg_tint}") }} else {{ none }}'
+    )
+    short_fill_expr = (
+        f'(x, y) => if y == 0 or (y > 1 and calc.even(y)) {{ rgb("{bg_tint}") }} else {{ none }}'
+        if use_zebra
+        else f'(x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }}'
+    )
+
     span = tbl.get("span", "1 колонка")
     w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
 
@@ -2946,7 +2958,7 @@ def render_typst_table(
       top: if y == 1 {{ 1.2pt + rgb("{primary}") }} else if y == 2 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
       bottom: if y == {len(padded_rows)} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
     ),
-    fill: (x, y) => if y == 1 {{ rgb("{bg_tint}") }} else {{ none }},
+    fill: {long_fill_expr},
     inset: (x: 4pt, y: 3pt),
     table.header(
       repeat: true,
@@ -2981,7 +2993,7 @@ def render_typst_table(
           top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
           bottom: if y == {len(padded_rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
         ),
-        fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
+        fill: {short_fill_expr},
         inset: (x: 4pt, y: 3pt),
         {", ".join(all_cells_typ)}
       )
@@ -4375,11 +4387,26 @@ def render_tab_media_and_tables():
         st.subheader("Таблицы из документа")
         for idx, tbl in enumerate(st.session_state.tables):
             st.markdown(f"**Table {idx + 1}**")
-            c1, c2 = st.columns(2)
+            tbl_rows = tbl.get("raw_rows") or tbl.get("rows") or []
+            has_many_rows = len(tbl_rows) > 6
+            if has_many_rows:
+                c1, c2, c3 = st.columns([2, 2, 1.5])
+            else:
+                c1, c2 = st.columns(2)
             s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
             t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, index=s_idx, key=f"ts_{idx}")
             tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
             tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["top", "bottom"], index=0 if tbl.get("position", "top") == "top" else 1, key=f"tp_{idx}")
+            if has_many_rows:
+                with c3:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    tbl["zebra"] = st.checkbox(
+                        "Заливка через строку",
+                        value=bool(tbl.get("zebra", False)),
+                        key=f"tz_{idx}",
+                    )
+            else:
+                tbl["zebra"] = False
             tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{idx}")
             tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{idx}")
 
