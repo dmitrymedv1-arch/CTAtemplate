@@ -2702,17 +2702,23 @@ def render_typst_figure(
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
     if fig.get("landscape", False):
+        scope_arg = ', scope: "parent"' if is_two_col else ""
         return f'''
-#page(flipped: true)[
-  #align(center + horizon)[
-    #block(width: 100%)[
-      #stack(
-        dir: ttb,
-        spacing: 0.15cm,
-        align(center)[#{img_el}],
-        align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-      )
-    ] <fig-{fig_num}>
+#place(top, float: true{scope_arg})[
+  #block(width: 100%, height: 25.0cm)[
+    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #align(center + horizon)[
+      #rotate(-90deg, reflow: true)[
+        #block(width: 24.5cm)[
+          #stack(
+            dir: ttb,
+            spacing: 0.15cm,
+            align(center)[#{img_el}],
+            align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+          )
+        ] <fig-{fig_num}>
+      ]
+    ]
   ]
 ]
 '''
@@ -2776,17 +2782,23 @@ def render_typst_scheme(
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Scheme {sch_num} •]'
 
     if sch.get("landscape", False):
+        scope_arg = ', scope: "parent"' if is_two_col else ""
         return f'''
-#page(flipped: true)[
-  #align(center + horizon)[
-    #block(width: 100%)[
-      #stack(
-        dir: ttb,
-        spacing: 0.15cm,
-        align(center)[#{img_el}],
-        align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-      )
-    ] <sch-{sch_num}>
+#place(top, float: true{scope_arg})[
+  #block(width: 100%, height: 25.0cm)[
+    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #align(center + horizon)[
+      #rotate(-90deg, reflow: true)[
+        #block(width: 24.5cm)[
+          #stack(
+            dir: ttb,
+            spacing: 0.15cm,
+            align(center)[#{img_el}],
+            align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+          )
+        ] <sch-{sch_num}>
+      ]
+    ]
   ]
 ]
 '''
@@ -3186,24 +3198,8 @@ def render_typst_body_and_headings(
     for tn in sorted(valid_tbls - placed_tbls):
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
-    if not is_two_col:
-        return "\n".join(out)
-
-    setup_rules = "\n".join(out[:2])
-    body_items = out[2:]
-    chunks = []
-    buf = []
-    for item in body_items:
-        if item.lstrip().startswith("#page(flipped: true"):
-            if buf:
-                chunks.append("#columns(2, gutter: 14pt)[\n" + "\n".join(buf) + "\n]")
-                buf = []
-            chunks.append(item)
-        else:
-            buf.append(item)
-    if buf:
-        chunks.append("#columns(2, gutter: 14pt)[\n" + "\n".join(buf) + "\n]")
-    return setup_rules + "\n" + "\n".join(chunks)
+    body_joined = "\n".join(out)
+    return f"#columns(2, gutter: 14pt)[\n{body_joined}\n]" if is_two_col else body_joined
     
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict]) -> str:
@@ -3463,7 +3459,18 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
         f.write(clean_source)
     abs_font_dir = os.path.join(BASE_DIR, font_dir)
     font_paths = [abs_font_dir] if os.path.isdir(abs_font_dir) else []
-    return typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
+    pdf_bytes = typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
+    if HAS_PYMUPDF and "__CTA_LANDSCAPE__" in clean_source:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        rotated = False
+        for page in doc:
+            if "__CTA_LANDSCAPE__" in page.get_text("text"):
+                page.set_rotation(90)
+                rotated = True
+        if rotated:
+            pdf_bytes = doc.tobytes()
+        doc.close()
+    return pdf_bytes
 
 
 def run_build_and_diagnostics() -> tuple[bool, str]:
