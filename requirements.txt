@@ -7,4 +7,3 @@ pillow
 pymupdf
 olefile
 rapid-latex-ocr
-soffice
