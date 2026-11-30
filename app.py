@@ -3245,7 +3245,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         if not body.strip():
             continue
         rendered_blocks.append(
-            f'''block(width: 100%, above: 4pt, below: 6pt)[
+            f'''#block(width: 100%, above: 4pt, below: 6pt)[
   #block(sticky: true, above: 0pt, below: 2pt, width: 100%)[
     #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
   ]
@@ -3256,32 +3256,12 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     if not rendered_blocks:
         return ""
 
-    if inline_in_columns:
-        return "#v(0.2cm)\n" + "\n".join(f"#{blk}" for blk in rendered_blocks)
-
-    items_array = ",\n    ".join(rendered_blocks)
     return f'''
-#v(0.3cm)
-#context {{
-  let items = (
-    {items_array}
-  )
-  let total_h = 0pt
-  let heights = ()
-  for it in items {{
-    let h = measure(width: (page.width - 3cm - 14pt) / 2, it).height
-    heights.push(h)
-    total_h += h
-  }}
-  let target_h = total_h / 2 + 4pt
-  block(height: target_h, width: 100%)[
-    #columns(2, gutter: 14pt)[
-      #for it in items {{ it }}
-    ]
-  ]
-}}
+#v(0.25cm)
+#columns(2, gutter: 14pt)[
+{"\n".join(rendered_blocks)}
+]
 '''
-
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
@@ -3406,13 +3386,8 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
             tables,
             include_toc=bool(meta.get("include_toc", False)),
             schemes=schemes,
-            extra_tail=render_typst_disclaimers_two_col(theme, disclaimers, authors, inline_in_columns=True)
-            if theme.get("layout_mode", "2 колонки") == "2 колонки"
-            else "",
         ),
-        ""
-        if theme.get("layout_mode", "2 колонки") == "2 колонки"
-        else render_typst_disclaimers_two_col(theme, disclaimers, authors, inline_in_columns=False),
+        render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
     ]
     raw_doc = "\n".join(parts)
