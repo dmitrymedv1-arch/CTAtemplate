@@ -2410,21 +2410,21 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
 {footnote_setup}
-#show heading.where(level: 1): it => block(above: 10pt, below: 4pt, width: 100%, sticky: true)[
+#show heading.where(level: 1): it => block(above: 15pt, below: 5pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
     #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
 ]
-#show heading.where(level: 2): it => block(above: 8pt, below: 3pt, width: 100%, sticky: true)[
+#show heading.where(level: 2): it => block(above: 10pt, below: 4pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
   ]
 ]
-#show heading.where(level: 3): it => block(above: 6pt, below: 3pt, width: 100%, sticky: true)[
+#show heading.where(level: 3): it => block(above: 8pt, below: 4pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
