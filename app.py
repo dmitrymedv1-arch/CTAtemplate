@@ -3504,11 +3504,31 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
 
 
+def _balance_typst_delimiters(src: str) -> str:
+    fixed_lines = []
+    for line in src.splitlines():
+        # Убираем одиночные висячие ** внутри ячеек/строк, вызывающие unclosed delimiter
+        line = re.sub(r"\[\s*\*\*\s*\]", "[]", line)
+        # Если в строке нечётное число неэкранированных *, экранируем одиночную *
+        unescaped_stars = [m.start() for m in re.finditer(r"(?<!\\)\*", line)]
+        if len(unescaped_stars) % 2 == 1:
+            pos = unescaped_stars[-1]
+            line = line[:pos] + r"\*" + line[pos + 1 :]
+        # Дозакрываем незакрытые квадратные скобки в пределах строки
+        opens = len(re.findall(r"(?<!\\)\[", line))
+        closes = len(re.findall(r"(?<!\\)\]", line))
+        if opens > closes:
+            line = line + ("]" * (opens - closes))
+        fixed_lines.append(line)
+    return "\n".join(fixed_lines)
+
+
 def sanitize_typst_source(src: str) -> str:
     src = src.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
     src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
+    src = _balance_typst_delimiters(src)
 
     def _fix_mitex_symbols(m):
         s = m.group(0)
@@ -4425,11 +4445,10 @@ def render_tab_media_and_tables():
                     df_tbl = pd.DataFrame(padded, columns=[f"Col {c + 1}" for c in range(ncols)])
                     ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{idx}")
                     if st.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
-                        new_raw = [["" if pd.isna(v) else str(v) for v in row] for row in ed_tbl.values.tolist()]
+                        new_raw = [["" if pd.isna(v) else str(v).strip() for v in row] for row in ed_tbl.values.tolist()]
                         tbl["raw_rows"] = new_raw
                         tbl["rows"] = [[escape_typst(c) for c in row] for row in new_raw]
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
-
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
     with st.expander("Открыть визуальный редактор формул (полная панель без каскадов)", expanded=False):
