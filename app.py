@@ -3537,6 +3537,11 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
 
+    # Исправляем оборванные теги из Word вида #strong[#sub("3"); -> #sub("3");#strong[
+    src = re.sub(r'#(strong|emph)\[(#(?:sub|super)\("[^"]*"\);?)', r'\2#\1[', src)
+    # Убираем пустые ячейки вида [**]
+    src = re.sub(r'\[\s*\*\*\s*\]', '[]', src)
+
     def _fix_mitex_symbols(m):
         s = m.group(0)
         s = s.replace(r"\\left\\langle", "⟨").replace(r"\\right\\rangle", "⟩")
@@ -3544,45 +3549,6 @@ def sanitize_typst_source(src: str) -> str:
         return s.replace(r"\\rightleftharpoons", "⇌")
 
     src = re.sub(r'#(?:mitex|mi)\("(?:\\.|[^"\\])*"\)', _fix_mitex_symbols, src)
-
-    # Прячем вызовы #mitex("...") и #mi("..."), чтобы не трогать LaTeX-слэши внутри них
-    math_store: list[str] = []
-
-    def _hide_math(m):
-        math_store.append(m.group(0))
-        return f"@@MATH_SAFE_{len(math_store) - 1}@@"
-
-    src = re.sub(r'#(?:mitex|mi)\("(?:\\.|[^"\\])*"\)', _hide_math, src)
-
-    # Заменяем экранированные спецсимволы Typst на строковые литералы —
-    # после этого ни один экранированный символ не сломает скобки или режим кода
-    src = src.replace(r"\[", '#"["')
-    src = src.replace(r"\]", '#"]"')
-    src = src.replace(r"\#", '#"#"')
-    src = src.replace(r"\*", '#"*"')
-    src = src.replace(r"\@", '#"@"')
-    src = src.replace(r"\$", '#"$"')
-
-    # Выравниваем битые теги форматирования из Word (одиночные ** и незакрытые [ в строках)
-    cleaned_lines = []
-    for line in src.splitlines():
-        line = re.sub(r"\[\s*\*\*\s*\]", "[]", line)
-        line = re.sub(r"#(strong|emph)\[(#(?:sub|super)\(\"[^\"]*\"\);?)", r"\2#\1[", line)
-        stars = [m.start() for m in re.finditer(r"(?<!\\)\*", line)]
-        if len(stars) % 2 == 1:
-            p = stars[-1]
-            line = line[:p] + '#"*"' + line[p + 1 :]
-        if not line.rstrip().endswith("\\"):
-            opens = line.count("[")
-            closes = line.count("]")
-            if opens > closes:
-                line = line + ("]" * (opens - closes))
-        cleaned_lines.append(line)
-    src = "\n".join(cleaned_lines)
-
-    # Возвращаем математические блоки на место
-    for idx, m_code in enumerate(math_store):
-        src = src.replace(f"@@MATH_SAFE_{idx}@@", m_code)
 
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
