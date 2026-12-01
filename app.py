@@ -3129,7 +3129,7 @@ def render_typst_table(
 
         # Считаем явную ширину каждой колонки в сантиметрах на полную длину 24.5 см,
         # чтобы внутри #rotate(-90deg) таблица гарантированно растягивалась на весь лист и колонки не наезжали друг на друга
-        total_land_w_cm = 24.5
+        total_land_w_cm = 25.0
         col_weights = []
         for c_idx in range(ncols):
             hdr_words = [len(w) for w in str(padded_raw[0][c_idx]).split()]
@@ -3176,7 +3176,7 @@ def render_typst_table(
         hdr_height_pt = header_row_count * 26.0 + 10.0
         cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 135.0 + 1) * 12.0 + 10.0)
         fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 145.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
-        max_land_h_pt = 455.0  # ~16.0 см гарантированно помещается в ширину A4 (18 см между полями) без обрезки
+        max_land_h_pt = 490.0  # ~16.0 см гарантированно помещается в ширину A4 (18 см между полями) без обрезки
 
         chunks: list[list[int]] = []
         curr_chunk: list[int] = []
@@ -3282,9 +3282,9 @@ def render_typst_table(
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
     #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
-    #align(center + horizon)[
+    #place(center + horizon)[
       #rotate(-90deg, reflow: true)[
-        #block(width: 24.5cm)[
+        #block(width: 25.0cm)[
           #stack(
             dir: ttb,
             spacing: 0.14cm,
