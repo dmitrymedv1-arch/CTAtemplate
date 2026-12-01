@@ -2704,7 +2704,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
         #v(0.8em, weak: true)
         #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Key findings]
         #v(0.6em, weak: true)
-        #text(size: 9pt)[
+        #text(size: 8pt)[
 {kf_bullets}
         ]
       ]
