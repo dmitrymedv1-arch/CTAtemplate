@@ -1176,11 +1176,42 @@ def _cell_to_typst(cell) -> str:
 def parse_table_with_merges(table) -> dict:
     raw_rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
     typst_rows = [[_cell_to_typst(cell) for cell in row.cells] for row in table.rows]
+
+    n_rows = len(table.rows)
+    n_cols = max((len(r.cells) for r in table.rows), default=0)
+    spans: dict[str, dict] = {}
+    visited_tc: set[int] = set()
+
+    for r_idx in range(n_rows):
+        row_cells = table.rows[r_idx].cells
+        for c_idx in range(len(row_cells)):
+            tc_id = id(row_cells[c_idx]._tc)
+            if tc_id in visited_tc:
+                spans[f"{r_idx}_{c_idx}"] = {"skip": True}
+                continue
+            visited_tc.add(tc_id)
+
+            colspan = 1
+            while c_idx + colspan < len(row_cells) and id(row_cells[c_idx + colspan]._tc) == tc_id:
+                colspan += 1
+
+            rowspan = 1
+            while (
+                r_idx + rowspan < n_rows
+                and c_idx < len(table.rows[r_idx + rowspan].cells)
+                and id(table.rows[r_idx + rowspan].cells[c_idx]._tc) == tc_id
+            ):
+                rowspan += 1
+
+            if colspan > 1 or rowspan > 1:
+                spans[f"{r_idx}_{c_idx}"] = {"colspan": colspan, "rowspan": rowspan}
+
     return {
         "caption": "Table caption",
         "rows": typst_rows,
         "raw_rows": raw_rows,
-        "span": "1 колонка",
+        "spans": spans,
+        "span": "2 колонки (вся ширина)" if n_cols >= 6 else "1 колонка",
         "position": "top",
         "footnote": "",
     }
@@ -2840,6 +2871,15 @@ def render_typst_scheme(
 '''
 
 
+def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
+    # Разрешаем перенос после ± и ∓ в числах (2.227±0.008 -> перенос после ± при нехватке места)
+    typ_txt = re.sub(r"(\d)\s*([±∓])\s*(\d)", r"\1\2#sym.zws;\3", typ_txt)
+    if is_narrow_table:
+        # В узких колонках разрешаем перенос перед открывающей скобкой после текста/индекса
+        typ_txt = re.sub(r"([A-Za-z0-9\);])\(", r"\1#sym.zws;(", typ_txt)
+    return typ_txt
+
+
 def render_typst_table(
     theme: dict,
     tbl: dict,
@@ -2859,28 +2899,71 @@ def render_typst_table(
         return ""
     has_typst_rows = "raw_rows" in tbl
     raw_rows = tbl.get("raw_rows", rows)
+    spans = tbl.get("spans", {})
     ncols = max(len(r) for r in rows)
     padded_rows = [r + [""] * (ncols - len(r)) for r in rows]
     padded_raw = [r + [""] * (ncols - len(r)) for r in raw_rows]
 
-    col_max_lens = [max((len(str(r[c_idx]).strip()) for r in padded_raw), default=1) or 1 for c_idx in range(ncols)]
-    long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
-    if not long_cols:
-        if ncols >= 3:
-            max_i = col_max_lens.index(max(col_max_lens))
-            col_specs = ["1fr" if i == max_i else "auto" for i in range(ncols)]
-        else:
-            col_specs = ["1fr"] * ncols
+    # Определяем количество строк, входящих в шапку (учитываем rowspan в 0-й строке)
+    header_row_count = 1
+    for c_idx in range(ncols):
+        sp = spans.get(f"0_{c_idx}", {})
+        if not sp.get("skip"):
+            header_row_count = max(header_row_count, int(sp.get("rowspan", 1)))
+    header_row_count = min(header_row_count, len(padded_rows))
+
+    # Адаптивный кегль и отступы в зависимости от количества столбцов
+    if ncols >= 10:
+        font_size = "6.5pt"
+        inset_x, inset_y = "1.5pt", "2.5pt"
+    elif ncols >= 7:
+        font_size = "7.5pt"
+        inset_x, inset_y = "2.5pt", "2.5pt"
     else:
-        col_specs = [
-            f"{max(1, round(col_max_lens[i] / 15))}fr" if i in long_cols else "auto"
-            for i in range(ncols)
-        ]
+        font_size = "8.5pt"
+        inset_x, inset_y = "4pt", "3pt"
+
+    is_narrow_table = ncols >= 7
+
+    # Расчёт ширины столбцов (игнорируем ячейки с colspan > 1, чтобы широкая шапка не раздувала 1-й столбец)
+    col_max_lens = []
+    for c_idx in range(ncols):
+        max_l = 1
+        for r_idx, r in enumerate(padded_raw):
+            sp = spans.get(f"{r_idx}_{c_idx}", {})
+            if sp.get("skip") or int(sp.get("colspan", 1)) > 1:
+                continue
+            cell_lines = [ln.strip() for ln in str(r[c_idx]).splitlines() if ln.strip()]
+            cell_l = max((len(ln) for ln in cell_lines), default=1)
+            if cell_l > max_l:
+                max_l = cell_l
+        col_max_lens.append(max_l)
+
+    if ncols >= 8:
+        col_specs = ["auto"] + ["1fr"] * (ncols - 1)
+    else:
+        long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
+        if not long_cols:
+            if ncols >= 3:
+                max_i = col_max_lens.index(max(col_max_lens))
+                col_specs = ["1fr" if i == max_i else "auto" for i in range(ncols)]
+            else:
+                col_specs = ["1fr"] * ncols
+        else:
+            col_specs = [
+                f"{max(1, round(col_max_lens[i] / 15))}fr" if i in long_cols else "auto"
+                for i in range(ncols)
+            ]
 
     header_cells_typ = []
     body_cells_typ = []
     for r_idx, row in enumerate(padded_rows):
-        for c in row:
+        is_hdr = r_idx < header_row_count
+        for c_idx, c in enumerate(row):
+            sp = spans.get(f"{r_idx}_{c_idx}", {})
+            if sp.get("skip"):
+                continue
+
             base_txt = str(c) if has_typst_rows else escape_typst(str(c))
             txt = process_text_crossrefs(
                 base_txt,
@@ -2892,10 +2975,29 @@ def render_typst_table(
                 valid_secs or set(),
                 valid_schs or set(),
             )
-            if r_idx == 0:
-                header_cells_typ.append(f"[#strong[{txt}]]")
+            txt = _format_table_cell_breaks(txt, is_narrow_table)
+
+            cs = int(sp.get("colspan", 1))
+            rs = int(sp.get("rowspan", 1))
+            cell_args = []
+            if cs > 1:
+                cell_args.append(f"colspan: {cs}")
+            if rs > 1:
+                cell_args.append(f"rowspan: {rs}")
+            if is_hdr and cs > 1:
+                cell_args.append("align: center + horizon")
+
+            if is_hdr:
+                inner = f"#strong[{txt}]"
+                if cell_args:
+                    header_cells_typ.append(f"table.cell({', '.join(cell_args)})[{inner}]")
+                else:
+                    header_cells_typ.append(f"[{inner}]")
             else:
-                body_cells_typ.append(f"[{txt}]")
+                if cell_args:
+                    body_cells_typ.append(f"table.cell({', '.join(cell_args)})[{txt}]")
+                else:
+                    body_cells_typ.append(f"[{txt}]")
 
     cap_linked = _render_caption_typst(
         tbl, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
@@ -2925,22 +3027,18 @@ def render_typst_table(
         est_lines += row_lines
     is_long_table = (len(padded_rows) > 18) or (est_lines > 28)
 
-    use_zebra = bool(tbl.get("zebra", False)) and len(padded_rows) > 6
-    long_fill_expr = (
-        f'(x, y) => if y == 1 or (y > 2 and calc.odd(y)) {{ rgb("{bg_tint}") }} else {{ none }}'
-        if use_zebra
-        else f'(x, y) => if y == 1 {{ rgb("{bg_tint}") }} else {{ none }}'
-    )
-    short_fill_expr = (
-        f'(x, y) => if y == 0 or (y > 1 and calc.even(y)) {{ rgb("{bg_tint}") }} else {{ none }}'
-        if use_zebra
-        else f'(x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }}'
-    )
-
+    use_zebra = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
     span = tbl.get("span", "1 колонка")
-    w = "18cm" if span == "2 колонки (вся ширина)" else "14cm"
+    w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 6) else "14cm"
 
     if is_long_table:
+        hdr_end_y = header_row_count
+        bot_y = len(padded_rows)
+        long_fill_expr = (
+            f'(x, y) => if (y >= 1 and y <= {hdr_end_y}) or (y > {hdr_end_y + 1} and calc.even(y - {hdr_end_y})) {{ rgb("{bg_tint}") }} else {{ none }}'
+            if use_zebra
+            else f'(x, y) => if (y >= 1 and y <= {hdr_end_y}) {{ rgb("{bg_tint}") }} else {{ none }}'
+        )
         cap_header_cell = f'''table.cell(colspan: {ncols}, stroke: none, fill: none, inset: (x: 0pt, top: 0pt, bottom: 4pt))[
           #context {{
             let q = query(<tbl-{tbl_num}>)
@@ -2956,17 +3054,17 @@ def render_typst_table(
         long_table_core = f'''
 #v(0.25cm)
 #block(width: 100%)[
-  #set text(size: 8.5pt, hyphenate: false)
+  #set text(size: {font_size}, hyphenate: false)
   #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
   #table(
     columns: ({", ".join(col_specs)}),
     align: left + top,
     stroke: (x, y) => (
-      top: if y == 1 {{ 1.2pt + rgb("{primary}") }} else if y == 2 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-      bottom: if y == {len(padded_rows)} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+      top: if y == 1 {{ 1.2pt + rgb("{primary}") }} else if y == {hdr_end_y + 1} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+      bottom: if y == {bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
     ),
     fill: {long_fill_expr},
-    inset: (x: 4pt, y: 3pt),
+    inset: (x: {inset_x}, y: {inset_y}),
     table.header(
       repeat: true,
       {cap_header_cell},
@@ -2987,21 +3085,28 @@ def render_typst_table(
 '''
 
     # Короткая таблица — остаётся плавающей (top / bottom), чтобы не разрывать текст
+    hdr_end_y = header_row_count
+    bot_y = len(padded_rows) - 1
+    short_fill_expr = (
+        f'(x, y) => if y < {hdr_end_y} or (y > {hdr_end_y} and calc.odd(y - {hdr_end_y})) {{ rgb("{bg_tint}") }} else {{ none }}'
+        if use_zebra
+        else f'(x, y) => if y < {hdr_end_y} {{ rgb("{bg_tint}") }} else {{ none }}'
+    )
     all_cells_typ = header_cells_typ + body_cells_typ
     stack_items = [
         f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]',
         f'''block(width: 100%)[
-      #set text(size: 8.5pt, hyphenate: false)
+      #set text(size: {font_size}, hyphenate: false)
       #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
       #table(
         columns: ({", ".join(col_specs)}),
         align: left + top,
         stroke: (x, y) => (
-          top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == 1 {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-          bottom: if y == {len(padded_rows) - 1} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+          top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == {hdr_end_y} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+          bottom: if y == {bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
         ),
         fill: {short_fill_expr},
-        inset: (x: 4pt, y: 3pt),
+        inset: (x: {inset_x}, y: {inset_y}),
         {", ".join(all_cells_typ)}
       )
     ]''',
@@ -3023,7 +3128,7 @@ def render_typst_table(
         pos = "top"
 
     if is_two_col:
-        scope_arg = ', scope: "parent"' if span == "2 колонки (вся ширина)" else ""
+        scope_arg = ', scope: "parent"' if (span == "2 колонки (вся ширина)" or ncols >= 6) else ""
         return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
     return f'''
 #place({pos}, float: true, clearance: 16pt)[
@@ -4464,9 +4569,28 @@ def render_tab_media_and_tables():
                     df_tbl = pd.DataFrame(padded, columns=[f"Col {c + 1}" for c in range(ncols)])
                     ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{idx}")
                     if st.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
+                        old_raw = tbl.get("raw_rows") or []
+                        old_typ = tbl.get("rows") or []
                         new_raw = [["" if pd.isna(v) else str(v).strip() for v in row] for row in ed_tbl.values.tolist()]
+                        new_typ = []
+                        for r_i, row in enumerate(new_raw):
+                            t_row = []
+                            for c_i, val in enumerate(row):
+                                if (
+                                    r_i < len(old_raw)
+                                    and c_i < len(old_raw[r_i])
+                                    and r_i < len(old_typ)
+                                    and c_i < len(old_typ[r_i])
+                                    and str(old_raw[r_i][c_i]).strip() == val
+                                ):
+                                    t_row.append(old_typ[r_i][c_i])
+                                else:
+                                    t_row.append(escape_typst(val))
+                            new_typ.append(t_row)
+                        if len(new_raw) != len(old_raw) or (new_raw and old_raw and len(new_raw[0]) != len(old_raw[0])):
+                            tbl["spans"] = {}
                         tbl["raw_rows"] = new_raw
-                        tbl["rows"] = [[escape_typst(c) for c in row] for row in new_raw]
+                        tbl["rows"] = new_typ
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
