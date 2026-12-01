@@ -2966,7 +2966,9 @@ def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
     return typ_txt
 
 def _is_long_table(tbl: dict) -> bool:
-    """Определяет, превышает ли таблица высоту одного полного листа A4."""
+    """Определяет, превышает ли таблица высоту одного полного листа A4 (в книжной ориентации)."""
+    if tbl.get("landscape", False):
+        return False
     raw_rows = tbl.get("raw_rows") or tbl.get("rows") or []
     if not raw_rows:
         return False
@@ -3118,6 +3120,155 @@ def render_typst_table(
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
     cap_cont_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} (continued)]'
+
+    if tbl.get("landscape", False):
+        land_font = "7.5pt" if ncols >= 10 else "8pt"
+        land_inset_x = "3pt" if ncols >= 10 else "4pt"
+        land_inset_y = "2.5pt"
+        use_zebra_land = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
+
+        # Оцениваем высоту каждой строки тела таблицы в пунктах для разбиения на альбомные листы
+        body_row_indices = list(range(header_row_count, len(padded_rows)))
+        row_heights_pt: dict[int, float] = {}
+        for r_idx in body_row_indices:
+            max_lines = 1
+            for c_idx in range(ncols):
+                sp = spans.get(f"{r_idx}_{c_idx}", {})
+                if sp.get("skip"):
+                    continue
+                cs = max(1, int(sp.get("colspan", 1)))
+                approx_chars = max(8, int((68 / max(1, ncols)) * cs))
+                txt_len = len(str(padded_raw[r_idx][c_idx]).strip())
+                lines_cnt = max(1, (txt_len + approx_chars - 1) // approx_chars)
+                if lines_cnt > max_lines:
+                    max_lines = lines_cnt
+            row_heights_pt[r_idx] = max_lines * 10.5 + 5.5
+
+        hdr_height_pt = header_row_count * 16.0 + 10.0
+        cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 120.0 + 1) * 12.0 + 10.0)
+        fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 130.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
+        max_land_h_pt = 480.0  # ~16.9 см рабочей высоты внутри rotated-блока
+
+        # Нарезаем строки на страницы, не разрывая группы с вертикальным объединением (rowspan)
+        chunks: list[list[int]] = []
+        curr_chunk: list[int] = []
+        curr_h = hdr_height_pt + cap_height_pt
+        i_ptr = 0
+        while i_ptr < len(body_row_indices):
+            r_idx = body_row_indices[i_ptr]
+            group_span = 1
+            for c_idx in range(ncols):
+                sp = spans.get(f"{r_idx}_{c_idx}", {})
+                if not sp.get("skip"):
+                    group_span = max(group_span, int(sp.get("rowspan", 1)))
+            group_rows = [
+                body_row_indices[k]
+                for k in range(i_ptr, min(len(body_row_indices), i_ptr + group_span))
+            ]
+            group_h = sum(row_heights_pt[r] for r in group_rows)
+            is_last_group = (i_ptr + len(group_rows)) >= len(body_row_indices)
+            extra_bottom = fn_height_pt if is_last_group else 0.0
+
+            if curr_chunk and (curr_h + group_h + extra_bottom > max_land_h_pt):
+                chunks.append(curr_chunk)
+                curr_chunk = list(group_rows)
+                curr_h = hdr_height_pt + 22.0 + group_h
+            else:
+                curr_chunk.extend(group_rows)
+                curr_h += group_h
+            i_ptr += len(group_rows)
+
+        if curr_chunk or not chunks:
+            chunks.append(curr_chunk)
+
+        scope_arg = ', scope: "parent"' if is_two_col else ""
+        land_pages_typ = []
+        for ch_idx, chunk_rows in enumerate(chunks):
+            is_first_pg = (ch_idx == 0)
+            is_last_pg = (ch_idx == len(chunks) - 1)
+            chunk_body_cells = []
+            for local_r, r_idx in enumerate(chunk_rows):
+                for c_idx, c in enumerate(padded_rows[r_idx]):
+                    sp = spans.get(f"{r_idx}_{c_idx}", {})
+                    if sp.get("skip"):
+                        continue
+                    base_txt = str(c) if has_typst_rows else escape_typst(str(c))
+                    txt = process_text_crossrefs(
+                        base_txt,
+                        primary,
+                        valid_figs or set(),
+                        valid_tbls or set(),
+                        valid_eqs or set(),
+                        valid_ref_count,
+                        valid_secs or set(),
+                        valid_schs or set(),
+                    )
+                    txt = _format_table_cell_breaks(txt, is_narrow_table=False)
+                    cs = int(sp.get("colspan", 1))
+                    rs = min(int(sp.get("rowspan", 1)), len(chunk_rows) - local_r)
+                    cell_args = []
+                    if cs > 1:
+                        cell_args.append(f"colspan: {cs}")
+                    if rs > 1:
+                        cell_args.append(f"rowspan: {rs}")
+                    if cell_args:
+                        chunk_body_cells.append(f"table.cell({', '.join(cell_args)})[{txt}]")
+                    else:
+                        chunk_body_cells.append(f"[{txt}]")
+
+            all_chunk_cells = header_cells_typ + chunk_body_cells
+            chunk_bot_y = header_row_count + len(chunk_rows) - 1
+            chunk_fill = (
+                f'(x, y) => if y < {header_row_count} or (y >= {header_row_count} and calc.odd(y - {header_row_count})) {{ rgb("{bg_tint}") }} else {{ none }}'
+                if use_zebra_land
+                else f'(x, y) => if y < {header_row_count} {{ rgb("{bg_tint}") }} else {{ none }}'
+            )
+            cap_line = (
+                f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]'
+                if is_first_pg
+                else f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_cont_prefix}]]]'
+            )
+            lbl_tag = f" <tbl-{tbl_num}>" if is_first_pg else ""
+            stack_parts = [
+                cap_line,
+                f'''block(width: 100%)[
+              #set text(size: {land_font}, hyphenate: false)
+              #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
+              #table(
+                columns: ({", ".join(col_specs)}),
+                align: left + top,
+                stroke: (x, y) => (
+                  top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == {header_row_count} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
+                  bottom: if y == {chunk_bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
+                ),
+                fill: {chunk_fill},
+                inset: (x: {land_inset_x}, y: {land_inset_y}),
+                {", ".join(all_chunk_cells)}
+              )
+            ]''',
+            ]
+            if is_last_pg and fn_block:
+                stack_parts.append(fn_block)
+
+            land_pages_typ.append(f'''
+#place(top, float: true{scope_arg})[
+  #block(width: 100%, height: 25.7cm)[
+    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #align(center + horizon)[
+      #rotate(-90deg, reflow: true)[
+        #block(width: 24.5cm)[
+          #stack(
+            dir: ttb,
+            spacing: 0.14cm,
+            {",\n            ".join(stack_parts)}
+          )
+        ]{lbl_tag}
+      ]
+    ]
+  ]
+]
+''')
+        return "\n".join(land_pages_typ)
 
     is_long_table = _is_long_table(tbl)
     use_zebra = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
@@ -3381,7 +3532,7 @@ def render_typst_body_and_headings(
                 tn = int(m.group(1))
                 if tn in valid_tbls and tn not in placed_tbls:
                     placed_tbls.add(tn)
-                    if _is_long_table(tables[tn - 1]):
+                    if _is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False):
                         long_tbls_now.append(tn)
                     else:
                         short_tbls_now.append(tn)
@@ -3399,7 +3550,7 @@ def render_typst_body_and_headings(
                         placed_schs.add(sn)
                         schs_now.append(sn)
 
-            # Приоритет: сначала большие таблицы на полных листах, и только после них — рисунки/схемы
+            # Приоритет: сначала большие/альбомные таблицы на полных листах, и только после них — рисунки/схемы
             if long_tbls_now:
                 for tn in long_tbls_now:
                     out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
@@ -3434,10 +3585,10 @@ def render_typst_body_and_headings(
             out.append(wrap_w(eq))
             eq_counter += 1
 
-    # Неразмещённые хвосты: сначала длинные таблицы, затем рисунки, схемы и короткие таблицы
+    # Неразмещённые хвосты: сначала длинные/альбомные таблицы, затем рисунки, схемы и короткие таблицы
     rem_tbls = sorted(valid_tbls - placed_tbls)
-    rem_long_tbls = [tn for tn in rem_tbls if _is_long_table(tables[tn - 1])]
-    rem_short_tbls = [tn for tn in rem_tbls if not _is_long_table(tables[tn - 1])]
+    rem_long_tbls = [tn for tn in rem_tbls if _is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False)]
+    rem_short_tbls = [tn for tn in rem_tbls if not (_is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False))]
 
     for tn in rem_long_tbls:
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
@@ -4937,10 +5088,23 @@ def render_tab_media_and_tables():
                 c1, c2, c3 = st.columns([2, 2, 1.5])
             else:
                 c1, c2 = st.columns(2)
+            is_land_tbl = bool(tbl.get("landscape", False))
             s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
-            t_span = c1.selectbox(f"Ширина Table {idx + 1}", span_opts, index=s_idx, key=f"ts_{idx}")
+            t_span = c1.selectbox(
+                f"Ширина Table {idx + 1}",
+                span_opts,
+                index=s_idx,
+                key=f"ts_{idx}",
+                disabled=is_land_tbl,
+            )
             tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
-            tbl["position"] = c2.selectbox(f"Позиция Table {idx + 1}", ["top", "bottom"], index=0 if tbl.get("position", "top") == "top" else 1, key=f"tp_{idx}")
+            tbl["position"] = c2.selectbox(
+                f"Позиция Table {idx + 1}",
+                ["top", "bottom"],
+                index=0 if tbl.get("position", "top") == "top" else 1,
+                key=f"tp_{idx}",
+                disabled=is_land_tbl,
+            )
             if has_many_rows:
                 with c3:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -4952,6 +5116,12 @@ def render_tab_media_and_tables():
             else:
                 tbl["zebra"] = False
             tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{idx}")
+            tbl["landscape"] = st.checkbox(
+                "Альбомный формат (отдельная стр.)",
+                value=is_land_tbl,
+                key=f"tl_{idx}",
+                help="Для широких таблиц с большим числом колонок. Таблица разворачивается на всю ширину альбомного листа и при необходимости переносится на следующую альбомную страницу.",
+            )
             tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{idx}")
 
             with st.expander(f"✏️ Редактировать ячейки Table {idx + 1}", expanded=False):
