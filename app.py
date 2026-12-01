@@ -402,8 +402,17 @@ def parse_iso_date(val: str) -> datetime.date:
         return datetime.date.today()
 
 
+MONTHS_EN = (
+    "", "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+
 def format_display_date(iso_str: str) -> str:
-    return parse_iso_date(iso_str).strftime("%d.%m.%Y")
+    if not str(iso_str or "").strip():
+        return ""
+    d = parse_iso_date(iso_str)
+    return f"{MONTHS_EN[d.month]} {d.day}, {d.year}"
 
 
 def build_crossmark_url(doi: str, date_stamp_iso: str) -> str:
@@ -2641,10 +2650,10 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
         kf_list.append(item_t)
     kf_bullets = "\n".join([f"- {k}" for k in kf_list]) if kf_list else "- Key finding 1."
 
-    rec = escape_typst(str(meta.get("received_date") or meta.get("received", "")))
-    rev = escape_typst(str(meta.get("revised_date") or meta.get("revised", "")))
-    acc = escape_typst(str(meta.get("accepted_date") or meta.get("accepted", "")))
-    ava = escape_typst(str(meta.get("available_online") or meta.get("available_date", "")))
+    rec = escape_typst(format_display_date(str(meta.get("received_date") or meta.get("received", ""))))
+    rev = escape_typst(format_display_date(str(meta.get("revised_date") or meta.get("revised", ""))))
+    acc = escape_typst(format_display_date(str(meta.get("accepted_date") or meta.get("accepted", ""))))
+    ava = escape_typst(format_display_date(str(meta.get("available_online") or meta.get("available_date", ""))))
     kw = _render_rich_field_typst(front_matter, "keywords", apply_nbsp=True)
     funding = _render_rich_field_typst(front_matter, "funding", apply_nbsp=True) or bind_units_nbsp(escape_typst(str(meta.get("funding", "None."))))
 
