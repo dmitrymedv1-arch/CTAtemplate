@@ -2463,7 +2463,7 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
     accent = theme.get("accent_color", primary)
     logo_path = resolve_asset("assets/logo_cta.png", "assets/logo.png")
     logo_el = (
-        f'#image("{logo_path}", height: 1.4cm)'
+        f'#image("{logo_path}", height: 1.2cm)'
         if logo_path
         else f'#box(stroke: 0.5pt + rgb("{accent}"), inset: 6pt)[*Chimica Techno Acta*]'
     )
