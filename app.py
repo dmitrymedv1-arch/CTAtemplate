@@ -3536,7 +3536,29 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
+
+    # Прячем вызовы #mitex("...") и #mi("..."), чтобы не трогать LaTeX-слэши внутри них
+    math_store: list[str] = []
+
+    def _hide_math(m):
+        math_store.append(m.group(0))
+        return f"@@MATH_SAFE_{len(math_store) - 1}@@"
+
+    src = re.sub(r'#(?:mitex|mi)\("(?:\\.|[^"\\])*"\)', _hide_math, src)
+
+    # Заменяем экранированные спецсимволы Typst на безопасные строковые литералы
+    src = src.replace(r"\[", '#"["')
+    src = src.replace(r"\]", '#"]"')
+    src = src.replace(r"\#", '#"#"')
+    src = src.replace(r"\*", '#"*"')
+    src = src.replace(r"\@", '#"@"')
+    src = src.replace(r"\$", '#"$"')
+
     src = _balance_typst_delimiters(src)
+
+    # Возвращаем математические блоки на место
+    for idx, m_code in enumerate(math_store):
+        src = src.replace(f"@@MATH_SAFE_{idx}@@", m_code)
 
     def _fix_mitex_symbols(m):
         s = m.group(0)
