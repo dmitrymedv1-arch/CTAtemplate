@@ -2678,7 +2678,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
 
     supp_block = ""
     if has_supp or has_peer:
-        s_lines = [f'#text(weight: "bold", fill: rgb("{primary}"))[Supplementary information]']
+        s_lines = [f'#text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[Supplementary information]']
         if has_supp:
             s_lines.append(f'Supplementary materials: #link("{supp_files_url}")[{read_el}]')
         if has_peer:
@@ -2722,21 +2722,21 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     #set par(spacing: 0.6em)
     #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Accompanying information]
     #v(0.6em, weak: true)
-    #text(size: 8pt)[
-      #text(weight: "bold", fill: rgb("{primary}"))[Article history] \\
+    #text(size: 7.0pt)[
+      #text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[Article history] \\
       Received: {rec} \\
       Revised: {rev} \\
       Accepted: {acc} \\
       Available online: {ava}
       #v(0.2cm)
-      #text(weight: "bold", fill: rgb("{primary}"))[Keywords] \\
+      #text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[Keywords] \\
       {kw}
       #v(0.2cm)
-      #text(weight: "bold", fill: rgb("{primary}"))[Funding] \\
+      #text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[Funding] \\
       {funding}
       {supp_block}
       #v(0.2cm)
-      #text(weight: "bold", fill: rgb("{primary}"))[Sustainable Development Goals] \\
+      #text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[Sustainable Development Goals] \\
       {sdg_el}
     ]
   ]
