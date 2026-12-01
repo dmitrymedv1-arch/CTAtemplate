@@ -3546,14 +3546,19 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         for idx_l, ln in enumerate(lines):
             is_first = (idx_l == 0)
             is_last = (idx_l == len(lines) - 1)
-            top_sp = "4pt" if is_first else "1pt"
-            bot_sp = "6pt" if is_last else "1pt"
+            top_sp = "6pt" if is_first else "2.5pt"
+            bot_sp = "8pt" if is_last else "2.5pt"
             hdr_part = (
                 f'''#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
-  #v(0.05cm)
+  #v(0.08cm)
   '''
                 if is_first
                 else ""
+            )
+            atoms.append(
+                f'''block(width: 100%, above: {top_sp}, below: {bot_sp})[
+  {hdr_part}#align(left)[#par(justify: true, leading: 0.58em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{ln}]]]
+]'''
             )
             atoms.append(
                 f'''block(width: 100%, above: {top_sp}, below: {bot_sp})[
