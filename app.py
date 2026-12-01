@@ -3118,7 +3118,7 @@ def render_typst_table(
     is_long_table = _is_long_table(tbl)
     use_zebra = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
     span = tbl.get("span", "1 колонка")
-    w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 6) else "14cm"
+    w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 7) else "14cm"
 
     # 1. Сверхдлинная таблица (> 1 листа) — многостраничная с повтором шапки и continued
     if is_long_table:
