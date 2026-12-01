@@ -1180,31 +1180,43 @@ def parse_table_with_merges(table) -> dict:
     n_rows = len(table.rows)
     n_cols = max((len(r.cells) for r in table.rows), default=0)
     spans: dict[str, dict] = {}
-    visited_tc: set[int] = set()
 
-    for r_idx in range(n_rows):
-        row_cells = table.rows[r_idx].cells
-        for c_idx in range(len(row_cells)):
-            tc_id = id(row_cells[c_idx]._tc)
-            if tc_id in visited_tc:
-                spans[f"{r_idx}_{c_idx}"] = {"skip": True}
-                continue
-            visited_tc.add(tc_id)
+    # Читаем реальные w:gridSpan и w:vMerge напрямую из XML каждой уникальной ячейки строки
+    grid_info: dict[tuple[int, int], tuple[int, str | None]] = {}
+    for r_idx, tr in enumerate(table._tbl.findall(qn("w:tr"))):
+        col_ptr = 0
+        for tc in tr.findall(qn("w:tc")):
+            tcPr = tc.find(qn("w:tcPr"))
+            gs = 1
+            vm_state = None
+            if tcPr is not None:
+                gs_el = tcPr.find(qn("w:gridSpan"))
+                if gs_el is not None:
+                    try:
+                        gs = max(1, int(gs_el.get(qn("w:val"), "1")))
+                    except ValueError:
+                        gs = 1
+                vm_el = tcPr.find(qn("w:vMerge"))
+                if vm_el is not None:
+                    vm_state = vm_el.get(qn("w:val"), "continue")
+            grid_info[(r_idx, col_ptr)] = (gs, vm_state)
+            for offset in range(1, gs):
+                spans[f"{r_idx}_{col_ptr + offset}"] = {"skip": True}
+            col_ptr += gs
 
-            colspan = 1
-            while c_idx + colspan < len(row_cells) and id(row_cells[c_idx + colspan]._tc) == tc_id:
-                colspan += 1
+    for (r_idx, c_idx), (gs, vm_state) in grid_info.items():
+        if vm_state == "continue":
+            for offset in range(gs):
+                spans[f"{r_idx}_{c_idx + offset}"] = {"skip": True}
+            continue
 
-            rowspan = 1
-            while (
-                r_idx + rowspan < n_rows
-                and c_idx < len(table.rows[r_idx + rowspan].cells)
-                and id(table.rows[r_idx + rowspan].cells[c_idx]._tc) == tc_id
-            ):
-                rowspan += 1
+        rs = 1
+        if vm_state == "restart":
+            while (r_idx + rs, c_idx) in grid_info and grid_info[(r_idx + rs, c_idx)][1] == "continue":
+                rs += 1
 
-            if colspan > 1 or rowspan > 1:
-                spans[f"{r_idx}_{c_idx}"] = {"colspan": colspan, "rowspan": rowspan}
+        if gs > 1 or rs > 1:
+            spans[f"{r_idx}_{c_idx}"] = {"colspan": gs, "rowspan": rs}
 
     return {
         "caption": "Table caption",
