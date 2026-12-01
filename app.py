@@ -2898,7 +2898,16 @@ def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
         typ_txt = re.sub(r"\s+\(", " #sym.zws;(", typ_txt)
     return typ_txt
 
-
+def _is_long_table(tbl: dict) -> bool:
+    raw_rows = tbl.get("raw_rows") or tbl.get("rows") or []
+    if not raw_rows:
+        return False
+    est_lines = 0
+    for r in raw_rows:
+        row_lines = max((max(1, (len(str(cell).strip()) + 24) // 25) for cell in r), default=1)
+        est_lines += row_lines
+    return (len(raw_rows) > 18) or (est_lines > 28)
+    
 def render_typst_table(
     theme: dict,
     tbl: dict,
@@ -2923,7 +2932,6 @@ def render_typst_table(
     padded_rows = [r + [""] * (ncols - len(r)) for r in rows]
     padded_raw = [r + [""] * (ncols - len(r)) for r in raw_rows]
 
-    # Определяем количество строк, входящих в шапку (учитываем rowspan в 0-й строке)
     header_row_count = 1
     for c_idx in range(ncols):
         sp = spans.get(f"0_{c_idx}", {})
@@ -2931,7 +2939,6 @@ def render_typst_table(
             header_row_count = max(header_row_count, int(sp.get("rowspan", 1)))
     header_row_count = min(header_row_count, len(padded_rows))
 
-    # Адаптивный кегль и отступы в зависимости от количества столбцов
     if ncols >= 10:
         font_size = "6.5pt"
         inset_x, inset_y = "1.5pt", "2.5pt"
@@ -2944,7 +2951,6 @@ def render_typst_table(
 
     is_narrow_table = ncols >= 7
 
-    # Расчёт ширины столбцов (игнорируем ячейки с colspan > 1, чтобы широкая шапка не раздувала 1-й столбец)
     col_max_lens = []
     for c_idx in range(ncols):
         max_l = 1
@@ -3040,13 +3046,7 @@ def render_typst_table(
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
     cap_cont_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} (continued)]'
 
-    # Оцениваем визуальную высоту таблицы, чтобы длинные таблицы разрывались по страницам
-    est_lines = 0
-    for r in padded_raw:
-        row_lines = max((max(1, (len(str(cell).strip()) + 24) // 25) for cell in r), default=1)
-        est_lines += row_lines
-    is_long_table = (len(padded_rows) > 18) or (est_lines > 28)
-
+    is_long_table = _is_long_table(tbl)
     use_zebra = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
     span = tbl.get("span", "1 колонка")
     w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 6) else "14cm"
@@ -3071,8 +3071,7 @@ def render_typst_table(
           }}
         ]'''
 
-        long_table_core = f'''
-#v(0.25cm)
+        long_table_inner = f'''
 #block(width: 100%)[
   #set text(size: {font_size}, hyphenate: false)
   #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
@@ -3094,17 +3093,18 @@ def render_typst_table(
   ) <tbl-{tbl_num}>
   {f"#v(0.12cm)\n  {fn_block}" if fn_block else ""}
 ]
-#v(0.25cm)
 '''
         if is_two_col:
-            return long_table_core
+            return f"#pagebreak(weak: true)\n{long_table_inner}\n#v(0.25cm)"
         return f'''
+#pagebreak(weak: true)
 #align(center)[
-  #block(width: {w})[{long_table_core}]
+  #block(width: {w})[{long_table_inner}]
 ]
+#v(0.25cm)
 '''
 
-    # Короткая таблица — остаётся плавающей (top / bottom), чтобы не разрывать текст
+    # Короткая таблица — остаётся плавающей (top / bottom)
     hdr_end_y = header_row_count
     bot_y = len(padded_rows) - 1
     short_fill_expr = (
@@ -3296,24 +3296,46 @@ def render_typst_body_and_headings(
             out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
 
             raw = b["raw_text"]
+            long_tbls_now = []
+            short_tbls_now = []
+            figs_now = []
+            schs_now = []
+
+            for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
+                tn = int(m.group(1))
+                if tn in valid_tbls and tn not in placed_tbls:
+                    placed_tbls.add(tn)
+                    if _is_long_table(tables[tn - 1]):
+                        long_tbls_now.append(tn)
+                    else:
+                        short_tbls_now.append(tn)
+
             for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
                 fn = int(m.group(1))
                 if fn in valid_figs and fn not in placed_figs:
                     placed_figs.add(fn)
-                    out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+                    figs_now.append(fn)
 
             for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)*)\b", raw, re.IGNORECASE):
                 spec = re.sub(r"\b(?:and|и)\b", ",", m.group(1), flags=re.IGNORECASE)
                 for sn in expand_num_list(spec):
                     if sn in valid_schs and sn not in placed_schs:
                         placed_schs.add(sn)
-                        out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+                        schs_now.append(sn)
 
-            for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
-                tn = int(m.group(1))
-                if tn in valid_tbls and tn not in placed_tbls:
-                    placed_tbls.add(tn)
+            # Приоритет: сначала большие таблицы на полных листах, и только после них — рисунки/схемы
+            if long_tbls_now:
+                for tn in long_tbls_now:
                     out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+                if figs_now or schs_now or short_tbls_now:
+                    out.append("#pagebreak(weak: true)")
+
+            for fn in figs_now:
+                out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+            for sn in schs_now:
+                out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+            for tn in short_tbls_now:
+                out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
         elif role == "Equation":
             eq_lbl = str(b.get("eq_label", eq_counter)).strip()
@@ -3336,11 +3358,21 @@ def render_typst_body_and_headings(
             out.append(wrap_w(eq))
             eq_counter += 1
 
+    # Неразмещённые хвосты: сначала длинные таблицы, затем рисунки, схемы и короткие таблицы
+    rem_tbls = sorted(valid_tbls - placed_tbls)
+    rem_long_tbls = [tn for tn in rem_tbls if _is_long_table(tables[tn - 1])]
+    rem_short_tbls = [tn for tn in rem_tbls if not _is_long_table(tables[tn - 1])]
+
+    for tn in rem_long_tbls:
+        out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
+    if rem_long_tbls and (valid_figs - placed_figs or valid_schs - placed_schs or rem_short_tbls):
+        out.append("#pagebreak(weak: true)")
+
     for fn in sorted(valid_figs - placed_figs):
         out.append(render_typst_figure(figures[fn - 1], fn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
     for sn in sorted(valid_schs - placed_schs):
         out.append(render_typst_scheme(schemes[sn - 1], sn, is_two_col, primary, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
-    for tn in sorted(valid_tbls - placed_tbls):
+    for tn in rem_short_tbls:
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
     if extra_tail:
@@ -3396,7 +3428,6 @@ def render_typst_body_and_headings(
     columns(2, gutter: 14pt, out_flow.join())
   }}
 }}'''
-    
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict], inline_in_columns: bool = False) -> str:
     primary = theme["primary_color"]
