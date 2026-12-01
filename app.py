@@ -178,6 +178,8 @@ def init_session_state():
             {"letter": "b", "text": "School of Chemical Sciences, The University of Auckland, Auckland 1142, New Zealand", "colab_url": ""},
         ])
 
+    if "authors_gen" not in st.session_state:
+        st.session_state.authors_gen = 0
     if "authors" not in st.session_state:
         st.session_state.authors = [
             {
@@ -1588,6 +1590,7 @@ def auto_process_cta_references(blocks: list[dict]):
         p_bar.empty()
 
 def _clear_author_widget_keys():
+    st.session_state.authors_gen = st.session_state.get("authors_gen", 0) + 1
     prefixes = ("a_fn_", "a_mi_", "a_ln_", "a_orc_", "a_aff_", "a_cred_", "a_corr_", "a_em1_", "a_em2_")
     for k in list(st.session_state.keys()):
         if k.startswith(prefixes):
@@ -4123,48 +4126,52 @@ def render_tab_metadata():
         move_down_idx = None
         delete_idx = None
         n_authors = len(st.session_state.authors)
+        a_gen = st.session_state.get("authors_gen", 0)
 
         for idx, auth in enumerate(st.session_state.authors):
             header_name = f"{auth.get('first_name', '')} {auth.get('last_name', '')}".strip() or "Новый автор"
             with st.expander(f"Автор {idx + 1}: {header_name}", expanded=True):
                 b1, b2, b3, _ = st.columns([0.6, 0.6, 0.6, 4.2])
-                if b1.button("⬆️", key=f"auth_up_{idx}", disabled=(idx == 0), help="Переместить выше"):
+                if b1.button("⬆️", key=f"auth_up_{a_gen}_{idx}", disabled=(idx == 0), help="Переместить выше"):
                     move_up_idx = idx
-                if b2.button("⬇️", key=f"auth_dn_{idx}", disabled=(idx == n_authors - 1), help="Переместить ниже"):
+                if b2.button("⬇️", key=f"auth_dn_{a_gen}_{idx}", disabled=(idx == n_authors - 1), help="Переместить ниже"):
                     move_down_idx = idx
-                if b3.button("🗑️", key=f"auth_del_{idx}", disabled=(n_authors <= 1), help="Удалить автора"):
+                if b3.button("🗑️", key=f"auth_del_{a_gen}_{idx}", disabled=(n_authors <= 1), help="Удалить автора"):
                     delete_idx = idx
 
                 r1c1, r1c2, r1c3, r1c4 = st.columns([2, 1, 2, 2])
-                auth["first_name"] = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{idx}")
-                auth["middle_initial"] = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{idx}")
-                auth["last_name"] = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{idx}")
-                auth["orcid"] = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{idx}")
+                auth["first_name"] = r1c1.text_input("First Name / Initial", value=auth.get("first_name", ""), key=f"a_fn_{a_gen}_{idx}")
+                auth["middle_initial"] = r1c2.text_input("Second Initial", value=auth.get("middle_initial", ""), key=f"a_mi_{a_gen}_{idx}")
+                auth["last_name"] = r1c3.text_input("Family Name", value=auth.get("last_name", ""), key=f"a_ln_{a_gen}_{idx}")
+                auth["orcid"] = r1c4.text_input("ORCID", value=auth.get("orcid", ""), key=f"a_orc_{a_gen}_{idx}")
 
                 r2c1, r2c2 = st.columns(2)
                 default_aff = [x for x in auth.get("affil_letters", []) if x in avail_letters]
-                auth["affil_letters"] = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{idx}")
-                auth["credit_roles"] = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{idx}")
+                auth["affil_letters"] = r2c1.multiselect("Аффилиации", options=avail_letters, default=default_aff, key=f"a_aff_{a_gen}_{idx}")
+                auth["credit_roles"] = r2c2.multiselect("CRediT роли", options=CREDIT_ROLES, default=auth.get("credit_roles", []), key=f"a_cred_{a_gen}_{idx}")
 
                 r3c1, r3c2, r3c3 = st.columns([1, 2, 2])
-                auth["is_corr"] = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{idx}")
-                auth["email_1"] = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{idx}")
-                auth["email_2"] = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{idx}")
+                auth["is_corr"] = r3c1.checkbox("Corresponding", value=bool(auth.get("is_corr", False)), key=f"a_corr_{a_gen}_{idx}")
+                auth["email_1"] = r3c2.text_input("Email 1", value=auth.get("email_1", ""), key=f"a_em1_{a_gen}_{idx}")
+                auth["email_2"] = r3c3.text_input("Email 2 (опционально)", value=auth.get("email_2", ""), key=f"a_em2_{a_gen}_{idx}")
 
         if move_up_idx is not None:
             st.session_state.authors[move_up_idx - 1], st.session_state.authors[move_up_idx] = (
                 st.session_state.authors[move_up_idx],
                 st.session_state.authors[move_up_idx - 1],
             )
+            _clear_author_widget_keys()
             st.rerun()
         if move_down_idx is not None:
             st.session_state.authors[move_down_idx + 1], st.session_state.authors[move_down_idx] = (
                 st.session_state.authors[move_down_idx],
                 st.session_state.authors[move_down_idx + 1],
             )
+            _clear_author_widget_keys()
             st.rerun()
         if delete_idx is not None:
             st.session_state.authors.pop(delete_idx)
+            _clear_author_widget_keys()
             st.rerun()
 
         if st.button("➕ Добавить соавтора", type="primary"):
