@@ -2750,15 +2750,21 @@ def render_typst_figure(
     cap_linked = _render_caption_typst(
         fig, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
     )
+    has_img = bool(img_path and os.path.exists(img_path))
     img_el = (
         f'image("{img_path}", width: {width_val})'
-        if (img_path and os.path.exists(img_path))
+        if has_img
         else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing image]'
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Figure {fig_num} •]'
 
     if fig.get("landscape", False):
         scope_arg = ', scope: "parent"' if is_two_col else ""
+        land_img_expr = (
+            f'image("{img_path}", width: 24.5cm, height: avail_h, fit: "contain")'
+            if has_img
+            else 'box(width: 24.5cm, height: avail_h, stroke: 0.5pt)[Missing image]'
+        )
         return f'''
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
@@ -2766,12 +2772,17 @@ def render_typst_figure(
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 24.5cm)[
-          #stack(
-            dir: ttb,
-            spacing: 0.15cm,
-            align(center)[#{img_el}],
-            align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-          )
+          #context {{
+            let cap_block = align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+            let cap_h = measure(width: 24.5cm, cap_block).height
+            let avail_h = calc.max(5cm, 17.5cm - cap_h - 0.25cm)
+            stack(
+              dir: ttb,
+              spacing: 0.2cm,
+              align(center, {land_img_expr}),
+              cap_block
+            )
+          }}
         ] <fig-{fig_num}>
       ]
     ]
@@ -2830,15 +2841,21 @@ def render_typst_scheme(
     cap_linked = _render_caption_typst(
         sch, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
     )
+    has_img = bool(img_path and os.path.exists(img_path))
     img_el = (
         f'image("{img_path}", width: {width_val})'
-        if (img_path and os.path.exists(img_path))
+        if has_img
         else f'box(width: {width_val}, height: 3cm, stroke: 0.5pt)[Missing scheme]'
     )
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Scheme {sch_num} •]'
 
     if sch.get("landscape", False):
         scope_arg = ', scope: "parent"' if is_two_col else ""
+        land_img_expr = (
+            f'image("{img_path}", width: 24.5cm, height: avail_h, fit: "contain")'
+            if has_img
+            else 'box(width: 24.5cm, height: avail_h, stroke: 0.5pt)[Missing scheme]'
+        )
         return f'''
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
@@ -2846,14 +2863,48 @@ def render_typst_scheme(
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 24.5cm)[
-          #stack(
-            dir: ttb,
-            spacing: 0.15cm,
-            align(center)[#{img_el}],
-            align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-          )
+          #context {{
+            let cap_block = align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+            let cap_h = measure(width: 24.5cm, cap_block).height
+            let avail_h = calc.max(5cm, 17.5cm - cap_h - 0.25cm)
+            stack(
+              dir: ttb,
+              spacing: 0.2cm,
+              align(center, {land_img_expr}),
+              cap_block
+            )
+          }}
         ] <sch-{sch_num}>
       ]
+    ]
+  ]
+]
+'''
+
+    if is_two_col:
+        scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
+        return f'''
+#figure(
+  {img_el},
+  caption: [#align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]],
+  supplement: none,
+  placement: {pos}{scope_arg},
+  gap: 0.12cm
+) <sch-{sch_num}>
+'''
+    return f'''
+#place({pos}, float: true, clearance: 16pt)[
+  #block(width: 100%)[
+    #align(center)[
+      #block(width: 14cm)[
+        #stack(
+          dir: ttb,
+          spacing: 0.12cm,
+          align(center)[#{img_el}],
+          align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
+        )
+        #v(0.1cm)
+      ] <sch-{sch_num}>
     ]
   ]
 ]
@@ -4735,7 +4786,7 @@ def render_tab_media_and_tables():
             )
             max_fig_w = 26.0 if fig["landscape"] else 18.0
             curr_w = min(float(fig.get("width_cm", default_fig_w)), max_fig_w)
-            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=max_fig_w, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), 1)
+            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=max_fig_w, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), disabled=fig["landscape"], 1)
             fig["position"] = c3.selectbox(
                 f"Позиция Fig {idx + 1}",
                 ["top", "bottom"],
@@ -4811,7 +4862,7 @@ def render_tab_media_and_tables():
                 )
                 max_sch_w = 26.0 if sch["landscape"] else 18.0
                 curr_w = min(float(sch.get("width_cm", default_fig_w)), max_sch_w)
-                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=max_sch_w, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), 1)
+                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=max_sch_w, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), disabled=sch["landscape"], 1)
                 sch["position"] = c3.selectbox(
                     f"Позиция Scheme {idx + 1}",
                     ["top", "bottom"],
