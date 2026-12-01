@@ -2899,15 +2899,17 @@ def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
     return typ_txt
 
 def _is_long_table(tbl: dict) -> bool:
+    """Определяет, превышает ли таблица высоту одного полного листа A4."""
     raw_rows = tbl.get("raw_rows") or tbl.get("rows") or []
     if not raw_rows:
         return False
     est_lines = 0
     for r in raw_rows:
-        row_lines = max((max(1, (len(str(cell).strip()) + 24) // 25) for cell in r), default=1)
+        row_lines = max((max(1, (len(str(cell).strip()) + 28) // 29) for cell in r), default=1)
         est_lines += row_lines
-    return (len(raw_rows) > 18) or (est_lines > 28)
-    
+    return (len(raw_rows) > 46) or (est_lines > 62)
+
+
 def render_typst_table(
     theme: dict,
     tbl: dict,
@@ -2941,13 +2943,17 @@ def render_typst_table(
 
     if ncols >= 10:
         font_size = "6.5pt"
-        inset_x, inset_y = "1.5pt", "2.5pt"
+        inset_x, inset_y = "1.5pt", "2.2pt"
     elif ncols >= 7:
         font_size = "7.5pt"
-        inset_x, inset_y = "2.5pt", "2.5pt"
+        inset_x, inset_y = "2.5pt", "2.2pt"
     else:
         font_size = "8.5pt"
         inset_x, inset_y = "4pt", "3pt"
+
+    # Для плотных таблиц на 25–46 строк чуть сжимаем вертикальный отступ, чтобы гарантированно поместились на 1 лист
+    if 25 <= len(padded_rows) <= 46:
+        inset_y = "1.8pt"
 
     is_narrow_table = ncols >= 7
 
@@ -3051,6 +3057,7 @@ def render_typst_table(
     span = tbl.get("span", "1 колонка")
     w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 6) else "14cm"
 
+    # 1. Сверхдлинная таблица (> 1 листа) — многостраничная с повтором шапки и continued
     if is_long_table:
         hdr_end_y = header_row_count
         bot_y = len(padded_rows)
@@ -3072,6 +3079,7 @@ def render_typst_table(
         ]'''
 
         long_table_inner = f'''
+#v(0.2cm)
 #block(width: 100%)[
   #set text(size: {font_size}, hyphenate: false)
   #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
@@ -3093,18 +3101,17 @@ def render_typst_table(
   ) <tbl-{tbl_num}>
   {f"#v(0.12cm)\n  {fn_block}" if fn_block else ""}
 ]
+#v(0.2cm)
 '''
         if is_two_col:
-            return f"#pagebreak(weak: true)\n{long_table_inner}\n#v(0.25cm)"
+            return long_table_inner
         return f'''
-#pagebreak(weak: true)
 #align(center)[
   #block(width: {w})[{long_table_inner}]
 ]
-#v(0.25cm)
 '''
 
-    # Короткая таблица — остаётся плавающей (top / bottom)
+    # 2. Одностраничная таблица (короткая или средняя до 46 строк) — плавающая, текст обтекает без пустых листов
     hdr_end_y = header_row_count
     bot_y = len(padded_rows) - 1
     short_fill_expr = (
@@ -3149,9 +3156,9 @@ def render_typst_table(
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if (span == "2 колонки (вся ширина)" or ncols >= 6) else ""
-        return f'#place({pos}, float: true, clearance: 16pt{scope_arg})[{table_core}]'
+        return f'#place({pos}, float: true, clearance: 14pt{scope_arg})[{table_core}]'
     return f'''
-#place({pos}, float: true, clearance: 16pt)[
+#place({pos}, float: true, clearance: 14pt)[
   #block(width: 100%)[
     #align(center)[
       #block(width: {w})[{table_core}]
@@ -3159,7 +3166,6 @@ def render_typst_table(
   ]
 ]
 '''
-
 
 def _inject_inline_maths(txt: str, inline_maths: list[dict]) -> str:
     for im in inline_maths:
