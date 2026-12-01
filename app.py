@@ -1493,6 +1493,10 @@ def _render_caption_typst(
     )
     if item.get("inline_maths"):
         linked = _inject_inline_maths(linked, item["inline_maths"])
+    opens = len(re.findall(r"(?<!\\)\[", linked))
+    closes = len(re.findall(r"(?<!\\)\]", linked))
+    if opens > closes:
+        linked += "]" * (opens - closes)
     return linked
 
 def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]) -> str:
