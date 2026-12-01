@@ -2875,8 +2875,9 @@ def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
     # Разрешаем перенос после ± и ∓ в числах (2.227±0.008 -> перенос после ± при нехватке места)
     typ_txt = re.sub(r"(\d)\s*([±∓])\s*(\d)", r"\1\2#sym.zws;\3", typ_txt)
     if is_narrow_table:
-        # В узких колонках разрешаем перенос перед открывающей скобкой после текста/индекса
-        typ_txt = re.sub(r"([A-Za-z0-9\);])\(", r"\1#sym.zws;(", typ_txt)
+        # В узких колонках разрешаем перенос перед ( только после закрытия тега (;) или пробела
+        typ_txt = re.sub(r";\(", ";#sym.zws;(", typ_txt)
+        typ_txt = re.sub(r"\s+\(", " #sym.zws;(", typ_txt)
     return typ_txt
 
 
