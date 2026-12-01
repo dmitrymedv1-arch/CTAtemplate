@@ -227,6 +227,10 @@ def init_session_state():
         st.session_state.source_docx_bytes = None
     if "source_docx_name" not in st.session_state:
         st.session_state.source_docx_name = ""
+    if "proof_changes" not in st.session_state:
+        st.session_state.proof_changes = {}  # {target_id: {"label": str, "old_markup": str, "new_markup": str}}
+    if "proof_editing_id" not in st.session_state:
+        st.session_state.proof_editing_id = None
 
 
 def discover_theme_files() -> list[str]:
@@ -387,6 +391,8 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.pdf_bytes = None
     st.session_state.typst_source = ""
     st.session_state.diagnostics = []
+    st.session_state.proof_changes = {}
+    st.session_state.proof_editing_id = None
 
 
 def parse_iso_date(val: str) -> datetime.date:
@@ -2640,7 +2646,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
     acc = escape_typst(str(meta.get("accepted_date") or meta.get("accepted", "")))
     ava = escape_typst(str(meta.get("available_online") or meta.get("available_date", "")))
     kw = _render_rich_field_typst(front_matter, "keywords", apply_nbsp=True)
-    funding = bind_units_nbsp(escape_typst(str(front_matter.get("funding") or meta.get("funding", "None."))))
+    funding = _render_rich_field_typst(front_matter, "funding", apply_nbsp=True) or bind_units_nbsp(escape_typst(str(meta.get("funding", "None."))))
 
     read_path = resolve_asset("assets/read_btn.png", "assets/read.png")
     read_el = (
@@ -3015,8 +3021,9 @@ def render_typst_table(
     cap_linked = _render_caption_typst(
         tbl, primary, valid_figs or set(), valid_tbls or set(), valid_eqs or set(), valid_ref_count, valid_secs or set(), valid_schs or set()
     )
+    fn_base = _render_rich_field_typst(tbl, "footnote", apply_nbsp=False)
     footnote = process_text_crossrefs(
-        escape_typst(tbl.get("footnote", "")),
+        fn_base,
         primary,
         valid_figs or set(),
         valid_tbls or set(),
@@ -3418,12 +3425,12 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     )
 
     sections = [
-        ("Supplementary materials", bind_units_nbsp(escape_typst(disclaimers.get("supplementary", "")))),
-        ("Data availability statement", bind_units_nbsp(escape_typst(disclaimers.get("data_availability", "")))),
-        ("Acknowledgments", bind_units_nbsp(escape_typst(disclaimers.get("acknowledgments", "")))),
+        ("Supplementary materials", _render_rich_field_typst(disclaimers, "supplementary", apply_nbsp=True)),
+        ("Data availability statement", _render_rich_field_typst(disclaimers, "data_availability", apply_nbsp=True)),
+        ("Acknowledgments", _render_rich_field_typst(disclaimers, "acknowledgments", apply_nbsp=True)),
         ("Author contributions", credit_formatted),
-        ("Conflict of interest", bind_units_nbsp(escape_typst(disclaimers.get("conflict_of_interest", "")))),
-        ("Additional information", bind_units_nbsp(escape_typst(disclaimers.get("additional_info", "")))),
+        ("Conflict of interest", _render_rich_field_typst(disclaimers, "conflict_of_interest", apply_nbsp=True)),
+        ("Additional information", _render_rich_field_typst(disclaimers, "additional_info", apply_nbsp=True)),
     ]
 
     atoms = []
@@ -3792,6 +3799,256 @@ def render_full_pdf_viewer(pdf_bytes: bytes):
                     pix = doc[p_idx].get_pixmap(dpi=110)
                     col.image(pix.tobytes("png"), caption=f"Стр. {p_idx + 1}", use_container_width=True)
 
+@st.cache_data(show_spinner=False)
+def get_lowres_preview_bytes(img_path: str, max_width: int = 420, quality: int = 55) -> bytes | None:
+    """Генерирует облегчённую миниатюру JPEG только для вкладки Proof View."""
+    if not img_path or not os.path.exists(img_path):
+        return None
+    if img_path.lower().endswith(".svg"):
+        with open(img_path, "rb") as f:
+            return f.read()
+    try:
+        with Image.open(img_path) as img:
+            w, h = img.size
+            if w > max_width:
+                new_h = max(1, round(h * (max_width / w)))
+                img = img.resize((max_width, new_h), Image.Resampling.BILINEAR)
+            if img.mode in ("RGBA", "LA", "P"):
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                conv = img.convert("RGBA")
+                bg.paste(conv, mask=conv.split()[-1])
+                img = bg
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=quality, optimize=True)
+            return buf.getvalue()
+    except Exception:
+        return None
+
+
+def typst_to_proof_markup(typst_text: str) -> str:
+    """Переводит внутренний Typst-текст в удобную разметку корректора."""
+    if not typst_text:
+        return ""
+    s = str(typst_text)
+    s = re.sub(r"@@INLINEMATH_(\d+)@@", lambda m: f"[[MATH_{int(m.group(1)) + 1}]]", s)
+    s = re.sub(r"@@FOOTNOTE_(\d+)@@", lambda m: f"[[FN_{int(m.group(1)) + 1}]]", s)
+    s = re.sub(r'#sub\("([^"]*)"\);?', r"_{\1}", s)
+    s = re.sub(r'#super\("([^"]*)"\);?', r"^{\1}", s)
+    s = re.sub(r"#strong\[([^\[\]]*)\]", r"**\1**", s)
+    s = re.sub(r"#emph\[([^\[\]]*)\]", r"*\1*", s)
+    s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
+    s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
+    s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
+    return s
+
+
+def proof_markup_to_typst(markup_text: str) -> str:
+    """Конвертирует разметку корректора (**жирный**, *курсив*, __подч__, ~~зач~~, _{sub}, ^{sup}) в Typst."""
+    if not markup_text:
+        return ""
+    tokens: list[str] = []
+
+    def _stash(typ_code: str) -> str:
+        idx = len(tokens)
+        tokens.append(typ_code)
+        return f"\x00TOK{idx}\x00"
+
+    s = str(markup_text)
+    s = re.sub(r"\[\[MATH_(\d+)\]\]", lambda m: _stash(f"@@INLINEMATH_{int(m.group(1)) - 1}@@"), s)
+    s = re.sub(r"\[\[FN_(\d+)\]\]", lambda m: _stash(f"@@FOOTNOTE_{int(m.group(1)) - 1}@@"), s)
+    s = re.sub(r"_\{([^{}]+)\}", lambda m: _stash(f'#sub("{m.group(1).replace(chr(34), chr(92) + chr(34))}");'), s)
+    s = re.sub(r"\^\{([^{}]+)\}", lambda m: _stash(f'#super("{m.group(1).replace(chr(34), chr(92) + chr(34))}");'), s)
+
+    s = escape_typst(s)
+
+    # Восстанавливаем маркеры форматирования поверх экранированного текста
+    s = re.sub(r"\\\*\\\*(.+?)\\\*\\\*", r"#strong[\1]", s)
+    s = re.sub(r"\\_\\_(.+?)\\_\\_", r"#underline[\1]", s)
+    s = re.sub(r"\\~\\~(.+?)\\~\\~", r"#strike[\1]", s)
+    s = re.sub(r"\\\*(.+?)\\\*", r"#emph[\1]", s)
+
+    for idx, code in enumerate(tokens):
+        s = s.replace(f"\x00TOK{idx}\x00", code)
+    return s
+
+
+def proof_markup_to_raw(markup_text: str) -> str:
+    """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
+    s = str(markup_text or "")
+    s = re.sub(r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]", "", s)
+    s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
+    s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def proof_markup_to_html(markup_text: str) -> str:
+    """Рендерит разметку корректора в безопасный HTML для отображения в потоке Proof View."""
+    import html as _html
+    s = _html.escape(str(markup_text or ""))
+    s = re.sub(r"\[\[MATH_(\d+)\]\]", r"<span style='background:#eef;padding:0 4px;border-radius:3px;font-family:monospace;font-size:0.85em;'>[Math \1]</span>", s)
+    s = re.sub(r"\[\[FN_(\d+)\]\]", r"<sup style='color:#6B1D1D;'>[fn \1]</sup>", s)
+    s = re.sub(r"_\{([^{}]+)\}", r"<sub>\1</sub>", s)
+    s = re.sub(r"\^\{([^{}]+)\}", r"<sup>\1</sup>", s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"__(.+?)__", r"<u>\1</u>", s)
+    s = re.sub(r"~~(.+?)~~", r"<s>\1</s>", s)
+    s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
+    return s.replace("\n", "<br>")
+
+
+def _get_proof_original_markup(target_id: str) -> str:
+    """Возвращает текущее (применённое) значение целевого поля в синтаксисе корректора."""
+    parts = target_id.split(":")
+    kind = parts[0]
+
+    if kind == "meta" and parts[1] == "title":
+        m = st.session_state.meta
+        return typst_to_proof_markup(m.get("title_typst") or escape_typst(m.get("title", "")))
+
+    if kind == "fm":
+        fm = st.session_state.front_matter
+        field = parts[1]
+        if field == "kf":
+            idx = int(parts[2])
+            kfs_t = fm.get("key_findings_typst", [])
+            kfs_r = fm.get("key_findings", [])
+            val = kfs_t[idx] if idx < len(kfs_t) and kfs_t[idx] else escape_typst(kfs_r[idx] if idx < len(kfs_r) else "")
+            return typst_to_proof_markup(val)
+        return typst_to_proof_markup(fm.get(f"{field}_typst") or escape_typst(fm.get(field, "")))
+
+    if kind == "blk":
+        bid = int(parts[1])
+        blk = next((b for b in st.session_state.parsed_blocks if b["id"] == bid), None)
+        if not blk:
+            return ""
+        if blk["role"] == "Equation":
+            return str(blk.get("latex", ""))
+        return typst_to_proof_markup(blk.get("typst_text") or escape_typst(blk.get("raw_text", "")))
+
+    if kind in ("fig", "sch"):
+        lst = st.session_state.figures if kind == "fig" else st.session_state.schemes
+        idx = int(parts[1])
+        if idx < len(lst):
+            item = lst[idx]
+            return typst_to_proof_markup(item.get("caption_typst") or escape_typst(item.get("caption", "")))
+
+    if kind == "tbl":
+        idx = int(parts[1])
+        if idx < len(st.session_state.tables):
+            tbl = st.session_state.tables[idx]
+            sub = parts[2]
+            if sub == "caption":
+                return typst_to_proof_markup(tbl.get("caption_typst") or escape_typst(tbl.get("caption", "")))
+            if sub == "footnote":
+                return typst_to_proof_markup(tbl.get("footnote_typst") or escape_typst(tbl.get("footnote", "")))
+            if sub == "cell":
+                r_i, c_i = int(parts[3]), int(parts[4])
+                rows = tbl.get("rows", [])
+                if r_i < len(rows) and c_i < len(rows[r_i]):
+                    return typst_to_proof_markup(rows[r_i][c_i])
+
+    if kind == "disc":
+        d = st.session_state.disclaimers
+        key = parts[1]
+        return typst_to_proof_markup(d.get(f"{key}_typst") or escape_typst(d.get(key, "")))
+
+    return ""
+
+
+def _get_proof_effective_markup(target_id: str) -> str:
+    """Возвращает черновую версию (если есть в proof_changes), иначе оригинал."""
+    if target_id in st.session_state.proof_changes:
+        return st.session_state.proof_changes[target_id]["new_markup"]
+    return _get_proof_original_markup(target_id)
+
+
+def _commit_proof_changes_to_session():
+    """Записывает все накопленные правки из proof_changes в рабочее состояние для финального PDF."""
+    for target_id, rec in st.session_state.proof_changes.items():
+        new_m = rec["new_markup"]
+        new_raw = proof_markup_to_raw(new_m)
+        new_typ = proof_markup_to_typst(new_m)
+        parts = target_id.split(":")
+        kind = parts[0]
+
+        if kind == "meta" and parts[1] == "title":
+            st.session_state.meta["title"] = new_raw
+            st.session_state.meta["_title_raw_ref"] = new_raw
+            st.session_state.meta["title_typst"] = new_typ
+
+        elif kind == "fm":
+            fm = st.session_state.front_matter
+            field = parts[1]
+            if field == "kf":
+                idx = int(parts[2])
+                kfs = list(fm.get("key_findings", ["", "", "", "", ""]))
+                kfs_t = list(fm.get("key_findings_typst", [""] * len(kfs)))
+                while len(kfs) <= idx:
+                    kfs.append("")
+                while len(kfs_t) <= idx:
+                    kfs_t.append("")
+                kfs[idx] = new_raw
+                kfs_t[idx] = new_typ
+                fm["key_findings"] = kfs
+                fm["_key_findings_raw_ref"] = list(kfs)
+                fm["key_findings_typst"] = kfs_t
+            else:
+                fm[field] = new_raw
+                fm[f"_{field}_raw_ref"] = new_raw
+                fm[f"{field}_typst"] = new_typ
+
+        elif kind == "blk":
+            bid = int(parts[1])
+            blk = next((b for b in st.session_state.parsed_blocks if b["id"] == bid), None)
+            if blk:
+                if blk["role"] == "Equation":
+                    clean_ltx = clean_mathtype_latex(new_m)
+                    blk["latex"] = clean_ltx
+                    blk["typst_text"] = clean_ltx
+                    blk["raw_text"] = f"[Equation ({blk.get('eq_label', '?')})]: {clean_ltx}"
+                    blk["math_failed"] = not bool(clean_ltx)
+                else:
+                    blk["raw_text"] = new_raw
+                    blk["typst_text"] = new_typ
+
+        elif kind in ("fig", "sch"):
+            lst = st.session_state.figures if kind == "fig" else st.session_state.schemes
+            idx = int(parts[1])
+            if idx < len(lst):
+                lst[idx]["caption"] = new_raw
+                lst[idx]["_caption_raw_ref"] = new_raw
+                lst[idx]["caption_typst"] = new_typ
+
+        elif kind == "tbl":
+            idx = int(parts[1])
+            if idx < len(st.session_state.tables):
+                tbl = st.session_state.tables[idx]
+                sub = parts[2]
+                if sub == "caption":
+                    tbl["caption"] = new_raw
+                    tbl["_caption_raw_ref"] = new_raw
+                    tbl["caption_typst"] = new_typ
+                elif sub == "footnote":
+                    tbl["footnote"] = new_raw
+                    tbl["_footnote_raw_ref"] = new_raw
+                    tbl["footnote_typst"] = new_typ
+                elif sub == "cell":
+                    r_i, c_i = int(parts[3]), int(parts[4])
+                    if r_i < len(tbl.get("rows", [])) and c_i < len(tbl["rows"][r_i]):
+                        tbl["rows"][r_i][c_i] = new_typ
+                    if r_i < len(tbl.get("raw_rows", [])) and c_i < len(tbl["raw_rows"][r_i]):
+                        tbl["raw_rows"][r_i][c_i] = new_raw
+
+        elif kind == "disc":
+            key = parts[1]
+            st.session_state.disclaimers[key] = new_raw
+            st.session_state.disclaimers[f"_{key}_raw_ref"] = new_raw
+            st.session_state.disclaimers[f"{key}_typst"] = new_typ
+
+    st.session_state.proof_changes = {}
+    st.session_state.proof_editing_id = None
 
 def render_sidebar():
     with st.sidebar:
@@ -4776,6 +5033,231 @@ def render_tab_disclaimers():
             }
             st.success("Дисклеймеры сохранены.")
 
+def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
+    """Открывает инлайн-редактор с расширенной панелью форматирования прямо под выбранным блоком."""
+    ta_key = f"proof_ta_{target_id}"
+    if ta_key not in st.session_state:
+        st.session_state[ta_key] = _get_proof_effective_markup(target_id)
+
+    def _insert_snippet(snippet: str):
+        st.session_state[ta_key] = st.session_state.get(ta_key, "") + snippet
+
+    with st.container(border=True):
+        st.caption(f"Редактирование: **{label}**")
+        if not is_equation:
+            b1, b2, b3, b4, b5, b6 = st.columns(6)
+            b1.button("**B** Жирный", key=f"pb_b_{target_id}", on_click=_insert_snippet, args=(" **текст**",), use_container_width=True)
+            b2.button("*I* Курсив", key=f"pb_i_{target_id}", on_click=_insert_snippet, args=(" *текст*",), use_container_width=True)
+            b3.button("U Подч.", key=f"pb_u_{target_id}", on_click=_insert_snippet, args=(" __текст__",), use_container_width=True)
+            b4.button("S Зач.", key=f"pb_s_{target_id}", on_click=_insert_snippet, args=(" ~~текст~~",), use_container_width=True)
+            b5.button("X₂ Нижн.", key=f"pb_sub_{target_id}", on_click=_insert_snippet, args=("_{2}",), use_container_width=True)
+            b6.button("X² Верхн.", key=f"pb_sup_{target_id}", on_click=_insert_snippet, args=("^{2}",), use_container_width=True)
+
+        st.text_area("Текст / разметка", key=ta_key, height=110, label_visibility="collapsed")
+        c_ok, c_cancel, _ = st.columns([1.2, 1, 2.5])
+        if c_ok.button("💾 В черновик", key=f"p_save_{target_id}", type="primary", use_container_width=True):
+            orig = _get_proof_original_markup(target_id)
+            new_val = st.session_state[ta_key]
+            if new_val == orig:
+                st.session_state.proof_changes.pop(target_id, None)
+            else:
+                st.session_state.proof_changes[target_id] = {
+                    "label": label,
+                    "old_markup": orig,
+                    "new_markup": new_val,
+                }
+            st.session_state.proof_editing_id = None
+            st.session_state.pop(ta_key, None)
+            st.rerun()
+        if c_cancel.button("Отмена", key=f"p_canc_{target_id}", use_container_width=True):
+            st.session_state.proof_editing_id = None
+            st.session_state.pop(ta_key, None)
+            st.rerun()
+
+
+def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<div>{content}</div>", is_equation: bool = False):
+    """Рендерит один блок статьи с кнопкой редактирования ✏️ и пометкой об изменении."""
+    is_changed = target_id in st.session_state.proof_changes
+    val = _get_proof_effective_markup(target_id)
+    border_style = "border-left: 3px solid #d97706; padding-left: 8px; background: #fffbeb;" if is_changed else ""
+
+    c_txt, c_btn = st.columns([11, 1])
+    with c_txt:
+        if is_equation:
+            if val.strip():
+                st.latex(val)
+            else:
+                st.warning(f"{label}: пустое уравнение")
+        else:
+            rendered = html_wrapper.format(content=proof_markup_to_html(val))
+            st.markdown(f"<div style='{border_style}'>{rendered}</div>", unsafe_allow_html=True)
+    with c_btn:
+        if st.button("✏️", key=f"edit_{target_id}", help=f"Редактировать: {label}"):
+            st.session_state.proof_editing_id = target_id
+            st.session_state.pop(f"proof_ta_{target_id}", None)
+            st.rerun()
+
+    if st.session_state.proof_editing_id == target_id:
+        _render_proof_inline_editor(target_id, label, is_equation=is_equation)
+
+
+def render_tab_proof_view():
+    primary = st.session_state.theme.get("primary_color", "#6B1D1D")
+    changes = st.session_state.proof_changes
+
+    col_flow, col_hist = st.columns([2.7, 1.1])
+
+    # ================= ПРАВАЯ ПАНЕЛЬ: КНОПКИ И ИСТОРИЯ =================
+    with col_hist:
+        st.subheader(f"История правок ({len(changes)})")
+        c_app, c_rev = st.columns(2)
+        if c_app.button("✅ Применить", type="primary", disabled=len(changes) == 0, use_container_width=True, key="proof_apply_all"):
+            _commit_proof_changes_to_session()
+            st.success("Все правки записаны для финальной вёрстки.")
+            st.rerun()
+        if c_rev.button("↩️ Вернуть", disabled=len(changes) == 0, use_container_width=True, key="proof_revert_all"):
+            st.session_state.proof_changes = {}
+            st.session_state.proof_editing_id = None
+            st.rerun()
+
+        st.caption("Правки хранятся в черновике и не запускают пересборку PDF до нажатия «Применить».")
+        st.divider()
+
+        if not changes:
+            st.info("Неприменённых правок нет.")
+        else:
+            del_target = None
+            for tid, rec in changes.items():
+                with st.container(border=True):
+                    hc1, hc2 = st.columns([5, 1])
+                    hc1.markdown(f"**{rec['label']}**")
+                    if hc2.button("🗑️", key=f"del_chg_{tid}", help="Удалить правку и вернуть исходный текст"):
+                        del_target = tid
+                    old_s = proof_markup_to_raw(rec["old_markup"])
+                    new_s = proof_markup_to_raw(rec["new_markup"])
+                    st.caption(f"Было: {old_s[:60]}{'…' if len(old_s) > 60 else ''}")
+                    st.caption(f"Стало: {new_s[:60]}{'…' if len(new_s) > 60 else ''}")
+            if del_target is not None:
+                st.session_state.proof_changes.pop(del_target, None)
+                if st.session_state.proof_editing_id == del_target:
+                    st.session_state.proof_editing_id = None
+                st.rerun()
+
+    # ================= ЛЕВАЯ ПАНЕЛЬ: СКВОЗНОЙ ПОТОК СТАТЬИ =================
+    with col_flow:
+        st.markdown(f"<h4 style='color:{primary};margin-bottom:4px;'>1. Шапка и метаданные</h4>", unsafe_allow_html=True)
+        _render_proof_block_row("meta:title", "Title", html_wrapper=f"<h3 style='color:{primary};margin:0;'>{{content}}</h3>")
+        _render_proof_block_row("fm:abstract", "Abstract", html_wrapper="<b>Abstract:</b> {content}")
+        _render_proof_block_row("fm:keywords", "Keywords", html_wrapper="<b>Keywords:</b> {content}")
+        _render_proof_block_row("fm:funding", "Funding", html_wrapper="<b>Funding:</b> {content}")
+
+        kfs = st.session_state.front_matter.get("key_findings", [])
+        for i, kf in enumerate(kfs):
+            if str(kf).strip() or f"fm:kf:{i}" in changes:
+                _render_proof_block_row(f"fm:kf:{i}", f"Key finding {i + 1}", html_wrapper="• {content}")
+
+        st.divider()
+        st.markdown(f"<h4 style='color:{primary};margin-bottom:4px;'>2. Основной текст, рисунки и таблицы</h4>", unsafe_allow_html=True)
+
+        blocks = st.session_state.parsed_blocks
+        figures = st.session_state.figures
+        schemes = st.session_state.schemes
+        tables = st.session_state.tables
+        placed_figs, placed_schs, placed_tbls = set(), set(), set()
+
+        def _render_fig_card(idx_f: int, is_scheme: bool = False):
+            lst = schemes if is_scheme else figures
+            prefix = "Scheme" if is_scheme else "Figure"
+            tid = f"{'sch' if is_scheme else 'fig'}:{idx_f}:caption"
+            item = lst[idx_f]
+            with st.container(border=True):
+                thumb = get_lowres_preview_bytes(item.get("path", ""), max_width=420, quality=55)
+                if thumb:
+                    st.image(thumb, width=360)
+                else:
+                    st.caption(f"[{prefix} {idx_f + 1}: изображение не загружено]")
+                _render_proof_block_row(tid, f"{prefix} {idx_f + 1} caption", html_wrapper=f"<b style='color:{primary};'>{prefix} {idx_f + 1} •</b> {{content}}")
+
+        def _render_tbl_card(idx_t: int):
+            tbl = tables[idx_t]
+            with st.container(border=True):
+                _render_proof_block_row(f"tbl:{idx_t}:caption", f"Table {idx_t + 1} caption", html_wrapper=f"<b style='color:{primary};'>Table {idx_t + 1} •</b> {{content}}")
+                rows = tbl.get("rows", [])
+                if rows:
+                    with st.expander(f"Ячейки Table {idx_t + 1} ({len(rows)}×{max(len(r) for r in rows)}) — нажмите для правки любой ячейки", expanded=False):
+                        for r_i, row in enumerate(rows):
+                            cols = st.columns(len(row))
+                            for c_i in range(len(row)):
+                                cell_tid = f"tbl:{idx_t}:cell:{r_i}:{c_i}"
+                                cell_val = _get_proof_effective_markup(cell_tid)
+                                is_chg = cell_tid in changes
+                                with cols[c_i]:
+                                    lbl = ("🟠 " if is_chg else "") + (proof_markup_to_raw(cell_val)[:22] or "—")
+                                    if st.button(lbl, key=f"btn_{cell_tid}", use_container_width=True, help=f"Строка {r_i + 1}, столбец {c_i + 1}"):
+                                        st.session_state.proof_editing_id = cell_tid
+                                        st.session_state.pop(f"proof_ta_{cell_tid}", None)
+                                        st.rerun()
+                                if st.session_state.proof_editing_id == cell_tid:
+                                    _render_proof_inline_editor(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
+                _render_proof_block_row(f"tbl:{idx_t}:footnote", f"Table {idx_t + 1} footnote", html_wrapper="<small><i>Footnote:</i> {content}</small>")
+
+        for b in blocks:
+            role = b["role"]
+            bid = b["id"]
+            if role == "H1 (Section)":
+                _render_proof_block_row(f"blk:{bid}", f"H1 #{bid}", html_wrapper=f"<h4 style='color:{primary};border-bottom:1px solid {primary};margin:6px 0;'>{{content}}</h4>")
+            elif role == "H2 (Subsection)":
+                _render_proof_block_row(f"blk:{bid}", f"H2 #{bid}", html_wrapper=f"<h5 style='color:{primary};margin:4px 0;'>{{content}}</h5>")
+            elif role == "H3 (Sub-subsection)":
+                _render_proof_block_row(f"blk:{bid}", f"H3 #{bid}", html_wrapper=f"<b style='color:{primary};'>{{content}}</b>")
+            elif role == "Equation":
+                _render_proof_block_row(f"blk:{bid}", f"Equation ({b.get('eq_label', '?')})", is_equation=True)
+            elif role == "Body text":
+                _render_proof_block_row(f"blk:{bid}", f"Абзац #{bid}", html_wrapper="<p style='text-align:justify;margin:2px 0;'>{content}</p>")
+                raw = b.get("raw_text", "")
+                for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
+                    fn = int(m.group(1)) - 1
+                    if 0 <= fn < len(figures) and fn not in placed_figs:
+                        placed_figs.add(fn)
+                        _render_fig_card(fn, is_scheme=False)
+                for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+(\d+)", raw, re.IGNORECASE):
+                    sn = int(m.group(1)) - 1
+                    if 0 <= sn < len(schemes) and sn not in placed_schs:
+                        placed_schs.add(sn)
+                        _render_fig_card(sn, is_scheme=True)
+                for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
+                    tn = int(m.group(1)) - 1
+                    if 0 <= tn < len(tables) and tn not in placed_tbls:
+                        placed_tbls.add(tn)
+                        _render_tbl_card(tn)
+
+        for fn in range(len(figures)):
+            if fn not in placed_figs:
+                _render_fig_card(fn, is_scheme=False)
+        for sn in range(len(schemes)):
+            if sn not in placed_schs:
+                _render_fig_card(sn, is_scheme=True)
+        for tn in range(len(tables)):
+            if tn not in placed_tbls:
+                _render_tbl_card(tn)
+
+        st.divider()
+        st.markdown(f"<h4 style='color:{primary};margin-bottom:4px;'>3. Дисклеймеры</h4>", unsafe_allow_html=True)
+        for d_key, d_title in [
+            ("supplementary", "Supplementary materials"),
+            ("data_availability", "Data availability statement"),
+            ("acknowledgments", "Acknowledgments"),
+            ("conflict_of_interest", "Conflict of interest"),
+            ("additional_info", "Additional information"),
+        ]:
+            _render_proof_block_row(f"disc:{d_key}", d_title, html_wrapper=f"<b>{d_title}:</b> {{content}}")
+
+        ref_blocks = [b for b in blocks if b["role"] == "References"]
+        if ref_blocks:
+            st.divider()
+            st.markdown(f"<h4 style='color:{primary};margin-bottom:4px;'>4. References ({len(ref_blocks)})</h4>", unsafe_allow_html=True)
+            for idx_r, rb in enumerate(ref_blocks, start=1):
+                _render_proof_block_row(f"blk:{rb['id']}", f"Reference [{idx_r}]", html_wrapper=f"<small><b>[{idx_r}]</b> {{content}}</small>")
 
 def render_tab_preview_and_export():
     c1, c2 = st.columns(2)
@@ -4845,7 +5327,8 @@ def main():
         "4. Abstract и Key findings",
         "5. Рисунки, Таблицы, Уравнения и Превью",
         "6. Дисклеймеры и CRediT",
-        "7. Диагностика и PDF",
+        "7. Сквозная корректура (Proof View)",
+        "8. Диагностика и PDF",
     ])
     with tabs[0]:
         render_tab_theme()
@@ -4860,6 +5343,8 @@ def main():
     with tabs[5]:
         render_tab_disclaimers()
     with tabs[6]:
+        render_tab_proof_view()
+    with tabs[7]:
         render_tab_preview_and_export()
 
 
