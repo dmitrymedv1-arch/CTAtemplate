@@ -3674,18 +3674,16 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
         heights.push(h)
         total_h += h
       }}
-      let best_k = 1
-      let best_diff = total_h
-      let acc = 0pt
-      for k in range(1, on_last.len()) {{
-        acc += heights.at(k - 1)
-        let diff = calc.abs(total_h - 2 * acc)
-        if diff < best_diff {{
-          best_diff = diff
-          best_k = k
+      if total_h < 44cm {{
+        let acc = 0pt
+        for k in range(1, on_last.len()) {{
+          acc += heights.at(k - 1)
+          if acc >= total_h / 2 {{
+            split_idx = on_last.at(k)
+            break
+          }}
         }}
       }}
-      split_idx = on_last.at(best_k)
     }}
   }}
 
