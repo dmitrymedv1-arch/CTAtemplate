@@ -3308,7 +3308,7 @@ def render_typst_body_and_headings(
   #show outline.entry: it => {
     let is_h1 = it.level == 1
     let pad_left = (it.level - 1) * 1em
-    link(it.element.location(), block(width: 100%, inset: (left: pad_left), above: 2pt, below: 2pt)[
+    link(it.element.location(), block(width: 100%, inset: (left: pad_left), above: if is_h1 { 6pt } else { 4pt }, below: 4pt)[
       #set text(size: 8.5pt, weight: if is_h1 { "bold" } else { "regular" }, hyphenate: false)
       #grid(
         columns: (auto, 1fr, auto),
