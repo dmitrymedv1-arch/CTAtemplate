@@ -4782,11 +4782,20 @@ def render_tab_media_and_tables():
                 "Альбомный формат (отдельная стр.)",
                 value=bool(fig.get("landscape", False)),
                 key=f"fl_{idx}",
-                help="Эта опция должна быть активна только для больших и широких рисунков.",
+                help="Эта опция должна быть активна только для больших и широких рисунков. Размер подбирается автоматически на весь лист.",
             )
             max_fig_w = 26.0 if fig["landscape"] else 18.0
             curr_w = min(float(fig.get("width_cm", default_fig_w)), max_fig_w)
-            fig["width_cm"] = round(float(c2.number_input(f"Ширина Fig {idx + 1} (см)", min_value=6.0, max_value=max_fig_w, value=curr_w, step=0.1, format="%.1f", key=f"fw_{idx}")), disabled=fig["landscape"], 1)
+            fig["width_cm"] = round(float(c2.number_input(
+                f"Ширина Fig {idx + 1} (см)",
+                min_value=6.0,
+                max_value=max_fig_w,
+                value=curr_w,
+                step=0.1,
+                format="%.1f",
+                key=f"fw_{idx}",
+                disabled=fig["landscape"],
+            )), 1)
             fig["position"] = c3.selectbox(
                 f"Позиция Fig {idx + 1}",
                 ["top", "bottom"],
@@ -4858,11 +4867,20 @@ def render_tab_media_and_tables():
                     "Альбомный формат (отдельная стр.)",
                     value=bool(sch.get("landscape", False)),
                     key=f"sl_{idx}",
-                    help="Эта опция должна быть активна только для больших и широких схем.",
+                    help="Эта опция должна быть активна только для больших и широких схем. Размер подбирается автоматически на весь лист.",
                 )
                 max_sch_w = 26.0 if sch["landscape"] else 18.0
                 curr_w = min(float(sch.get("width_cm", default_fig_w)), max_sch_w)
-                sch["width_cm"] = round(float(c2.number_input(f"Ширина Scheme {idx + 1} (см)", min_value=6.0, max_value=max_sch_w, value=curr_w, step=0.1, format="%.1f", key=f"sw_{idx}")), disabled=sch["landscape"], 1)
+                sch["width_cm"] = round(float(c2.number_input(
+                    f"Ширина Scheme {idx + 1} (см)",
+                    min_value=6.0,
+                    max_value=max_sch_w,
+                    value=curr_w,
+                    step=0.1,
+                    format="%.1f",
+                    key=f"sw_{idx}",
+                    disabled=sch["landscape"],
+                )), 1)
                 sch["position"] = c3.selectbox(
                     f"Позиция Scheme {idx + 1}",
                     ["top", "bottom"],
@@ -4950,6 +4968,7 @@ def render_tab_media_and_tables():
                         tbl["raw_rows"] = new_raw
                         tbl["rows"] = new_typ
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
+
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
     with st.expander("Открыть визуальный редактор формул (полная панель без каскадов)", expanded=False):
