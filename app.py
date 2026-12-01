@@ -3509,16 +3509,24 @@ def _balance_typst_delimiters(src: str) -> str:
     for line in src.splitlines():
         # Убираем одиночные висячие ** внутри ячеек/строк, вызывающие unclosed delimiter
         line = re.sub(r"\[\s*\*\*\s*\]", "[]", line)
+        # Исправляем оборванные #strong[ или #emph[ перед #sub/#super (артефакт парсинга Word)
+        line = re.sub(r"#(strong|emph)\[(#(?:sub|super)\(\"[^\"]*\"\);?)", r"\2#\1[", line)
         # Если в строке нечётное число неэкранированных *, экранируем одиночную *
         unescaped_stars = [m.start() for m in re.finditer(r"(?<!\\)\*", line)]
         if len(unescaped_stars) % 2 == 1:
             pos = unescaped_stars[-1]
             line = line[:pos] + r"\*" + line[pos + 1 :]
-        # Дозакрываем незакрытые квадратные скобки в пределах строки
-        opens = len(re.findall(r"(?<!\\)\[", line))
-        closes = len(re.findall(r"(?<!\\)\]", line))
-        if opens > closes:
-            line = line + ("]" * (opens - closes))
+        # Дозакрываем незакрытые квадратные скобки в пределах строки (с учётом переносов внутри ячейки)
+        if not line.rstrip().endswith("\\"):
+            opens = len(re.findall(r"(?<!\\)\[", line))
+            closes = len(re.findall(r"(?<!\\)\]", line))
+            if opens > closes:
+                line = line + ("]" * (opens - closes))
+            elif closes > opens:
+                # Убираем лишние неэкранированные закрывающие скобки, выталкивающие текст в режим кода
+                diff = closes - opens
+                for _ in range(diff):
+                    line = re.sub(r"(?<!\\)\](?=[^\]]*$)", "", line, count=1)
         fixed_lines.append(line)
     return "\n".join(fixed_lines)
 
