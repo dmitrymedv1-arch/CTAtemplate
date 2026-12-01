@@ -3124,10 +3124,36 @@ def render_typst_table(
     if tbl.get("landscape", False):
         land_font = "7.5pt" if ncols >= 10 else "8pt"
         land_inset_x = "3pt" if ncols >= 10 else "4pt"
-        land_inset_y = "2.5pt"
+        land_inset_y = "2.2pt"
         use_zebra_land = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
 
-        # Оцениваем высоту каждой строки тела таблицы в пунктах для разбиения на альбомные листы
+        # Считаем явную ширину каждой колонки в сантиметрах на полную длину 24.5 см,
+        # чтобы внутри #rotate(-90deg) таблица гарантированно растягивалась на весь лист и колонки не наезжали друг на друга
+        total_land_w_cm = 24.5
+        col_weights = []
+        for c_idx in range(ncols):
+            hdr_words = [len(w) for w in str(padded_raw[0][c_idx]).split()]
+            max_word_len = max(hdr_words, default=3)
+            body_lens = [
+                len(str(padded_raw[r_i][c_idx]).strip())
+                for r_i in range(header_row_count, len(padded_raw))
+                if not spans.get(f"{r_i}_{c_idx}", {}).get("skip")
+                and int(spans.get(f"{r_i}_{c_idx}", {}).get("colspan", 1)) == 1
+            ]
+            avg_body = (sum(body_lens) / len(body_lens)) if body_lens else 4.0
+            # Вес учитывает и самое длинное слово в заголовке (чтобы оно не вылезало), и средний объём текста в колонке
+            w_score = max(float(max_word_len) * 1.15, min(32.0, avg_body * 0.75 + 4.0))
+            col_weights.append(w_score)
+
+        sum_w = sum(col_weights) or 1.0
+        raw_cm = [total_land_w_cm * (w / sum_w) for w in col_weights]
+        # Защита от слишком узких колонок (минимум 0.9 см) с сохранением точной суммы 24.5 см
+        min_col_cm = min(0.9, total_land_w_cm / max(1, ncols))
+        clamped_cm = [max(min_col_cm, x) for x in raw_cm]
+        scale_f = total_land_w_cm / sum(clamped_cm)
+        land_col_specs = [f"{(x * scale_f):.2f}cm" for x in clamped_cm]
+
+        # Консервативный расчёт высоты строк (с учётом переносов по словам и 1fr/cm ширины), чтобы таблица не обрезалась по краю листа
         body_row_indices = list(range(header_row_count, len(padded_rows)))
         row_heights_pt: dict[int, float] = {}
         for r_idx in body_row_indices:
@@ -3137,19 +3163,21 @@ def render_typst_table(
                 if sp.get("skip"):
                     continue
                 cs = max(1, int(sp.get("colspan", 1)))
-                approx_chars = max(8, int((68 / max(1, ncols)) * cs))
-                txt_len = len(str(padded_raw[r_idx][c_idx]).strip())
-                lines_cnt = max(1, (txt_len + approx_chars - 1) // approx_chars)
+                col_w_cm = sum(clamped_cm[c_idx : min(ncols, c_idx + cs)]) * scale_f
+                # ~4.2 символа на 1 см при шрифте 7.5-8pt с учётом переносов слов
+                chars_per_line = max(4, int(col_w_cm * 4.2))
+                cell_str = str(padded_raw[r_idx][c_idx]).strip()
+                explicit_lines = cell_str.splitlines() or [""]
+                lines_cnt = sum(max(1, (len(ln) + chars_per_line - 1) // chars_per_line) for ln in explicit_lines)
                 if lines_cnt > max_lines:
                     max_lines = lines_cnt
-            row_heights_pt[r_idx] = max_lines * 10.5 + 5.5
+            row_heights_pt[r_idx] = max_lines * 10.5 + 6.0
 
-        hdr_height_pt = header_row_count * 16.0 + 10.0
-        cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 120.0 + 1) * 12.0 + 10.0)
-        fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 130.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
-        max_land_h_pt = 480.0  # ~16.9 см рабочей высоты внутри rotated-блока
+        hdr_height_pt = header_row_count * 26.0 + 10.0
+        cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 135.0 + 1) * 12.0 + 10.0)
+        fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 145.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
+        max_land_h_pt = 455.0  # ~16.0 см гарантированно помещается в ширину A4 (18 см между полями) без обрезки
 
-        # Нарезаем строки на страницы, не разрывая группы с вертикальным объединением (rowspan)
         chunks: list[list[int]] = []
         curr_chunk: list[int] = []
         curr_h = hdr_height_pt + cap_height_pt
@@ -3231,11 +3259,11 @@ def render_typst_table(
             lbl_tag = f" <tbl-{tbl_num}>" if is_first_pg else ""
             stack_parts = [
                 cap_line,
-                f'''block(width: 100%)[
+                f'''block(width: 24.5cm)[
               #set text(size: {land_font}, hyphenate: false)
               #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
               #table(
-                columns: ({", ".join(col_specs)}),
+                columns: ({", ".join(land_col_specs)}),
                 align: left + top,
                 stroke: (x, y) => (
                   top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == {header_row_count} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
