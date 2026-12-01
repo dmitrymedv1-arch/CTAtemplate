@@ -150,7 +150,7 @@ def init_session_state():
         st.session_state.meta = {
             "article_type": "FOCUS REVIEW",
             "year": int(st.session_state.theme.get("year", today.year)),
-            "vol": "11(1)",
+            "vol": "14(1)",
             "issue": "10434",
             "doi": "10.15826/chimtech.10434",
             "title": "Title of this manuscript",
