@@ -5034,26 +5034,62 @@ def render_tab_disclaimers():
             st.success("Дисклеймеры сохранены.")
 
 def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
-    """Открывает инлайн-редактор с расширенной панелью форматирования прямо под выбранным блоком."""
+    """Открывает инлайн-редактор с JS-панелью, которая оборачивает выделенный мышкой фрагмент."""
     ta_key = f"proof_ta_{target_id}"
     if ta_key not in st.session_state:
         st.session_state[ta_key] = _get_proof_effective_markup(target_id)
 
-    def _insert_snippet(snippet: str):
-        st.session_state[ta_key] = st.session_state.get(ta_key, "") + snippet
+    aria_id = f"PROOF_TA_{target_id}"
 
     with st.container(border=True):
-        st.caption(f"Редактирование: **{label}**")
+        st.caption(f"Редактирование: **{label}** — выделите фрагмент текста и нажмите нужную кнопку:")
         if not is_equation:
-            b1, b2, b3, b4, b5, b6 = st.columns(6)
-            b1.button("**B** Жирный", key=f"pb_b_{target_id}", on_click=_insert_snippet, args=(" **текст**",), use_container_width=True)
-            b2.button("*I* Курсив", key=f"pb_i_{target_id}", on_click=_insert_snippet, args=(" *текст*",), use_container_width=True)
-            b3.button("U Подч.", key=f"pb_u_{target_id}", on_click=_insert_snippet, args=(" __текст__",), use_container_width=True)
-            b4.button("S Зач.", key=f"pb_s_{target_id}", on_click=_insert_snippet, args=(" ~~текст~~",), use_container_width=True)
-            b5.button("X₂ Нижн.", key=f"pb_sub_{target_id}", on_click=_insert_snippet, args=("_{2}",), use_container_width=True)
-            b6.button("X² Верхн.", key=f"pb_sup_{target_id}", on_click=_insert_snippet, args=("^{2}",), use_container_width=True)
+            components.html(
+                f"""
+                <style>
+                  body {{ margin: 0; padding: 2px 0; font-family: sans-serif; }}
+                  .pbar {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+                  .pbtn {{
+                    padding: 5px 12px; font-size: 13px; border: 1px solid #ccc;
+                    border-radius: 5px; background: #fff; cursor: pointer; color: #222;
+                  }}
+                  .pbtn:hover {{ background: #f3e8e8; border-color: #6B1D1D; }}
+                </style>
+                <div class="pbar">
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('**', '**', 'текст')"><b>B</b> Жирный</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('*', '*', 'текст')"><i>I</i> Курсив</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('__', '__', 'текст')"><u>U</u> Подч.</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('~~', '~~', 'текст')"><s>S</s> Зач.</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('_{{', '}}', '2')">X<sub>2</sub> Нижн.</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
+                </div>
+                <script>
+                  function wrapSel(prefix, suffix, placeholder) {{
+                    const pDoc = window.parent.document;
+                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                    if (!ta) return;
+                    const start = ta.selectionStart;
+                    const end = ta.selectionEnd;
+                    const val = ta.value;
+                    const selected = val.substring(start, end) || placeholder;
+                    const newVal = val.substring(0, start) + prefix + selected + suffix + val.substring(end);
 
-        st.text_area("Текст / разметка", key=ta_key, height=110, label_visibility="collapsed")
+                    const nativeSetter = Object.getOwnPropertyDescriptor(
+                      window.parent.HTMLTextAreaElement.prototype, 'value'
+                    ).set;
+                    nativeSetter.call(ta, newVal);
+                    ta.dispatchEvent(new window.parent.Event('input', {{ bubbles: true }}));
+
+                    const newPos = start + prefix.length + selected.length + suffix.length;
+                    ta.focus();
+                    ta.setSelectionRange(newPos, newPos);
+                  }}
+                </script>
+                """,
+                height=40,
+            )
+
+        st.text_area(aria_id, key=ta_key, height=130, label_visibility="collapsed")
         c_ok, c_cancel, _ = st.columns([1.2, 1, 2.5])
         if c_ok.button("💾 В черновик", key=f"p_save_{target_id}", type="primary", use_container_width=True):
             orig = _get_proof_original_markup(target_id)
