@@ -2329,25 +2329,29 @@ def run_document_diagnostics(
     return issues
 
 
-def format_author_initials(author: dict) -> str:
-    parts = []
-    for k in ("first_name", "middle_initial", "last_name"):
-        val = str(author.get(k, "")).strip()
-        if val:
-            parts.append(f"{val[0].upper()}.")
-    return "".join(parts)
+def format_author_display_name(author: dict) -> str:
+    raw_name = (
+        author.get("name")
+        or author.get("full_name")
+        or f"{author.get('first_name', '')} {author.get('middle_initial', '')} {author.get('last_name', '')}"
+    )
+    return re.sub(r"\s+", " ", str(raw_name)).strip()
 
 
 def aggregate_credit_from_authors(authors: list[dict]) -> list[tuple[str, str]]:
-    role_map = {r: [] for r in CREDIT_ROLES}
+    author_entries = []
     for a in authors:
-        inits = format_author_initials(a)
-        if not inits:
+        display_name = format_author_display_name(a)
+        if not display_name:
             continue
+        selected = set(a.get("credit_roles", []))
+        ordered_roles = [r for r in CREDIT_ROLES if r in selected]
         for r in a.get("credit_roles", []):
-            if r in role_map and inits not in role_map[r]:
-                role_map[r].append(inits)
-    return [(r, ", ".join(auths)) for r, auths in role_map.items() if auths]
+            if r not in ordered_roles and str(r).strip():
+                ordered_roles.append(str(r).strip())
+        if ordered_roles:
+            author_entries.append((display_name, ", ".join(ordered_roles)))
+    return author_entries
 
 
 def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False) -> str:
@@ -3503,27 +3507,10 @@ def render_typst_body_and_headings(
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict], inline_in_columns: bool = False) -> str:
     primary = theme["primary_color"]
-    credit_lines = []
-    for a in authors:
-        roles = a.get("credit_roles", [])
-        if roles:
-            full_name = (
-                a.get("name")
-                or a.get("full_name")
-                or f"{a.get('first_name', '')} {a.get('last_name', '')}"
-            ).strip()
-            initials = "".join([p[0].upper() + "." for p in full_name.split() if p])
-            if initials:
-                for r in roles:
-                    credit_lines.append((r, initials))
-
-    grouped_roles: dict[str, list[str]] = {}
-    for role_name, ini in credit_lines:
-        grouped_roles.setdefault(role_name, []).append(ini)
-
+    credit_pairs = aggregate_credit_from_authors(authors)
     credit_formatted = (
-        " \\\n".join([f"*{escape_typst(r)}:* {', '.join(inis)}" for r, inis in grouped_roles.items()])
-        if grouped_roles
+        "; ".join([f"*{escape_typst(name)}*: {escape_typst(roles_str)}" for name, roles_str in credit_pairs]) + "."
+        if credit_pairs
         else "All authors contributed equally."
     )
 
@@ -5147,8 +5134,8 @@ def render_tab_disclaimers():
     credit_pairs = aggregate_credit_from_authors(st.session_state.authors)
     st.subheader("Автоматически собранный CRediT (из вкладки Авторы)")
     if credit_pairs:
-        for role, auths in credit_pairs:
-            st.markdown(f"- **{role}:** {auths}")
+        preview_md = "; ".join([f"**{name}**: {roles_str}" for name, roles_str in credit_pairs]) + "."
+        st.markdown(preview_md)
     else:
         st.info("Выберите роли CRediT в карточках авторов на вкладке 3.")
 
