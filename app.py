@@ -3649,45 +3649,54 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
   set text(size: 8pt, hyphenate: false)
   set par(justify: true, leading: 0.48em)
   let num_w = measure([\\[{len(refs)}\\]]).width
+  let col_w = (page.width - 3cm - 14pt) / 2
   let items = (
     {items_array}
   )
   let n = items.len()
   let last_targets = query(label("ref-" + str(n)))
 
-  let first_on_last = none
+  let split_idx = none
   if last_targets.len() > 0 {{
     let last_page = last_targets.first().location().page()
+    let on_last = ()
     for i in range(n) {{
       let q = query(label("ref-" + str(i + 1)))
       if q.len() > 0 and q.first().location().page() == last_page {{
-        first_on_last = i
-        break
+        on_last.push(i)
       }}
+    }}
+    if on_last.len() >= 2 {{
+      let heights = ()
+      let total_h = 0pt
+      for idx in on_last {{
+        let h = measure(width: col_w, items.at(idx)).height + 4.5pt
+        heights.push(h)
+        total_h += h
+      }}
+      let best_k = 1
+      let best_diff = total_h
+      let acc = 0pt
+      for k in range(1, on_last.len()) {{
+        acc += heights.at(k - 1)
+        let diff = calc.abs(total_h - 2 * acc)
+        if diff < best_diff {{
+          best_diff = diff
+          best_k = k
+        }}
+      }}
+      split_idx = on_last.at(best_k)
     }}
   }}
 
-  if first_on_last != none {{
-    let col_w = (page.width - 3cm - 14pt) / 2
-    if first_on_last > 0 {{
-      let prev_flow = ()
-      for i in range(first_on_last) {{
-        prev_flow.push(items.at(i))
-      }}
-      columns(2, gutter: 14pt, prev_flow.join())
-      v(0pt, weak: true)
+  let out = ()
+  for i in range(n) {{
+    if split_idx != none and i == split_idx {{
+      out.push(colbreak())
     }}
-    let tail_flow = ()
-    for i in range(first_on_last, n) {{
-      tail_flow.push(items.at(i))
-    }}
-    let tail_h = measure(width: col_w, tail_flow.join()).height
-    let line_h = 11.8pt
-    let target_h = calc.ceil(tail_h / 2 / line_h) * line_h + 6pt
-    block(height: target_h, width: 100%, columns(2, gutter: 14pt, tail_flow.join()))
-  }} else {{
-    columns(2, gutter: 14pt, items.join())
+    out.push(items.at(i))
   }}
+  columns(2, gutter: 14pt, out.join())
 }}
 '''
 
