@@ -2893,7 +2893,7 @@ def render_typst_table(
                 valid_schs or set(),
             )
             if r_idx == 0:
-                header_cells_typ.append(f"[*{txt}*]")
+                header_cells_typ.append(f"[#strong[{txt}]]")
             else:
                 body_cells_typ.append(f"[{txt}]")
 
@@ -3545,6 +3545,8 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r'#(strong|emph)\[(#(?:sub|super)\("[^"]*"\);?)', r'\2#\1[', src)
     # Убираем пустые ячейки вида [**]
     src = re.sub(r'\[\s*\*\*\s*\]', '[]', src)
+    # Заменяем экранированные квадратные скобки на строковые литералы Typst
+    src = src.replace(r"\[", '#"["').replace(r"\]", '#"]"')
 
     def _fix_mitex_symbols(m):
         s = m.group(0)
