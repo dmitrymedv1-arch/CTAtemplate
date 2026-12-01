@@ -3560,11 +3560,6 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
   {hdr_part}#align(left)[#par(justify: true, leading: 0.58em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{ln}]]]
 ]'''
             )
-            atoms.append(
-                f'''block(width: 100%, above: {top_sp}, below: {bot_sp})[
-  {hdr_part}#align(left)[#par(justify: true, leading: 0.48em, first-line-indent: 0cm)[#text(size: 8.5pt, hyphenate: true)[{ln}]]]
-]'''
-            )
 
     if not atoms:
         return ""
