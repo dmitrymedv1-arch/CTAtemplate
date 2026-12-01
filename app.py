@@ -1247,11 +1247,11 @@ def parse_table_with_merges(table) -> dict:
 def auto_detect_role(text: str, style_name: str) -> str:
     stripped = text.strip()
     st_low = style_name.lower()
-    if re.match(r"^(?:Figure|Fig\.)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Figure|Fig\.)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
         return "Figure caption"
-    if re.match(r"^(?:Scheme|Схема)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Scheme|Схема)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
         return "Scheme caption"
-    if re.match(r"^(?:Table|Таблица)\s+\d+\s*[\.\:\-–—•]\s+\S", stripped, re.IGNORECASE):
+    if re.match(r"^(?:Table|Таблица)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
         return "Table caption"
     if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
         return "H1 (Section)"
@@ -1614,6 +1614,7 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
                 target_list[slot_idx]["_caption_raw_ref"] = cap_text
                 target_list[slot_idx]["caption_typst"] = cap_typst
                 target_list[slot_idx]["inline_maths"] = inl_maths
+                st.session_state.pop(f"tc_{slot_idx}", None)
                 updated += 1
 
     if updated > 0:
@@ -1767,6 +1768,8 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.front_matter["_key_findings_raw_ref"] = list(kfs_raw)
         st.session_state.front_matter["key_findings_typst"] = kfs_typ
         st.session_state.front_matter["key_findings_inline_maths"] = merged_inline_maths
+        for i in range(5):
+            st.session_state.pop(f"kf_{i}", None)
         return f"Key findings ({len(items_raw[:5])} п.) перенесены на вкладку 4."
 
     if target_role in ("Figure caption", "Scheme caption", "Table caption"):
