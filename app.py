@@ -2401,21 +2401,21 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 #set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 9.5pt, lang: "en", hyphenate: false)
 #set par(justify: true, leading: 0.6em)
 {footnote_setup}
-#show heading.where(level: 1): it => block(above: 10pt, below: 4pt, width: 100%)[
+#show heading.where(level: 1): it => block(above: 10pt, below: 4pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
     #line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
   ]
 ]
-#show heading.where(level: 2): it => block(above: 8pt, below: 3pt, width: 100%)[
+#show heading.where(level: 2): it => block(above: 8pt, below: 3pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 10pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
     #line(length: 100%, stroke: 0.7pt + rgb("{primary}"))
   ]
 ]
-#show heading.where(level: 3): it => block(above: 6pt, below: 3pt, width: 100%)[
+#show heading.where(level: 3): it => block(above: 6pt, below: 3pt, width: 100%, sticky: true)[
   #align(left)[
     #text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]
     #v(-0.22cm)
@@ -3286,8 +3286,11 @@ def render_typst_body_and_headings(
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
 
-    def wrap_w(content: str) -> str:
-        return content if is_two_col else f"#align(center)[#block(width: 14cm)[#align(left)[{content}]]]"
+    def wrap_w(content: str, sticky: bool = False) -> str:
+        if is_two_col:
+            return content
+        st_arg = ", sticky: true" if sticky else ""
+        return f"#block(width: 100%{st_arg})[#align(center)[#block(width: 14cm)[#align(left)[{content}]]]]"
 
     if include_toc:
         toc_block = '''
@@ -3330,7 +3333,7 @@ def render_typst_body_and_headings(
             h1_num += 1
             h2_num, h3_num = 0, 0
             clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            out.append(wrap_w(f"#heading(level: 1)[{h1_num}. {clean_h}] <sec-{h1_num}>"))
+            out.append(wrap_w(f"#heading(level: 1)[{h1_num}. {clean_h}] <sec-{h1_num}>", sticky=True))
         elif role == "H2 (Subsection)":
             if h1_num == 0:
                 h1_num = 1
@@ -3338,7 +3341,7 @@ def render_typst_body_and_headings(
             h3_num = 0
             clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
             sec_id = f"{h1_num}.{h2_num}"
-            out.append(wrap_w(f"#heading(level: 2)[{sec_id}. {clean_h}] <sec-{sec_id}>"))
+            out.append(wrap_w(f"#heading(level: 2)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
         elif role == "H3 (Sub-subsection)":
             if h1_num == 0:
                 h1_num = 1
@@ -3347,7 +3350,7 @@ def render_typst_body_and_headings(
             h3_num += 1
             clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
             sec_id = f"{h1_num}.{h2_num}.{h3_num}"
-            out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>"))
+            out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
         elif role == "Body text":
             ab_sp = "5pt" if is_two_col else "2pt"
             out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
