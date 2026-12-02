@@ -2203,11 +2203,22 @@ def run_document_diagnostics(
     checked_fig_caps, checked_sch_caps, checked_tbl_caps = set(), set(), set()
 
     def register_refs(text_str: str):
-        for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", text_str):
+        for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", str(text_str or "")):
             for n in expand_num_list(m.group(1)):
                 if n not in seen_refs_set:
                     seen_refs_set.add(n)
                     seen_refs_order.append(n)
+
+    def register_table_refs(tn: int):
+        if tn in checked_tbl_caps or not (1 <= tn <= len(tables)):
+            return
+        checked_tbl_caps.add(tn)
+        tbl = tables[tn - 1]
+        register_refs(tbl.get("caption", ""))
+        for row in (tbl.get("raw_rows") or tbl.get("rows") or []):
+            for cell in row:
+                register_refs(str(cell))
+        register_refs(tbl.get("footnote", ""))
 
     for b in blocks:
         if b["role"] not in ("Body text", "H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
@@ -2237,9 +2248,7 @@ def run_document_diagnostics(
         for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
             tn = int(m.group(1))
             cited_tbls.add(tn)
-            if tn not in checked_tbl_caps and tn in tbl_captions:
-                checked_tbl_caps.add(tn)
-                register_refs(tbl_captions[tn])
+            register_table_refs(tn)
 
         for m in re.finditer(
             r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)+)\b",
@@ -2277,6 +2286,18 @@ def run_document_diagnostics(
         for m in re.finditer(r"\bSections?\s+(\d+(?:\.\d+)*(?:(?:\s*[-–—]\s*|\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+(?:\.\d+)*)*)\b", raw, re.IGNORECASE):
             for sec_num in re.findall(r"\d+(?:\.\d+)*", m.group(1)):
                 cited_secs.add(sec_num)
+
+    # Досканируем ссылки в подписях и таблицах, которые не были упомянуты в основном тексте
+    for fn, cap in fig_captions.items():
+        if fn not in checked_fig_caps:
+            checked_fig_caps.add(fn)
+            register_refs(cap)
+    for sn, cap in sch_captions.items():
+        if sn not in checked_sch_caps:
+            checked_sch_caps.add(sn)
+            register_refs(cap)
+    for tn in range(1, len(tables) + 1):
+        register_table_refs(tn)
 
     for fn in sorted(fig_captions.keys()):
         if fn not in cited_figs:
