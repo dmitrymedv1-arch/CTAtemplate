@@ -4155,12 +4155,13 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = re.sub(r"#emph\[([^\[\]]*)\]", r"*\1*", s)
     s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
     s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
+    s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', r"[\2](\1)", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
     return s
 
 
 def proof_markup_to_typst(markup_text: str) -> str:
-    """Конвертирует разметку корректора (**жирный**, *курсив*, __подч__, ~~зач~~, _{sub}, ^{sup}) в Typst."""
+    """Конвертирует разметку корректора (**жирный**, *курсив*, __подч__, ~~зач~~, _{sub}, ^{sup}, [текст](url)) в Typst."""
     if not markup_text:
         return ""
     tokens: list[str] = []
@@ -4173,6 +4174,13 @@ def proof_markup_to_typst(markup_text: str) -> str:
     s = str(markup_text)
     s = re.sub(r"\[\[MATH_(\d+)\]\]", lambda m: _stash(f"@@INLINEMATH_{int(m.group(1)) - 1}@@"), s)
     s = re.sub(r"\[\[FN_(\d+)\]\]", lambda m: _stash(f"@@FOOTNOTE_{int(m.group(1)) - 1}@@"), s)
+
+    def _repl_link(m):
+        inner_typ = proof_markup_to_typst(m.group(1))
+        url_raw = m.group(2).strip().replace('"', '\\"')
+        return _stash(f'#link("{url_raw}")[{inner_typ}]')
+
+    s = re.sub(r"\[([^\[\]\n]+)\]\(([^()\s\n]+)\)", _repl_link, s)
     s = re.sub(r"_\{([^{}]+)\}", lambda m: _stash(f'#sub("{m.group(1).replace(chr(34), chr(92) + chr(34))}");'), s)
     s = re.sub(r"\^\{([^{}]+)\}", lambda m: _stash(f'#super("{m.group(1).replace(chr(34), chr(92) + chr(34))}");'), s)
 
@@ -4193,6 +4201,7 @@ def proof_markup_to_raw(markup_text: str) -> str:
     """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
     s = str(markup_text or "")
     s = re.sub(r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]", "", s)
+    s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
     s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
     return re.sub(r"\s+", " ", s).strip()
@@ -4204,6 +4213,11 @@ def proof_markup_to_html(markup_text: str) -> str:
     s = _html.escape(str(markup_text or ""))
     s = re.sub(r"\[\[MATH_(\d+)\]\]", r"<span style='background:#eef;padding:0 4px;border-radius:3px;font-family:monospace;font-size:0.85em;'>[Math \1]</span>", s)
     s = re.sub(r"\[\[FN_(\d+)\]\]", r"<sup style='color:#6B1D1D;'>[fn \1]</sup>", s)
+    s = re.sub(
+        r"\[([^\[\]\n]+)\]\(([^()\s\n]+)\)",
+        r"<a href='\2' target='_blank' style='color:#8C4A4A;text-decoration:underline;'>\1</a>",
+        s,
+    )
     s = re.sub(r"_\{([^{}]+)\}", r"<sub>\1</sub>", s)
     s = re.sub(r"\^\{([^{}]+)\}", r"<sup>\1</sup>", s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
@@ -5426,8 +5440,19 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('~~', '~~', 'текст')"><s>S</s> Зач.</button>
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('_{{', '}}', '2')">X<sub>2</sub> Нижн.</button>
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); wrapLink()">🔗 Ссылка</button>
                 </div>
                 <script>
+                  function _applyTaValue(ta, newVal, newPos) {{
+                    const nativeSetter = Object.getOwnPropertyDescriptor(
+                      window.parent.HTMLTextAreaElement.prototype, 'value'
+                    ).set;
+                    nativeSetter.call(ta, newVal);
+                    ta.dispatchEvent(new window.parent.Event('input', {{ bubbles: true }}));
+                    ta.focus();
+                    ta.setSelectionRange(newPos, newPos);
+                  }}
+
                   function wrapSel(prefix, suffix, placeholder) {{
                     const pDoc = window.parent.document;
                     const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
@@ -5437,20 +5462,36 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
                     const val = ta.value;
                     const selected = val.substring(start, end) || placeholder;
                     const newVal = val.substring(0, start) + prefix + selected + suffix + val.substring(end);
-
-                    const nativeSetter = Object.getOwnPropertyDescriptor(
-                      window.parent.HTMLTextAreaElement.prototype, 'value'
-                    ).set;
-                    nativeSetter.call(ta, newVal);
-                    ta.dispatchEvent(new window.parent.Event('input', {{ bubbles: true }}));
-
                     const newPos = start + prefix.length + selected.length + suffix.length;
-                    ta.focus();
-                    ta.setSelectionRange(newPos, newPos);
+                    _applyTaValue(ta, newVal, newPos);
+                  }}
+
+                  function wrapLink() {{
+                    const pDoc = window.parent.document;
+                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                    if (!ta) return;
+                    const start = ta.selectionStart;
+                    const end = ta.selectionEnd;
+                    const val = ta.value;
+                    const selected = val.substring(start, end) || 'текст ссылки';
+                    const trimmed = selected.trim();
+                    let defaultUrl = 'https://';
+                    if (/^10\\.\\d{{4,9}}\\/\\S+$/i.test(trimmed)) {{
+                      defaultUrl = 'https://doi.org/' + trimmed;
+                    }} else if (/^https?:\\/\\//i.test(trimmed)) {{
+                      defaultUrl = trimmed;
+                    }}
+                    const url = window.parent.prompt('Введите URL гиперссылки:', defaultUrl);
+                    if (!url || !url.trim()) return;
+                    const cleanUrl = url.trim();
+                    const inserted = '[' + selected + '](' + cleanUrl + ')';
+                    const newVal = val.substring(0, start) + inserted + val.substring(end);
+                    const newPos = start + inserted.length;
+                    _applyTaValue(ta, newVal, newPos);
                   }}
                 </script>
                 """,
-                height=40,
+                height=44,
             )
 
         st.text_area(aria_id, key=ta_key, height=130, label_visibility="collapsed")
