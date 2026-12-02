@@ -511,6 +511,34 @@ def escape_typst(text: str) -> str:
     return convert_unicode_scripts_to_typst(text)
 
 
+UNICODE_SUB_MAP = str.maketrans({
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "₊": "+", "₋": "−", "₌": "=", "₍": "(", "₎": ")",
+    "ₐ": "a", "ₑ": "e", "ₒ": "o", "ₓ": "x", "ₕ": "h",
+    "ₖ": "k", "ₗ": "l", "ₘ": "m", "ₙ": "n", "ₚ": "p",
+    "ₛ": "s", "ₜ": "t", "ᵢ": "i", "ⱼ": "j", "ᵣ": "r",
+    "ᵤ": "u", "ᵥ": "v", "ᵦ": "β", "ᵧ": "γ", "ᵨ": "ρ",
+    "ᵩ": "φ", "ᵪ": "χ",
+})
+
+UNICODE_SUP_MAP = str.maketrans({
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "−", "⁼": "=", "⁽": "(", "⁾": ")",
+    "ⁱ": "i", "ⁿ": "n", "ᵃ": "a", "ᵇ": "b", "ᶜ": "c",
+    "ᵈ": "d", "ᵉ": "e", "ᶠ": "f", "ᵍ": "g", "ʰ": "h",
+    "ʲ": "j", "ᵏ": "k", "ˡ": "l", "ᵐ": "m", "ᵒ": "o",
+    "ᵖ": "p", "ʳ": "r", "ˢ": "s", "ᵗ": "t", "ᵘ": "u",
+    "ᵛ": "v", "ʷ": "w", "ˣ": "x", "ʸ": "y", "ᶻ": "z",
+})
+
+_UNICODE_SUB_CHARS = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜᵢⱼᵣᵤᵥᵦᵧᵨᵩᵪ"
+_UNICODE_SUP_CHARS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿᵃᵇᶜᵈᵉᶠᵍʰʲᵏˡᵐᵒᵖʳˢᵗᵘᵛʷˣʸᶻ"
+_UNICODE_SUB_RE = re.compile(rf"[{_UNICODE_SUB_CHARS}]+(?:[.,][{_UNICODE_SUB_CHARS}]+)*")
+_UNICODE_SUP_RE = re.compile(rf"[{_UNICODE_SUP_CHARS}]+(?:[.,][{_UNICODE_SUP_CHARS}]+)*")
+
+
 def convert_unicode_scripts_to_typst(text: str) -> str:
     """Конвертирует все Unicode-индексы (одиночные и составные) в нативные #sub/#super Typst."""
     if not text:
@@ -527,6 +555,7 @@ def convert_unicode_scripts_to_typst(text: str) -> str:
     text = _UNICODE_SUB_RE.sub(_repl_sub, text)
     text = _UNICODE_SUP_RE.sub(_repl_sup, text)
     return text
+    
 
 def bind_units_nbsp(typst_text: str) -> str:
     def _repl_unit(m):
