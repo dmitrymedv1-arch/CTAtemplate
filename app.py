@@ -508,8 +508,25 @@ def escape_typst(text: str) -> str:
         return ""
     for ch in ("\\", "#", "$", "*", "_", "`", "<", ">", "@", "[", "]", "~", "{", "}"):
         text = text.replace(ch, "\\" + ch)
-    return text
+    return convert_unicode_scripts_to_typst(text)
 
+
+def convert_unicode_scripts_to_typst(text: str) -> str:
+    """Конвертирует все Unicode-индексы (одиночные и составные) в нативные #sub/#super Typst."""
+    if not text:
+        return text
+
+    def _repl_sub(m):
+        norm = m.group(0).translate(UNICODE_SUB_MAP).replace('"', '\\"')
+        return f'#sub("{norm}");'
+
+    def _repl_sup(m):
+        norm = m.group(0).translate(UNICODE_SUP_MAP).replace('"', '\\"')
+        return f'#super("{norm}");'
+
+    text = _UNICODE_SUB_RE.sub(_repl_sub, text)
+    text = _UNICODE_SUP_RE.sub(_repl_sup, text)
+    return text
 
 def bind_units_nbsp(typst_text: str) -> str:
     def _repl_unit(m):
@@ -1044,9 +1061,11 @@ def _run_xml_to_typst(r_el) -> str:
         if va is not None:
             val = va.get(qn("w:val"))
             if val == "subscript":
-                txt = f'#sub("{raw.replace(chr(34), chr(92) + chr(34))}");'
+                norm_raw = raw.translate(UNICODE_SUB_MAP).replace("-", "−").replace('"', '\\"')
+                txt = f'#sub("{norm_raw}");'
             elif val == "superscript":
-                txt = f'#super("{raw.replace(chr(34), chr(92) + chr(34))}");'
+                norm_raw = raw.translate(UNICODE_SUP_MAP).replace("-", "−").replace('"', '\\"')
+                txt = f'#super("{norm_raw}");'
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
             if b_val not in ("0", "false"):
@@ -4009,13 +4028,22 @@ def sanitize_typst_source(src: str) -> str:
     # Заменяем экранированные квадратные скобки на строковые литералы Typst
     src = src.replace(r"\[", '#"["').replace(r"\]", '#"]"')
 
+    # Защищаем блоки LaTeX-формул перед конвертацией оставшихся Unicode-индексов
+    math_stash: list[str] = []
+
     def _fix_mitex_symbols(m):
         s = m.group(0)
         s = s.replace(r"\\left\\langle", "⟨").replace(r"\\right\\rangle", "⟩")
         s = s.replace(r"\\langle", "⟨").replace(r"\\rangle", "⟩")
-        return s.replace(r"\\rightleftharpoons", "⇌")
+        s = s.replace(r"\\rightleftharpoons", "⇌")
+        idx = len(math_stash)
+        math_stash.append(s)
+        return f"\x00MITEX{idx}\x00"
 
     src = re.sub(r'#(?:mitex|mi)\("(?:\\.|[^"\\])*"\)', _fix_mitex_symbols, src)
+    src = convert_unicode_scripts_to_typst(src)
+    for idx, m_code in enumerate(math_stash):
+        src = src.replace(f"\x00MITEX{idx}\x00", m_code)
 
     def _check_img(m):
         full_call, img_path = m.group(0), m.group(1)
