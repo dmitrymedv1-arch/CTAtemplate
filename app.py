@@ -1713,6 +1713,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         df = parse_affiliations_blocks(selected_blocks)
         if not df.empty:
             st.session_state.affiliations_df = df
+            st.session_state.pop("ed_affils", None)
             return f"Распознано аффилиаций: {len(df)}. Проверьте и уточните на вкладке 3."
         return "Фрагмент сохранён в предпросмотр аффилиаций на вкладке 3."
 
@@ -4534,7 +4535,6 @@ def render_tab_parser_and_tagging():
             if st.form_submit_button("Apply (Назначить)", type="primary"):
                 st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
                 lo, hi = min(start_id, end_id), max(start_id, end_id)
-                selected_blocks = []
                 for b in st.session_state.parsed_blocks:
                     if lo <= b["id"] <= hi:
                         b["role"] = target_role
@@ -4542,8 +4542,8 @@ def render_tab_parser_and_tagging():
                             m_num = re.match(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$", b["raw_text"].strip())
                             b["eq_label"] = m_num.group(1) if m_num else str(b["id"])
                             b["latex"] = "" if m_num else b["raw_text"]
-                        selected_blocks.append(b)
-                msg = apply_role_to_session(target_role, selected_blocks)
+                all_role_blocks = [b for b in st.session_state.parsed_blocks if b["role"] == target_role]
+                msg = apply_role_to_session(target_role, all_role_blocks)
                 if target_role == "References":
                     auto_process_cta_references(st.session_state.parsed_blocks)
                 if msg:
@@ -4611,7 +4611,7 @@ def render_tab_parser_and_tagging():
             )
 
             if st.button("Применить изменения ролей из таблицы", type="primary"):
-                changes_by_role: dict[str, list[dict]] = {}
+                touched_roles: set[str] = set()
                 changed_any = False
                 role_lookup = dict(zip(edited_df["#"].tolist(), edited_df["Роль"].tolist()))
 
@@ -4621,20 +4621,24 @@ def render_tab_parser_and_tagging():
                         if not changed_any:
                             st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
                             changed_any = True
+                        old_role = b["role"]
                         b["role"] = new_role
                         if new_role == "Equation" and "latex" not in b:
                             m_num = re.match(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$", b["raw_text"].strip())
                             b["eq_label"] = m_num.group(1) if m_num else str(b["id"])
                             b["latex"] = "" if m_num else b["raw_text"]
-                        changes_by_role.setdefault(new_role, []).append(b)
+                        touched_roles.add(new_role)
+                        touched_roles.add(old_role)
 
                 if changed_any:
                     msgs = []
-                    for r_name, r_blocks in changes_by_role.items():
-                        m_txt = apply_role_to_session(r_name, r_blocks)
-                        if m_txt:
-                            msgs.append(m_txt)
-                    if "References" in changes_by_role:
+                    for r_name in touched_roles:
+                        all_r_blocks = [b for b in st.session_state.parsed_blocks if b["role"] == r_name]
+                        if all_r_blocks:
+                            m_txt = apply_role_to_session(r_name, all_r_blocks)
+                            if m_txt:
+                                msgs.append(m_txt)
+                    if "References" in touched_roles:
                         auto_process_cta_references(st.session_state.parsed_blocks)
                     st.session_state.parser_last_msg = " ".join(msgs) if msgs else "Роли обновлены."
                     st.rerun()
