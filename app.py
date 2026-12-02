@@ -164,6 +164,8 @@ def init_session_state():
             "sdg_number": 7,
         }
 
+    if "fm_gen" not in st.session_state:
+        st.session_state.fm_gen = 0
     if "front_matter" not in st.session_state:
         st.session_state.front_matter = {
             "abstract": "Abstract text goes here.",
@@ -1769,8 +1771,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.front_matter["_key_findings_raw_ref"] = list(kfs_raw)
         st.session_state.front_matter["key_findings_typst"] = kfs_typ
         st.session_state.front_matter["key_findings_inline_maths"] = merged_inline_maths
-        for i in range(5):
-            st.session_state.pop(f"kf_{i}", None)
+        st.session_state.fm_gen = st.session_state.get("fm_gen", 0) + 1
         return f"Key findings ({len(items_raw[:5])} п.) перенесены на вкладку 4."
 
     if target_role in ("Figure caption", "Scheme caption", "Table caption"):
@@ -4886,27 +4887,27 @@ def render_tab_metadata():
 
 
 def render_tab_front_matter():
-    with st.form("form_front_matter"):
+    fm_gen = st.session_state.get("fm_gen", 0)
+    with st.form(f"form_front_matter_{fm_gen}"):
         fm = st.session_state.front_matter
-        abstract = st.text_area("Abstract", value=fm["abstract"], height=160)
-        keywords = st.text_input("Keywords (через точку с запятой, не более 6)", value=fm["keywords"])
-        funding = st.text_area("Funding (оставьте 'None.', если нет грантов)", value=fm["funding"], height=70)
+        abstract = st.text_area("Abstract", value=fm["abstract"], height=160, key=f"fm_abs_{fm_gen}")
+        keywords = st.text_input("Keywords (через точку с запятой, не более 6)", value=fm["keywords"], key=f"fm_kw_{fm_gen}")
+        funding = st.text_area("Funding (оставьте 'None.', если нет грантов)", value=fm["funding"], height=70, key=f"fm_fnd_{fm_gen}")
 
         st.subheader("Key findings (3–5 пунктов)")
-        kfs = fm.get("key_findings", ["", "", "", "", ""])
+        kfs = list(fm.get("key_findings", ["", "", "", "", ""]))
         while len(kfs) < 5:
             kfs.append("")
-        new_kfs = [st.text_input(f"Key finding {i + 1}", value=kfs[i], key=f"kf_{i}") for i in range(5)]
+        new_kfs = [st.text_input(f"Key finding {i + 1}", value=kfs[i], key=f"kf_{fm_gen}_{i}") for i in range(5)]
 
         if st.form_submit_button("Apply", type="primary"):
-            st.session_state.front_matter = {
+            st.session_state.front_matter.update({
                 "abstract": abstract,
                 "keywords": keywords,
                 "funding": funding,
                 "key_findings": new_kfs,
-            }
+            })
             st.success("Abstract, Keywords, Key findings и Funding сохранены.")
-
 
 def _attach_uploaded_media_batch(files: list, target_list: list[dict], width_cm: float, position: str) -> tuple[int, list[str]]:
     sorted_files = sorted(files, key=lambda f: natural_sort_key(f.name))
