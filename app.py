@@ -145,6 +145,8 @@ def init_session_state():
                 "journal_url": "chimicatechnoacta.ru",
             }
 
+    if "meta_gen" not in st.session_state:
+        st.session_state.meta_gen = 0
     if "meta" not in st.session_state:
         today = datetime.date.today()
         st.session_state.meta = {
@@ -211,6 +213,8 @@ def init_session_state():
         st.session_state.schemes = []
     if "tables" not in st.session_state:
         st.session_state.tables = []
+    if "disc_gen" not in st.session_state:
+        st.session_state.disc_gen = 0
     if "disclaimers" not in st.session_state:
         st.session_state.disclaimers = {
             "supplementary": "No supplementary materials are available.",
@@ -230,10 +234,9 @@ def init_session_state():
     if "source_docx_name" not in st.session_state:
         st.session_state.source_docx_name = ""
     if "proof_changes" not in st.session_state:
-        st.session_state.proof_changes = {}  # {target_id: {"label": str, "old_markup": str, "new_markup": str}}
+        st.session_state.proof_changes = {}
     if "proof_editing_id" not in st.session_state:
         st.session_state.proof_editing_id = None
-
 
 def discover_theme_files() -> list[str]:
     return sorted(glob.glob("theme*.json"), reverse=True)
@@ -376,6 +379,7 @@ def load_project_zip(uploaded_file) -> None:
             st.session_state.source_docx_name = ""
 
     _clear_author_widget_keys()
+    _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
     st.session_state.theme = data.get("theme", st.session_state.theme)
     st.session_state.meta = data.get("meta", st.session_state.meta)
     st.session_state.front_matter = data.get("front_matter", st.session_state.front_matter)
@@ -1616,10 +1620,10 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
                 target_list[slot_idx]["_caption_raw_ref"] = cap_text
                 target_list[slot_idx]["caption_typst"] = cap_typst
                 target_list[slot_idx]["inline_maths"] = inl_maths
-                st.session_state.pop(f"tc_{slot_idx}", None)
                 updated += 1
 
     if updated > 0:
+        _bump_ui_generations(media=True)
         return f"Передано подписей для {label_ru}: {updated}. Проверьте вкладку 5."
     if target_role == "Table caption":
         return "В документе не найдено подходящих таблиц для назначения подписи."
@@ -1661,6 +1665,27 @@ def _clear_author_widget_keys():
         if k.startswith(prefixes):
             del st.session_state[k]
 
+def _bump_ui_generations(
+    meta: bool = False,
+    fm: bool = False,
+    disc: bool = False,
+    media: bool = False,
+):
+    """Сбрасывает кэш виджетов вкладок 3–6 при программном обновлении данных."""
+    if meta:
+        st.session_state.meta_gen = st.session_state.get("meta_gen", 0) + 1
+        for k in list(st.session_state.keys()):
+            if k.startswith("ed_affils"):
+                del st.session_state[k]
+    if fm:
+        st.session_state.fm_gen = st.session_state.get("fm_gen", 0) + 1
+    if disc:
+        st.session_state.disc_gen = st.session_state.get("disc_gen", 0) + 1
+    if media:
+        for k in list(st.session_state.keys()):
+            if k.startswith(("fc_", "sc_", "tc_", "tf_")):
+                del st.session_state[k]
+
 def _render_rich_field_typst(container: dict, key: str, apply_nbsp: bool = False) -> str:
     raw_val = str(container.get(key, ""))
     ref_val = container.get(f"_{key}_raw_ref")
@@ -1699,6 +1724,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.meta["_title_raw_ref"] = joined_space
         st.session_state.meta["title_typst"] = joined_typ_space
         st.session_state.meta["title_inline_maths"] = merged_inline_maths
+        _bump_ui_generations(meta=True)
         return "Заголовок статьи обновлён на вкладке 3."
 
     if target_role == "Authors":
@@ -1715,7 +1741,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         df = parse_affiliations_blocks(selected_blocks)
         if not df.empty:
             st.session_state.affiliations_df = df
-            st.session_state.pop("ed_affils", None)
+            _bump_ui_generations(meta=True)
             return f"Распознано аффилиаций: {len(df)}. Проверьте и уточните на вкладке 3."
         return "Фрагмент сохранён в предпросмотр аффилиаций на вкладке 3."
 
@@ -1726,6 +1752,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.front_matter["_abstract_raw_ref"] = cleaned
         st.session_state.front_matter["abstract_typst"] = cleaned_typ
         st.session_state.front_matter["abstract_inline_maths"] = merged_inline_maths
+        _bump_ui_generations(fm=True)
         return "Abstract перенесён на вкладку 4."
 
     if target_role == "Keywords":
@@ -1741,6 +1768,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.front_matter["_keywords_raw_ref"] = final_raw
         st.session_state.front_matter["keywords_typst"] = final_typ
         st.session_state.front_matter["keywords_inline_maths"] = merged_inline_maths
+        _bump_ui_generations(fm=True)
         return "Keywords перенесены на вкладку 4."
 
     if target_role == "Key findings":
@@ -1771,7 +1799,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         st.session_state.front_matter["_key_findings_raw_ref"] = list(kfs_raw)
         st.session_state.front_matter["key_findings_typst"] = kfs_typ
         st.session_state.front_matter["key_findings_inline_maths"] = merged_inline_maths
-        st.session_state.fm_gen = st.session_state.get("fm_gen", 0) + 1
+        _bump_ui_generations(fm=True)
         return f"Key findings ({len(items_raw[:5])} п.) перенесены на вкладку 4."
 
     if target_role in ("Figure caption", "Scheme caption", "Table caption"):
@@ -1788,6 +1816,7 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         d_key, prefix_re = disclaimer_map[target_role]
         cleaned = re.sub(prefix_re, "", joined_nl, flags=re.IGNORECASE).strip()
         st.session_state.disclaimers[d_key] = cleaned
+        _bump_ui_generations(disc=True)
         return f"Раздел «{target_role}» перенесён на вкладку 6."
 
     return ""
@@ -4249,7 +4278,6 @@ def _get_proof_effective_markup(target_id: str) -> str:
         return st.session_state.proof_changes[target_id]["new_markup"]
     return _get_proof_original_markup(target_id)
 
-
 def _commit_proof_changes_to_session():
     """Записывает все накопленные правки из proof_changes в рабочее состояние для финального PDF."""
     for target_id, rec in st.session_state.proof_changes.items():
@@ -4335,6 +4363,7 @@ def _commit_proof_changes_to_session():
 
     st.session_state.proof_changes = {}
     st.session_state.proof_editing_id = None
+    _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
 
 def render_sidebar():
     with st.sidebar:
@@ -4742,7 +4771,8 @@ def render_tab_parser_and_tagging():
                     st.info(f"**[{ref_num}] (абзац #{b['id']}):** возможный дубликат ссылки **[{orig_n}]**.")
 
 def render_tab_metadata():
-    with st.form("form_meta"):
+    meta_gen = st.session_state.get("meta_gen", 0)
+    with st.form(f"form_meta_{meta_gen}"):
         m = st.session_state.meta
         c1, c2, c3, c4 = st.columns(4)
         a_type = c1.selectbox("Тип статьи", ARTICLE_TYPES, index=ARTICLE_TYPES.index(m["article_type"]))
@@ -4753,7 +4783,7 @@ def render_tab_metadata():
         doi = f"10.15826/chimtech.{issue.strip()}"
 
         c5, c6 = st.columns([3, 1])
-        title = c5.text_input("Название статьи", value=m["title"])
+        title = c5.text_input("Название статьи", value=m["title"], key=f"meta_title_{meta_gen}")
         sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
 
         d1, d2, d3, d4 = st.columns(4)
@@ -4771,7 +4801,12 @@ def render_tab_metadata():
         st.subheader("Аффилиации")
         col_aff_ed, col_aff_prev = st.columns([2.2, 1])
         with col_aff_ed:
-            ed_affils = st.data_editor(st.session_state.affiliations_df, num_rows="dynamic", use_container_width=True, key="ed_affils")
+            ed_affils = st.data_editor(
+                st.session_state.affiliations_df,
+                num_rows="dynamic",
+                use_container_width=True,
+                key=f"ed_affils_{meta_gen}",
+            )
         with col_aff_prev:
             st.caption("Предпросмотр спарсенного фрагмента (Affiliations)")
             with st.container(height=210, border=True):
@@ -4908,6 +4943,7 @@ def render_tab_front_matter():
                 "key_findings": new_kfs,
             })
             st.success("Abstract, Keywords, Key findings и Funding сохранены.")
+            
 
 def _attach_uploaded_media_batch(files: list, target_list: list[dict], width_cm: float, position: str) -> tuple[int, list[str]]:
     sorted_files = sorted(files, key=lambda f: natural_sort_key(f.name))
@@ -5342,22 +5378,23 @@ def render_tab_disclaimers():
     else:
         st.info("Выберите роли CRediT в карточках авторов на вкладке 3.")
 
-    with st.form("form_disclaimers"):
+    disc_gen = st.session_state.get("disc_gen", 0)
+    with st.form(f"form_disclaimers_{disc_gen}"):
         d = st.session_state.disclaimers
-        d_supp = st.text_area("Supplementary materials", value=d["supplementary"], height=70)
-        d_data = st.text_area("Data availability statement", value=d["data_availability"], height=70)
-        d_ack = st.text_area("Acknowledgments", value=d["acknowledgments"], height=70)
-        d_coi = st.text_area("Conflict of interest", value=d["conflict_of_interest"], height=70)
-        d_add = st.text_area("Additional information", value=d["additional_info"], height=70)
+        d_supp = st.text_area("Supplementary materials", value=d["supplementary"], height=70, key=f"disc_supp_{disc_gen}")
+        d_data = st.text_area("Data availability statement", value=d["data_availability"], height=70, key=f"disc_data_{disc_gen}")
+        d_ack = st.text_area("Acknowledgments", value=d["acknowledgments"], height=70, key=f"disc_ack_{disc_gen}")
+        d_coi = st.text_area("Conflict of interest", value=d["conflict_of_interest"], height=70, key=f"disc_coi_{disc_gen}")
+        d_add = st.text_area("Additional information", value=d["additional_info"], height=70, key=f"disc_add_{disc_gen}")
 
         if st.form_submit_button("Apply", type="primary"):
-            st.session_state.disclaimers = {
+            st.session_state.disclaimers.update({
                 "supplementary": d_supp,
                 "data_availability": d_data,
                 "acknowledgments": d_ack,
                 "conflict_of_interest": d_coi,
                 "additional_info": d_add,
-            }
+            })
             st.success("Дисклеймеры сохранены.")
 
 def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
