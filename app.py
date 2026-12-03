@@ -4245,7 +4245,7 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = re.sub(r"#emph\[([^\[\]]*)\]", r"*\1*", s)
     s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
     s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
-    s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', r"[\2](\1)", s)
+    s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', lambda m: f"[{re.sub(r'\\([_#\$*~])', r'\1', m.group(2))}]({m.group(1)})", s)
     s = re.sub(r"\s*\\\s*\n", "\n", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
     return s
