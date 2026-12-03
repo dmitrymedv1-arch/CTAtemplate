@@ -3808,6 +3808,10 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
             continue
         if title == "Additional information":
             raw_lines = body.strip("\r\n").split("\\\n")
+            while raw_lines and not raw_lines[0].strip():
+                raw_lines.pop(0)
+            while raw_lines and not raw_lines[-1].strip():
+                raw_lines.pop()
             fmt_lines = []
             for ln in raw_lines:
                 clean_ln = ln.rstrip()
