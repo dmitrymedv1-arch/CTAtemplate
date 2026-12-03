@@ -4234,6 +4234,7 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
     s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
     s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', r"[\2](\1)", s)
+    s = re.sub(r"\s*\\\s*\n", "\n", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
     return s
 
@@ -4272,6 +4273,7 @@ def proof_markup_to_typst(markup_text: str) -> str:
 
     for idx, code in enumerate(tokens):
         s = s.replace(f"\x00TOK{idx}\x00", code)
+    s = re.sub(r"\r?\n", " \\\n", s)
     return s
 
 
@@ -4282,7 +4284,8 @@ def proof_markup_to_raw(markup_text: str) -> str:
     s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
     s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
-    return re.sub(r"\s+", " ", s).strip()
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()]
+    return "\n".join(lines).strip()
 
 
 def proof_markup_to_html(markup_text: str) -> str:
@@ -5480,13 +5483,18 @@ def render_tab_disclaimers():
         d_add = st.text_area("Additional information", value=d["additional_info"], height=70, key=f"disc_add_{disc_gen}")
 
         if st.form_submit_button("Apply", type="primary"):
-            st.session_state.disclaimers.update({
-                "supplementary": d_supp,
-                "data_availability": d_data,
-                "acknowledgments": d_ack,
-                "conflict_of_interest": d_coi,
-                "additional_info": d_add,
-            })
+            for k, val in [
+                ("supplementary", d_supp),
+                ("data_availability", d_data),
+                ("acknowledgments", d_ack),
+                ("conflict_of_interest", d_coi),
+                ("additional_info", d_add),
+            ]:
+                st.session_state.disclaimers[k] = val
+                st.session_state.disclaimers[f"_{k}_raw_ref"] = val
+                st.session_state.disclaimers[f"{k}_typst"] = " \\\n".join(
+                    escape_typst(ln) for ln in val.splitlines()
+                )
             st.success("Дисклеймеры сохранены.")
 
 def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
