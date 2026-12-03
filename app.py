@@ -3809,23 +3809,14 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         lines = [ln.strip() for ln in body.split("\\\n") if ln.strip()]
         if not lines:
             lines = [body.strip()]
-        for idx_l, ln in enumerate(lines):
-            is_first = (idx_l == 0)
-            is_last = (idx_l == len(lines) - 1)
-            top_sp = "4pt" if is_first else "1pt"
-            bot_sp = "6pt" if is_last else "1pt"
-            hdr_part = (
-                f'''#align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
+        joined_lines = " \\\n".join(lines)
+        atoms.append(
+            f'''block(width: 100%, above: 4pt, below: 6pt)[
+  #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
   #v(0.05cm)
-  '''
-                if is_first
-                else ""
-            )
-            atoms.append(
-                f'''block(width: 100%, above: {top_sp}, below: {bot_sp})[
-  {hdr_part}#align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{ln}]]]
+  #align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]
 ]'''
-            )
+        )
 
     if not atoms:
         return ""
