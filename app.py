@@ -3806,10 +3806,27 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     for title, body in sections:
         if not body.strip():
             continue
-        lines = [ln.strip() for ln in body.split("\\\n") if ln.strip()]
-        if not lines:
-            lines = [body.strip()]
-        joined_lines = " \\\n".join(lines)
+        if title == "Additional information":
+            raw_lines = body.strip("\r\n").split("\\\n")
+            fmt_lines = []
+            for ln in raw_lines:
+                clean_ln = ln.rstrip()
+                if not clean_ln.strip():
+                    fmt_lines.append("")
+                else:
+                    m_indent = re.match(r"^([ \t]+)", clean_ln)
+                    if m_indent:
+                        indent_str = m_indent.group(1).replace("\t", "    ")
+                        indent_em = round(len(indent_str) * 0.45, 2)
+                        fmt_lines.append(f"#h({indent_em}em){clean_ln.lstrip(' \t')}")
+                    else:
+                        fmt_lines.append(clean_ln)
+            joined_lines = " \\\n".join(fmt_lines)
+        else:
+            lines = [ln.strip() for ln in body.split("\\\n") if ln.strip()]
+            if not lines:
+                lines = [body.strip()]
+            joined_lines = " \\\n".join(lines)
         atoms.append(
             f'''block(width: 100%, above: 2pt, below: 10pt)[
   #set par(spacing: 5pt)
@@ -4275,8 +4292,11 @@ def proof_markup_to_raw(markup_text: str) -> str:
     s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
     s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
-    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()]
-    return "\n".join(lines).strip()
+    lines = [
+        (re.match(r"^[ \t]*", ln).group(0) + re.sub(r"[ \t]+", " ", ln.lstrip(" \t")).rstrip())
+        for ln in s.splitlines()
+    ]
+    return "\n".join(lines).strip("\r\n")
 
 
 def proof_markup_to_html(markup_text: str) -> str:
@@ -4296,6 +4316,7 @@ def proof_markup_to_html(markup_text: str) -> str:
     s = re.sub(r"__(.+?)__", r"<u>\1</u>", s)
     s = re.sub(r"~~(.+?)~~", r"<s>\1</s>", s)
     s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
+    s = re.sub(r"(?m)^( +)", lambda m: "&nbsp;" * len(m.group(1)), s)
     return s.replace("\n", "<br>")
 
 
