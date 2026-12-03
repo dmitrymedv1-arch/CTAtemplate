@@ -3807,14 +3807,25 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         if not body.strip():
             continue
         if title == "Additional information":
-            raw_lines = body.strip("\r\n").split("\\\n")
+            # Точечная защита от оборванных скобок и лишних \] в конце строк только для Additional information
+            safe_body = re.sub(r'(?:#"]"|\\\])\s*$', "", body.strip("\r\n"))
+            raw_lines = safe_body.split("\\\n")
             while raw_lines and not raw_lines[0].strip():
                 raw_lines.pop(0)
             while raw_lines and not raw_lines[-1].strip():
                 raw_lines.pop()
             fmt_lines = []
             for ln in raw_lines:
-                clean_ln = ln.rstrip()
+                clean_ln = re.sub(r'(?:#"]"|\\\])\s*$', "", ln.rstrip())
+                # Балансируем неэкранированные квадратные скобки внутри каждой строки секции
+                opens = len(re.findall(r"(?<!\\)\[", clean_ln))
+                closes = len(re.findall(r"(?<!\\)\]", clean_ln))
+                if closes > opens:
+                    for _ in range(closes - opens):
+                        clean_ln = re.sub(r"(?<!\\)\](?=[^\]]*$)", "", clean_ln, count=1)
+                elif opens > closes:
+                    clean_ln += "]" * (opens - closes)
+
                 if not clean_ln.strip():
                     fmt_lines.append("")
                 else:
