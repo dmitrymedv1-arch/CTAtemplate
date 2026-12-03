@@ -3811,9 +3811,9 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
             lines = [body.strip()]
         joined_lines = " \\\n".join(lines)
         atoms.append(
-            f'''block(width: 100%, above: 4pt, below: 6pt)[
+            f'''block(width: 100%, above: 2pt, below: 9pt)[
+  #set par(spacing: 2pt)
   #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
-  #v(0.05cm)
   #align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]
 ]'''
         )
@@ -3857,7 +3857,7 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
     }}
     out_flow.push(items.at(i))
   }}
-  columns(2, gutter: 14pt, out_flow.join())
+  columns(2, gutter: 14pt, out_flow.join(parbreak()))
 }}
 '''
 
