@@ -3811,8 +3811,8 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
             lines = [body.strip()]
         joined_lines = " \\\n".join(lines)
         atoms.append(
-            f'''block(width: 100%, above: 2pt, below: 9pt)[
-  #set par(spacing: 2pt)
+            f'''block(width: 100%, above: 2pt, below: 10pt)[
+  #set par(spacing: 5pt)
   #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
   #align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]
 ]'''
