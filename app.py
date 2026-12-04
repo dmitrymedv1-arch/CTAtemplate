@@ -4257,6 +4257,11 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
     s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
     s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', lambda m: f"[{re.sub(r'\\([_#\$*~])', r'\1', m.group(2))}]({m.group(1)})", s)
+    s = re.sub(
+        r'#pad\(left:\s*0\.5cm\)\[#grid\(columns:\s*\(1\.6em,\s*1fr\),\s*gutter:\s*4pt,\s*\[([^\[\]]*)\],\s*\[([^\[\]]*)\]\)\]',
+        r"\1 \2",
+        s,
+    )
     s = re.sub(r"\s*\\\s*\n", "\n", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
     return s
@@ -4296,8 +4301,34 @@ def proof_markup_to_typst(markup_text: str) -> str:
 
     for idx, code in enumerate(tokens):
         s = s.replace(f"\x00TOK{idx}\x00", code)
-    s = re.sub(r"\r?\n", " \\\n", s)
-    return s
+
+    list_item_re = re.compile(
+        r"^[ \t]*((?:\d+[.)]|\d+|(?:\([a-zA-Z0-9]+\)|[a-zA-Z0-9]+\))|[•●▪◦\-–—]))[ \t]+(.+)$"
+    )
+    out_lines = []
+    for raw_ln in s.splitlines():
+        m_li = list_item_re.match(raw_ln)
+        if m_li:
+            marker_typ = m_li.group(1)
+            body_typ = m_li.group(2)
+            out_lines.append(
+                f'#pad(left: 0.5cm)[#grid(columns: (1.6em, 1fr), gutter: 4pt, [{marker_typ}], [{body_typ}])]'
+            )
+        else:
+            out_lines.append(raw_ln)
+
+    # Соединяем строки: после grid-блока перенос в Typst уже есть, между обычными строками ставим " \\\n"
+    result_parts = []
+    for i, ln in enumerate(out_lines):
+        result_parts.append(ln)
+        if i < len(out_lines) - 1:
+            is_curr_grid = ln.startswith("#pad(left: 0.5cm)[#grid(")
+            is_next_grid = out_lines[i + 1].startswith("#pad(left: 0.5cm)[#grid(")
+            if is_curr_grid or is_next_grid:
+                result_parts.append("\n")
+            else:
+                result_parts.append(" \\\n")
+    return "".join(result_parts)
 
 
 def proof_markup_to_raw(markup_text: str) -> str:
@@ -4331,8 +4362,28 @@ def proof_markup_to_html(markup_text: str) -> str:
     s = re.sub(r"__(.+?)__", r"<u>\1</u>", s)
     s = re.sub(r"~~(.+?)~~", r"<s>\1</s>", s)
     s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
-    s = re.sub(r"(?m)^( +)", lambda m: "&nbsp;" * len(m.group(1)), s)
-    return s.replace("\n", "<br>")
+    list_html_re = re.compile(
+        r"^[ \t]*((?:\d+[.)]|\d+|(?:\([a-zA-Z0-9]+\)|[a-zA-Z0-9]+\))|[•●▪◦\-–—]))[ \t]+(.+)$"
+    )
+    html_lines = []
+    for ln in s.splitlines():
+        m_li = list_html_re.match(ln)
+        if m_li:
+            html_lines.append(
+                f"<div style='display:flex;padding-left:1.4em;margin:1px 0;'>"
+                f"<span style='min-width:1.8em;display:inline-block;'>{m_li.group(1)}</span>"
+                f"<span style='flex:1;'>{m_li.group(2)}</span></div>"
+            )
+        else:
+            ln_sp = re.sub(r"^( +)", lambda m: "&nbsp;" * len(m.group(1)), ln)
+            html_lines.append(ln_sp)
+
+    out_html = []
+    for i, item in enumerate(html_lines):
+        out_html.append(item)
+        if i < len(html_lines) - 1 and not item.startswith("<div "):
+            out_html.append("<br>")
+    return "".join(out_html)
 
 
 def _get_proof_original_markup(target_id: str) -> str:
@@ -5554,6 +5605,12 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('_{{', '}}', '2')">X<sub>2</sub> Нижн.</button>
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
                   <button class="pbtn" onmousedown="event.preventDefault(); wrapLink()">🔗 Ссылка</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('bullet')">• Маркер</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('dash')">– Тире</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_plain')">1 Список</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_dot')">1. Список</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_paren')">1) Список</button>
+                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('alpha_paren')">(a) Список</button>
                 </div>
                 <script>
                   function _applyTaValue(ta, newVal, newPos) {{
@@ -5602,9 +5659,47 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
                     const newPos = start + inserted.length;
                     _applyTaValue(ta, newVal, newPos);
                   }}
+
+                  function formatList(kind) {{
+                    const pDoc = window.parent.document;
+                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                    if (!ta) return;
+                    const val = ta.value;
+                    const start = ta.selectionStart;
+                    const end = ta.selectionEnd;
+
+                    const lineStart = val.lastIndexOf('\\n', start - 1) + 1;
+                    let lineEnd = val.indexOf('\\n', end);
+                    if (lineEnd === -1) lineEnd = val.length;
+
+                    const block = val.substring(lineStart, lineEnd);
+                    const lines = block.split('\\n');
+                    const stripRe = /^[ \\t]*(?:\\d+[.)]|\\d+|\\([a-zA-Z0-9]+\\)|[a-zA-Z0-9]+\\)|[•●▪◦\\-–—])[ \\t]+/;
+
+                    let counter = 1;
+                    const newLines = lines.map((ln) => {{
+                      if (!ln.trim()) return ln;
+                      const clean = ln.replace(stripRe, '');
+                      let prefix = '• ';
+                      if (kind === 'dash') prefix = '– ';
+                      else if (kind === 'num_plain') prefix = counter + ' ';
+                      else if (kind === 'num_dot') prefix = counter + '. ';
+                      else if (kind === 'num_paren') prefix = counter + ') ';
+                      else if (kind === 'alpha_paren') {{
+                        const ch = String.fromCharCode(96 + ((counter - 1) % 26) + 1);
+                        prefix = '(' + ch + ') ';
+                      }}
+                      counter += 1;
+                      return prefix + clean;
+                    }});
+
+                    const replaced = newLines.join('\\n');
+                    const newVal = val.substring(0, lineStart) + replaced + val.substring(lineEnd);
+                    _applyTaValue(ta, newVal, lineStart + replaced.length);
+                  }}
                 </script>
                 """,
-                height=44,
+                height=78,
             )
 
         st.text_area(aria_id, key=ta_key, height=130, label_visibility="collapsed")
