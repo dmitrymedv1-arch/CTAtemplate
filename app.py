@@ -2720,7 +2720,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     return f'''
 #text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
 #v(0.2cm)
-#text(size: 10pt)[{" ".join(author_chunks)}]
+#par(justify: false)[#text(size: 10pt)[{" ".join(author_chunks)}]]
 #v(0.15cm)
 #text(size: 8pt)[
 {" \\\n".join(aff_lines)}
