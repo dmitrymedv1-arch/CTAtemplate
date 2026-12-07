@@ -4006,7 +4006,7 @@ def render_typst_body_and_headings(
             if eq_mode == "image":
                 img_p = b.get("eq_img_path", "")
                 if img_p and os.path.exists(img_p):
-                    eq_body = f'#image("{img_p}", width: 100%, fit: "contain")'
+                    eq_body = f'#image("{img_p}", width: 100%)'
                 else:
                     eq_body = f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) IMAGE MISSING]]'
             elif eq_mode == "text":
