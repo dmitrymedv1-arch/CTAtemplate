@@ -4005,8 +4005,10 @@ def render_typst_body_and_headings(
 
             if eq_mode == "image":
                 img_p = b.get("eq_img_path", "")
+                default_eq_w = 8.0 if is_two_col else 12.0
+                eq_w = float(b.get("eq_width_cm", default_eq_w))
                 if img_p and os.path.exists(img_p):
-                    eq_body = f'#image("{img_p}", width: 100%)'
+                    eq_body = f'#image("{img_p}", width: {eq_w:.1f}cm)'
                 else:
                     eq_body = f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) IMAGE MISSING]]'
             elif eq_mode == "text":
@@ -5994,11 +5996,25 @@ def render_tab_media_and_tables():
                             eq_to_delete_id = b["id"]
 
                 if mode == "image":
-                    b["eq_num_in_img"] = st.checkbox(
-                        "Номер уже внутри рисунка (не дублировать справа)",
-                        value=bool(b.get("eq_num_in_img", False)),
-                        key=f"eq_ni_{b['id']}",
-                    )
+                    ic1, ic2 = st.columns([1.4, 2.6])
+                    default_eq_w = 8.0 if is_two_col else 12.0
+                    curr_eq_w = min(18.0, max(4.0, float(b.get("eq_width_cm", default_eq_w))))
+                    b["eq_width_cm"] = round(float(ic1.number_input(
+                        "Ширина схемы (см)",
+                        min_value=4.0,
+                        max_value=18.0,
+                        value=curr_eq_w,
+                        step=0.5,
+                        format="%.1f",
+                        key=f"eq_w_{b['id']}",
+                    )), 1)
+                    with ic2:
+                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        b["eq_num_in_img"] = st.checkbox(
+                            "Номер уже внутри рисунка (не дублировать справа)",
+                            value=bool(b.get("eq_num_in_img", False)),
+                            key=f"eq_ni_{b['id']}",
+                        )
                     img_p = b.get("eq_img_path", "")
                     if img_p and os.path.exists(img_p):
                         st.image(img_p, width=420)
