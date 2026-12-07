@@ -4450,7 +4450,6 @@ def diagnose_typst_syntax_error(typst_source: str, raw_exc: Exception) -> str:
     err_full = str(raw_exc)
     lines = typst_source.splitlines()
 
-    # 1. Ищем координаты вида _temp_build.typ:245:12 в сообщении компилятора Typst
     m_loc = re.search(r"_temp_build\.typ:(\d+):(\d+)", err_full)
     if m_loc:
         err_line = int(m_loc.group(1))
@@ -4467,8 +4466,6 @@ def diagnose_typst_syntax_error(typst_source: str, raw_exc: Exception) -> str:
             f"Контекст в сгенерированном коде Typst:\n{snippet}"
         )
 
-    # 2. Если компилятор вернул краткую ошибку без номера строки (например, просто 'unclosed delimiter'),
-    #    прогоняем собственный стековый сканер скобок с учётом строковых литералов "..."
     pairs = {"[": "]", "(": ")", "{": "}"}
     closing_to_open = {v: k for k, v in pairs.items()}
     stack: list[tuple[str, int, int, str]] = []
@@ -4493,6 +4490,9 @@ def diagnose_typst_syntax_error(typst_source: str, raw_exc: Exception) -> str:
                 stack.append((ch, line_no, col_no, line_txt))
             elif ch in closing_to_open:
                 expected_open = closing_to_open[ch]
+                # Одиночная ')' в обычном тексте (например '1)' или 'a)') внутри блока '[...]' допустима в Typst
+                if ch == ")" and (not stack or stack[-1][0] != "("):
+                    continue
                 if not stack:
                     lo = max(1, line_no - 2)
                     hi = min(len(lines), line_no + 2)
