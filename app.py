@@ -150,7 +150,20 @@ def eq_label_to_typst_id(lbl: str) -> str:
     return f"eq-{safe}"
 
 
-def _extract_embedded_image_from_paragraph(paragraph, eq_idx: int) -> tuple[bool, str]:
+def _get_image_px_info(img_path: str) -> str:
+    if not img_path or not os.path.exists(img_path):
+        return ""
+    if img_path.lower().endswith(".svg"):
+        return "SVG"
+    try:
+        with Image.open(img_path) as im:
+            w, h = im.size
+            return f"{w}×{h} px"
+    except Exception:
+        return ""
+
+
+def _extract_embedded_image_from_paragraph(paragraph, file_stem: str) -> tuple[bool, str]:
     """Извлекает картинку из w:object (DrawCad/ChemDraw) или w:drawing/w:pict и сохраняет в TEMP_ASSETS_DIR."""
     rels = paragraph.part.rels
     r_id = None
@@ -194,12 +207,12 @@ def _extract_embedded_image_from_paragraph(paragraph, eq_idx: int) -> tuple[bool
         png_bytes = _convert_formula_preview_to_png(part.blob, ext)
         os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
         if png_bytes:
-            out_path = os.path.join(TEMP_ASSETS_DIR, f"eq_img_{eq_idx}.png").replace("\\", "/")
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.png").replace("\\", "/")
             with open(out_path, "wb") as f:
                 f.write(png_bytes)
             return True, out_path
         if ext.lower() in (".png", ".jpg", ".jpeg", ".svg"):
-            out_path = os.path.join(TEMP_ASSETS_DIR, f"eq_img_{eq_idx}{ext.lower()}").replace("\\", "/")
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}{ext.lower()}").replace("\\", "/")
             with open(out_path, "wb") as f:
                 f.write(part.blob)
             return True, out_path
@@ -1425,13 +1438,16 @@ def auto_detect_role(text: str, style_name: str) -> str:
 def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     footnotes_map = extract_docx_footnotes(file_bytes)
     document = docx.Document(io.BytesIO(file_bytes))
+    paragraphs = document.paragraphs
     blocks = []
     idx = 1
     eq_auto_num = 1
+    media_auto_num = 1
     in_references = False
     math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+    pending_caption_images: dict[int, str] = {}
 
-    for p in document.paragraphs:
+    for p_idx, p in enumerate(paragraphs):
         rels = p.part.rels
         omaths = p._p.findall(f".//{math_ns}oMath")
         obj_els = p._p.findall(f".//{qn('w:object')}")
@@ -1471,11 +1487,11 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             idx += 1
             continue
 
-        # Обнаружение DrawCad / ChemDraw / встроенных картинок реакций
-        if not raw or eq_num_match:
-            has_img, saved_img_path = _extract_embedded_image_from_paragraph(p, eq_auto_num)
+        # 1. DrawCad / ChemDraw + номер (...) в той же строке -> Equation (image)
+        if eq_num_match:
+            has_img, saved_img_path = _extract_embedded_image_from_paragraph(p, f"eq_img_{eq_auto_num}")
             if has_img:
-                eq_label = normalize_eq_label(eq_num_match.group(1)) if eq_num_match else str(eq_auto_num)
+                eq_label = normalize_eq_label(eq_num_match.group(1))
                 blocks.append({
                     "id": idx,
                     "role": "Equation",
@@ -1485,7 +1501,7 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
                     "latex": "",
                     "eq_label": eq_label,
                     "eq_full_width": False,
-                    "eq_num_in_img": not bool(eq_num_match),
+                    "eq_num_in_img": False,
                     "eq_img_path": saved_img_path,
                     "math_failed": not bool(saved_img_path),
                     "img_b64": "",
@@ -1496,7 +1512,29 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
                 idx += 1
                 continue
 
+        # 2. Пустой абзац с картинкой -> проверяем следующий абзац (или через один пустой) на Figure/Scheme caption
         if not raw and not omaths and not mt_found:
+            target_cap_idx = None
+            for offset in (1, 2):
+                cand_idx = p_idx + offset
+                if cand_idx >= len(paragraphs):
+                    break
+                cand_raw = paragraphs[cand_idx].text.strip()
+                if not cand_raw:
+                    continue
+                cand_role = auto_detect_role(
+                    cand_raw,
+                    paragraphs[cand_idx].style.name if paragraphs[cand_idx].style else "",
+                )
+                if cand_role in ("Figure caption", "Scheme caption"):
+                    target_cap_idx = cand_idx
+                break
+
+            if target_cap_idx is not None:
+                has_img, saved_img_path = _extract_embedded_image_from_paragraph(p, f"docx_media_{media_auto_num}")
+                if has_img and saved_img_path:
+                    pending_caption_images[target_cap_idx] = saved_img_path
+                    media_auto_num += 1
             continue
 
         role = auto_detect_role(raw, p.style.name if p.style else "")
@@ -1543,6 +1581,15 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             "inline_maths": inline_maths,
             "footnotes": para_footnotes,
         }
+        if role in ("Figure caption", "Scheme caption"):
+            if p_idx in pending_caption_images:
+                block_item["extracted_img_path"] = pending_caption_images[p_idx]
+            else:
+                has_img, saved_img_path = _extract_embedded_image_from_paragraph(p, f"docx_media_{media_auto_num}")
+                if has_img and saved_img_path:
+                    block_item["extracted_img_path"] = saved_img_path
+                    media_auto_num += 1
+
         if role == "Equation":
             block_item["eq_mode"] = "latex"
             block_item["latex"] = raw
@@ -1813,6 +1860,7 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
         typ_src = b.get("typst_text", "").strip()
         cap_typst = _strip_caption_prefix_typst(typ_src, prefix_re) if typ_src else escape_typst(cap_text)
         inl_maths = copy.deepcopy(b.get("inline_maths", []))
+        ext_img = b.get("extracted_img_path", "")
 
         if target_role in ("Figure caption", "Scheme caption"):
             while len(target_list) <= slot_idx:
@@ -1821,11 +1869,15 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
                     "width_cm": default_w,
                     "position": "top",
                     "caption": "",
+                    "auto_extracted": False,
                 })
             target_list[slot_idx]["caption"] = cap_text
             target_list[slot_idx]["_caption_raw_ref"] = cap_text
             target_list[slot_idx]["caption_typst"] = cap_typst
             target_list[slot_idx]["inline_maths"] = inl_maths
+            if ext_img and os.path.exists(ext_img) and not target_list[slot_idx].get("path"):
+                target_list[slot_idx]["path"] = ext_img
+                target_list[slot_idx]["auto_extracted"] = True
             updated += 1
         elif target_role == "Table caption":
             if slot_idx < len(target_list):
@@ -5395,17 +5447,22 @@ def _attach_uploaded_media_batch(files: list, target_list: list[dict], width_cm:
             warnings.append(f"{f.name}: разрешение {dpi_val} dpi (рекомендуется ≥ 300 dpi).")
         path = save_uploaded_asset(f)
 
-        empty_slot = next((item for item in target_list if not item.get("path")), None)
-        if empty_slot is not None:
-            empty_slot["path"] = path
-            empty_slot["width_cm"] = round(float(width_cm), 1)
-            empty_slot["position"] = position
+        slot = next((item for item in target_list if not item.get("path")), None)
+        if slot is None:
+            slot = next((item for item in target_list if item.get("auto_extracted")), None)
+
+        if slot is not None:
+            slot["path"] = path
+            slot["width_cm"] = round(float(width_cm), 1)
+            slot["position"] = position
+            slot["auto_extracted"] = False
         else:
             target_list.append({
                 "path": path,
                 "width_cm": round(float(width_cm), 1),
                 "position": position,
                 "caption": "",
+                "auto_extracted": False,
             })
         added_count += 1
 
@@ -5420,7 +5477,7 @@ def render_tab_media_and_tables():
     with st.form("form_add_figure"):
         st.subheader("Добавить рисунки (поддерживается пакетная загрузка)")
         fig_files = st.file_uploader(
-            "Файлы (PNG/JPG/SVG) — можно выбрать сразу несколько, они автоматически привяжутся к подписям с вкладки 2",
+            "Файлы (PNG/JPG/SVG) — можно выбрать сразу несколько, они автоматически привяжутся к подписям с вкладки 2 (или заменят автоизвлечённые из .docx)",
             type=["png", "jpg", "jpeg", "svg"],
             accept_multiple_files=True,
         )
@@ -5442,15 +5499,32 @@ def render_tab_media_and_tables():
         n_figs = len(st.session_state.figures)
 
         for idx, fig in enumerate(st.session_state.figures):
-            c_thumb, c1, c2, c3, c_act = st.columns([0.9, 2.8, 1.1, 1.1, 1.2])
+            c_thumb, c1, c2, c3, c_act = st.columns([1.0, 2.7, 1.1, 1.1, 1.2])
             with c_thumb:
                 if fig.get("path") and os.path.exists(fig["path"]):
                     st.image(fig["path"], caption=f"Fig {idx + 1}", use_container_width=True)
+                    px_info = _get_image_px_info(fig["path"])
+                    if fig.get("auto_extracted"):
+                        st.caption(f"Извлечено из .docx ({px_info}) — можно использовать")
+                    elif px_info:
+                        st.caption(f"Файл: {px_info}")
+                    repl_up = st.file_uploader(
+                        f"Заменить Fig {idx + 1}",
+                        type=["png", "jpg", "jpeg", "svg"],
+                        key=f"repl_fig_up_{idx}",
+                        label_visibility="collapsed",
+                    )
+                    if repl_up is not None and st.session_state.get(f"last_repl_fig_{idx}") != repl_up.file_id:
+                        fig["path"] = save_uploaded_asset(repl_up)
+                        fig["auto_extracted"] = False
+                        st.session_state[f"last_repl_fig_{idx}"] = repl_up.file_id
+                        st.rerun()
                 else:
                     st.warning(f"Fig {idx + 1}: нет файла")
                     single_up = st.file_uploader(f"Загрузить Fig {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_fig_up_{idx}", label_visibility="collapsed")
                     if single_up is not None:
                         fig["path"] = save_uploaded_asset(single_up)
+                        fig["auto_extracted"] = False
                         st.rerun()
 
             fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig.get("caption", ""), key=f"fc_{idx}")
@@ -5527,15 +5601,32 @@ def render_tab_media_and_tables():
             n_schs = len(st.session_state.schemes)
 
             for idx, sch in enumerate(st.session_state.schemes):
-                c_thumb, c1, c2, c3, c_act = st.columns([0.9, 2.8, 1.1, 1.1, 1.2])
+                c_thumb, c1, c2, c3, c_act = st.columns([1.0, 2.7, 1.1, 1.1, 1.2])
                 with c_thumb:
                     if sch.get("path") and os.path.exists(sch["path"]):
                         st.image(sch["path"], caption=f"Sch {idx + 1}", use_container_width=True)
+                        px_info = _get_image_px_info(sch["path"])
+                        if sch.get("auto_extracted"):
+                            st.caption(f"Извлечено из .docx ({px_info}) — можно использовать")
+                        elif px_info:
+                            st.caption(f"Файл: {px_info}")
+                        repl_s_up = st.file_uploader(
+                            f"Заменить Sch {idx + 1}",
+                            type=["png", "jpg", "jpeg", "svg"],
+                            key=f"repl_sch_up_{idx}",
+                            label_visibility="collapsed",
+                        )
+                        if repl_s_up is not None and st.session_state.get(f"last_repl_sch_{idx}") != repl_s_up.file_id:
+                            sch["path"] = save_uploaded_asset(repl_s_up)
+                            sch["auto_extracted"] = False
+                            st.session_state[f"last_repl_sch_{idx}"] = repl_s_up.file_id
+                            st.rerun()
                     else:
                         st.warning(f"Sch {idx + 1}: нет файла")
                         single_s_up = st.file_uploader(f"Загрузить Sch {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_sch_up_{idx}", label_visibility="collapsed")
                         if single_s_up is not None:
                             sch["path"] = save_uploaded_asset(single_s_up)
+                            sch["auto_extracted"] = False
                             st.rerun()
 
                 sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch.get("caption", ""), key=f"sc_{idx}")
@@ -5730,12 +5821,14 @@ def render_tab_media_and_tables():
         eq_modes_map = {"LaTeX": "latex", "Изображение (DrawCad / ChemDraw)": "image", "Текст": "text"}
         eq_modes_rev = {v: k for k, v in eq_modes_map.items()}
         eq_mode_labels = list(eq_modes_map.keys())
+        eq_to_delete_id = None
+        eq_to_fig_id = None
 
         for i, b in enumerate(eq_blocks):
             lbl_val = normalize_eq_label(b.get("eq_label", i + 1))
             curr_mode = b.get("eq_mode", "latex")
             with st.container(border=True):
-                h1, h2, h3 = st.columns([1.2, 2.2, 1.8])
+                h1, h2, h3, h4 = st.columns([1.1, 2.0, 1.5, 1.0])
                 b["eq_label"] = normalize_eq_label(
                     h1.text_input("Номер (1, 5a, 5.1, 5')", value=lbl_val, key=f"eq_lbl_{b['id']}")
                 )
@@ -5755,6 +5848,17 @@ def render_tab_media_and_tables():
                         key=f"eq_fw_{b['id']}",
                         disabled=not is_two_col,
                     )
+                with h4:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    act_cols = st.columns(2 if mode == "image" else 1)
+                    if mode == "image":
+                        if act_cols[0].button("🖼️", key=f"eq_to_fig_{b['id']}", help="Перенести картинку в Рисунки и убрать из уравнений"):
+                            eq_to_fig_id = b["id"]
+                        if act_cols[1].button("🗑️", key=f"eq_del_{b['id']}", help="Удалить из уравнений (перевести в Ignore)"):
+                            eq_to_delete_id = b["id"]
+                    else:
+                        if act_cols[0].button("🗑️", key=f"eq_del_{b['id']}", help="Удалить из уравнений (перевести в Ignore)"):
+                            eq_to_delete_id = b["id"]
 
                 if mode == "image":
                     b["eq_num_in_img"] = st.checkbox(
@@ -5801,6 +5905,32 @@ def render_tab_media_and_tables():
                     b["math_failed"] = not bool(b["latex"].strip())
                     if b["latex"].strip():
                         st.latex(b["latex"])
+
+        if eq_to_fig_id is not None:
+            target_b = next((x for x in st.session_state.parsed_blocks if x["id"] == eq_to_fig_id), None)
+            if target_b:
+                img_p = target_b.get("eq_img_path", "")
+                if img_p and os.path.exists(img_p):
+                    empty_slot = next((item for item in st.session_state.figures if not item.get("path")), None)
+                    if empty_slot is not None:
+                        empty_slot["path"] = img_p
+                        empty_slot["auto_extracted"] = True
+                    else:
+                        st.session_state.figures.append({
+                            "path": img_p,
+                            "width_cm": default_fig_w,
+                            "position": "top",
+                            "caption": "",
+                            "auto_extracted": True,
+                        })
+                target_b["role"] = "Ignore"
+            st.rerun()
+
+        if eq_to_delete_id is not None:
+            target_b = next((x for x in st.session_state.parsed_blocks if x["id"] == eq_to_delete_id), None)
+            if target_b:
+                target_b["role"] = "Ignore"
+            st.rerun()
     else:
         st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 2 или загрузите .docx с формулами Word/MathType/DrawCad.")
 
