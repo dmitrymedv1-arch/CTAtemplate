@@ -626,6 +626,7 @@ def escape_typst(text: str) -> str:
         return ""
     for ch in ("\\", "#", "$", "*", "_", "`", "<", ">", "@", "[", "]", "~", "{", "}"):
         text = text.replace(ch, "\\" + ch)
+    text = text.replace("//", r"\/\/")
     return convert_unicode_scripts_to_typst(text)
 
 
@@ -5771,8 +5772,13 @@ def render_tab_media_and_tables():
     if st.session_state.tables:
         st.divider()
         st.subheader("Таблицы из документа")
+        del_tbl_idx = None
         for idx, tbl in enumerate(st.session_state.tables):
-            st.markdown(f"**Table {idx + 1}**")
+            tc_hdr, tc_del = st.columns([6, 1])
+            tc_hdr.markdown(f"**Table {idx + 1}**")
+            if tc_del.button("🗑️ Удалить", key=f"del_tbl_{idx}", help=f"Удалить Table {idx + 1}"):
+                del_tbl_idx = idx
+
             tbl_rows = tbl.get("raw_rows") or tbl.get("rows") or []
             has_many_rows = len(tbl_rows) > 6
             if has_many_rows:
@@ -5846,6 +5852,10 @@ def render_tab_media_and_tables():
                         tbl["raw_rows"] = new_raw
                         tbl["rows"] = new_typ
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
+
+        if del_tbl_idx is not None:
+            st.session_state.tables.pop(del_tbl_idx)
+            st.rerun()
 
     st.divider()
     st.subheader("Редактор уравнений (MathLive + автоопределённые формулы из .docx)")
@@ -6082,7 +6092,6 @@ def render_tab_media_and_tables():
 
         if st.session_state.pdf_bytes:
             render_pdf_context_pages(st.session_state.pdf_bytes, f"{chosen_item} •")
-
 
 def render_tab_disclaimers():
     credit_pairs = aggregate_credit_from_authors(st.session_state.authors)
