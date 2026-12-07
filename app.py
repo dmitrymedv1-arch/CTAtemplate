@@ -1057,19 +1057,49 @@ def convert_docx_via_libreoffice(file_bytes: bytes) -> bytes | None:
     return None
 
 
+def _trim_image_whitespace(png_bytes: bytes, pad: int = 6) -> bytes:
+    """Обрезает лишние белые и прозрачные поля вокруг формул/схем."""
+    try:
+        from PIL import ImageChops
+        with Image.open(io.BytesIO(png_bytes)) as im:
+            rgba = im.convert("RGBA")
+            # Накладываем на белый фон, чтобы одинаково обработать и прозрачность, и белые поля LibreOffice
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[3])
+            diff = ImageChops.difference(bg, Image.new("RGB", bg.size, (255, 255, 255)))
+            # Порог отсекает едва заметный шум сжатия/антиалиасинга у краёв листа
+            mask = diff.convert("L").point(lambda x: 255 if x > 12 else 0)
+            bbox = mask.getbbox()
+            if not bbox:
+                return png_bytes
+            x0 = max(0, bbox[0] - pad)
+            y0 = max(0, bbox[1] - pad)
+            x1 = min(rgba.width, bbox[2] + pad)
+            y1 = min(rgba.height, bbox[3] + pad)
+            cropped = rgba.crop((x0, y0, x1, y1))
+            out = io.BytesIO()
+            cropped.save(out, format="PNG", optimize=True)
+            return out.getvalue()
+    except Exception:
+        return png_bytes
+
+
 def _convert_formula_preview_to_png(img_bytes: bytes, ext: str) -> bytes | None:
     ext = ext.lower().lstrip(".")
-    if ext == "png":
-        return img_bytes
-    try:
-        with Image.open(io.BytesIO(img_bytes)) as im:
-            buf = io.BytesIO()
-            im.convert("RGBA").save(buf, format="PNG")
-            return buf.getvalue()
-    except Exception:
-        pass
+    png_bytes = None
 
-    if SOFFICE_PATH and ext in ("wmf", "emf"):
+    if ext == "png":
+        png_bytes = img_bytes
+    else:
+        try:
+            with Image.open(io.BytesIO(img_bytes)) as im:
+                buf = io.BytesIO()
+                im.convert("RGBA").save(buf, format="PNG")
+                png_bytes = buf.getvalue()
+        except Exception:
+            png_bytes = None
+
+    if png_bytes is None and SOFFICE_PATH and ext in ("wmf", "emf"):
         try:
             with tempfile.TemporaryDirectory() as tmpdir:
                 in_path = os.path.join(tmpdir, f"eq.{ext}")
@@ -1085,10 +1115,11 @@ def _convert_formula_preview_to_png(img_bytes: bytes, ext: str) -> bytes | None:
                 out_path = os.path.join(tmpdir, "eq.png")
                 if os.path.exists(out_path):
                     with open(out_path, "rb") as f:
-                        return f.read()
+                        png_bytes = f.read()
         except Exception:
-            pass
-    return None
+            return None
+
+    return _trim_image_whitespace(png_bytes) if png_bytes else None
 
 
 def ocr_formula_from_b64(img_b64: str) -> str:
