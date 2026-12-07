@@ -4445,6 +4445,96 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
         doc.close()
     return pdf_bytes
 
+def diagnose_typst_syntax_error(typst_source: str, raw_exc: Exception) -> str:
+    """Извлекает точную строку и контекст ошибки из исключения Typst + проверяет баланс скобок."""
+    err_full = str(raw_exc)
+    lines = typst_source.splitlines()
+
+    # 1. Ищем координаты вида _temp_build.typ:245:12 в сообщении компилятора Typst
+    m_loc = re.search(r"_temp_build\.typ:(\d+):(\d+)", err_full)
+    if m_loc:
+        err_line = int(m_loc.group(1))
+        err_col = int(m_loc.group(2))
+        lo = max(1, err_line - 3)
+        hi = min(len(lines), err_line + 3)
+        snippet = "\n".join(
+            f"{'>>>' if ln == err_line else '   '} {ln:4d} | {lines[ln - 1]}"
+            for ln in range(lo, hi + 1)
+        )
+        return (
+            f"Ошибка компиляции Typst в строке {err_line}, столбец {err_col}:\n"
+            f"{err_full.strip()}\n\n"
+            f"Контекст в сгенерированном коде Typst:\n{snippet}"
+        )
+
+    # 2. Если компилятор вернул краткую ошибку без номера строки (например, просто 'unclosed delimiter'),
+    #    прогоняем собственный стековый сканер скобок с учётом строковых литералов "..."
+    pairs = {"[": "]", "(": ")", "{": "}"}
+    closing_to_open = {v: k for k, v in pairs.items()}
+    stack: list[tuple[str, int, int, str]] = []
+    in_string = False
+    escape_next = False
+
+    for line_no, line_txt in enumerate(lines, start=1):
+        for col_no, ch in enumerate(line_txt, start=1):
+            if escape_next:
+                escape_next = False
+                continue
+            if ch == "\\":
+                escape_next = True
+                continue
+            if ch == '"':
+                in_string = not in_string
+                continue
+            if in_string:
+                continue
+
+            if ch in pairs:
+                stack.append((ch, line_no, col_no, line_txt))
+            elif ch in closing_to_open:
+                expected_open = closing_to_open[ch]
+                if not stack:
+                    lo = max(1, line_no - 2)
+                    hi = min(len(lines), line_no + 2)
+                    snippet = "\n".join(
+                        f"{'>>>' if ln == line_no else '   '} {ln:4d} | {lines[ln - 1]}"
+                        for ln in range(lo, hi + 1)
+                    )
+                    return (
+                        f"Лишняя закрывающая скобка '{ch}' в строке {line_no}, столбец {col_no}:\n\n"
+                        f"{snippet}"
+                    )
+                top_ch, top_ln, top_col, _ = stack.pop()
+                if top_ch != expected_open:
+                    lo = max(1, min(top_ln, line_no) - 2)
+                    hi = min(len(lines), max(top_ln, line_no) + 2)
+                    snippet = "\n".join(
+                        f"{'>>>' if ln in (top_ln, line_no) else '   '} {ln:4d} | {lines[ln - 1]}"
+                        for ln in range(lo, hi + 1)
+                    )
+                    return (
+                        f"Несовпадение скобок: '{top_ch}' (строка {top_ln}, стлб. {top_col}) "
+                        f"закрывается скобкой '{ch}' (строка {line_no}, стлб. {col_no}):\n\n"
+                        f"{snippet}"
+                    )
+
+    if in_string:
+        return f"Незакрытая кавычка '\"' в коде Typst.\nИсходная ошибка: {err_full}"
+
+    if stack:
+        unclosed_ch, u_ln, u_col, _ = stack[-1]
+        lo = max(1, u_ln - 2)
+        hi = min(len(lines), u_ln + 3)
+        snippet = "\n".join(
+            f"{'>>>' if ln == u_ln else '   '} {ln:4d} | {lines[ln - 1]}"
+            for ln in range(lo, hi + 1)
+        )
+        return (
+            f"Незакрытый разделитель '{unclosed_ch}', открытый в строке {u_ln}, столбец {u_col}:\n\n"
+            f"{snippet}"
+        )
+
+    return f"Ошибка компиляции Typst:\n{err_full}"
 
 def run_build_and_diagnostics() -> tuple[bool, str]:
     st.session_state.diagnostics = run_document_diagnostics(
@@ -4469,11 +4559,13 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
     st.session_state.typst_source = clean_typ
     try:
         st.session_state.pdf_bytes = compile_typst_to_pdf(clean_typ)
+        st.session_state.typst_compile_error = ""
         return True, "PDF успешно собран!"
     except Exception as e:
-        err_lines = [line for line in str(e).splitlines() if line.strip()][:8]
-        return False, "Ошибка компиляции Typst:\n" + "\n".join(err_lines)
-
+        st.session_state.pdf_bytes = None
+        detailed_err = diagnose_typst_syntax_error(clean_typ, e)
+        st.session_state.typst_compile_error = detailed_err
+        return False, detailed_err
 
 def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
     if not HAS_PYMUPDF:
@@ -6397,6 +6489,10 @@ def render_tab_preview_and_export():
                 st.warning(msg)
             else:
                 st.success(msg)
+
+    if st.session_state.get("typst_compile_error"):
+        st.subheader("Диагностика ошибки компиляции Typst")
+        st.code(st.session_state.typst_compile_error, language="text")
 
     if st.session_state.pdf_bytes:
         st.download_button(
