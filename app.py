@@ -126,6 +126,86 @@ UNICODE_TO_LATEX = {
 
 SCHEME_MENTION_RE = re.compile(r"\b(?:Schemes?|Схем[аы]?)\s+(?:S?\d+)\b", re.IGNORECASE)
 
+EQ_NUM_TOKEN_PAT = r"\d+(?:[a-zа-яё]|\.\d+|'{1,3}|′{1,3}|″)?"
+EQ_NUM_ONLY_RE = re.compile(rf"^[.,;:\s]*\(({EQ_NUM_TOKEN_PAT})\)[.,;:\s]*$")
+EQ_TRAILING_NUM_RE = re.compile(rf"\s*\(({EQ_NUM_TOKEN_PAT})\)\s*$")
+EQ_MATH_MARKER_RE = re.compile(r"[=→←↔⇌±∓×÷≤≥≠≈Δ∆∑∫∏\t]|\s{2,}\(")
+
+_CYR_TO_LAT_EQ = str.maketrans({
+    "а": "a", "б": "b", "в": "b", "с": "c", "д": "d", "е": "e",
+    "А": "a", "Б": "b", "В": "b", "С": "c", "Д": "d", "Е": "e",
+})
+
+
+def normalize_eq_label(raw_lbl: str) -> str:
+    s = str(raw_lbl or "").strip()
+    s = s.replace("″", "''").replace("′", "'").translate(_CYR_TO_LAT_EQ)
+    return s
+
+
+def eq_label_to_typst_id(lbl: str) -> str:
+    norm = normalize_eq_label(lbl)
+    safe = norm.replace("'", "p")
+    safe = re.sub(r"[^a-zA-Z0-9._-]", "_", safe)
+    return f"eq-{safe}"
+
+
+def _extract_embedded_image_from_paragraph(paragraph, eq_idx: int) -> tuple[bool, str]:
+    """Извлекает картинку из w:object (DrawCad/ChemDraw) или w:drawing/w:pict и сохраняет в TEMP_ASSETS_DIR."""
+    rels = paragraph.part.rels
+    r_id = None
+
+    # 1. Не-MathType OLE-объекты (ChemDraw, DrawCad, ChemSketch и т.д.)
+    for obj_el in paragraph._p.findall(f".//{qn('w:object')}"):
+        ole_el = obj_el.find(".//{urn:schemas-microsoft-com:office:office}OLEObject")
+        if ole_el is not None:
+            prog_id = (ole_el.get("ProgID") or "").lower()
+            if "equation" in prog_id or "mathtype" in prog_id:
+                continue
+        img_el = obj_el.find(".//{urn:schemas-microsoft-com:vml}imagedata")
+        if img_el is not None:
+            r_id = img_el.get(qn("r:id"))
+            if r_id:
+                break
+
+    # 2. Встроенные рисунки DrawingML (w:drawing -> a:blip)
+    if not r_id:
+        blip = paragraph._p.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}blip")
+        if blip is not None:
+            r_id = blip.get(qn("r:embed"))
+
+    # 3. Устаревшие VML-картинки (w:pict -> v:imagedata)
+    if not r_id:
+        pict = paragraph._p.find(f".//{qn('w:pict')}")
+        if pict is not None:
+            img_el = pict.find(".//{urn:schemas-microsoft-com:vml}imagedata")
+            if img_el is not None:
+                r_id = img_el.get(qn("r:id"))
+
+    if not r_id:
+        return False, ""
+
+    if r_id not in rels:
+        return True, ""
+
+    try:
+        part = rels[r_id].target_part
+        ext = os.path.splitext(str(part.partname))[1] or ".png"
+        png_bytes = _convert_formula_preview_to_png(part.blob, ext)
+        os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
+        if png_bytes:
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"eq_img_{eq_idx}.png").replace("\\", "/")
+            with open(out_path, "wb") as f:
+                f.write(png_bytes)
+            return True, out_path
+        if ext.lower() in (".png", ".jpg", ".jpeg", ".svg"):
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"eq_img_{eq_idx}{ext.lower()}").replace("\\", "/")
+            with open(out_path, "wb") as f:
+                f.write(part.blob)
+            return True, out_path
+    except Exception:
+        pass
+    return True, ""
 
 def init_session_state():
     if "theme" not in st.session_state:
@@ -277,6 +357,7 @@ def export_project_zip() -> bytes:
     buf = io.BytesIO()
     figures_copy = copy.deepcopy(st.session_state.figures)
     schemes_copy = copy.deepcopy(st.session_state.schemes)
+    blocks_copy = copy.deepcopy(st.session_state.parsed_blocks)
 
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for idx, fig in enumerate(figures_copy):
@@ -303,6 +384,19 @@ def export_project_zip() -> bytes:
             else:
                 sch["zip_media_path"] = ""
 
+        for b in blocks_copy:
+            if b.get("role") == "Equation":
+                p = b.get("eq_img_path", "")
+                if p and os.path.exists(p):
+                    ext = os.path.splitext(p)[1] or ".png"
+                    arc_name = f"media/eq_{b['id']}_{os.path.basename(p)}"
+                    if not arc_name.lower().endswith(ext.lower()):
+                        arc_name += ext
+                    zf.write(p, arcname=arc_name)
+                    b["zip_eq_img_path"] = arc_name
+                else:
+                    b["zip_eq_img_path"] = ""
+
         source_arc_name = ""
         if st.session_state.get("source_docx_bytes"):
             safe_doc = sanitize_filename(st.session_state.get("source_docx_name") or "manuscript.docx", fallback="manuscript.docx")
@@ -320,7 +414,7 @@ def export_project_zip() -> bytes:
             "authors": st.session_state.authors,
             "raw_authors_preview": st.session_state.raw_authors_preview,
             "raw_affils_preview": st.session_state.raw_affils_preview,
-            "parsed_blocks": st.session_state.parsed_blocks,
+            "parsed_blocks": blocks_copy,
             "figures": figures_copy,
             "schemes": schemes_copy,
             "tables": st.session_state.tables,
@@ -370,6 +464,17 @@ def load_project_zip(uploaded_file) -> None:
                 sch["path"] = ""
             schemes_restored.append(sch)
 
+        blocks_restored = []
+        for b in data.get("parsed_blocks", []):
+            arc_p = b.pop("zip_eq_img_path", "")
+            if arc_p and arc_p in zf.namelist():
+                fname = os.path.basename(arc_p)
+                out_path = os.path.join(TEMP_ASSETS_DIR, fname).replace("\\", "/")
+                with open(out_path, "wb") as f:
+                    f.write(zf.read(arc_p))
+                b["eq_img_path"] = out_path
+            blocks_restored.append(b)
+
         src_arc = data.get("source_docx_arc", "")
         if src_arc and src_arc in zf.namelist():
             st.session_state.source_docx_bytes = zf.read(src_arc)
@@ -388,7 +493,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.authors = data.get("authors", [])
     st.session_state.raw_authors_preview = data.get("raw_authors_preview", "")
     st.session_state.raw_affils_preview = data.get("raw_affils_preview", "")
-    st.session_state.parsed_blocks = data.get("parsed_blocks", [])
+    st.session_state.parsed_blocks = blocks_restored
     st.session_state.figures = figures_restored
     st.session_state.schemes = schemes_restored
     st.session_state.tables = data.get("tables", [])
@@ -1325,7 +1430,6 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
     eq_auto_num = 1
     in_references = False
     math_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
-    eq_num_only_re = re.compile(r"^[.,;:\s]*\((\d+[a-z]?)\)[.,;:\s]*$")
 
     for p in document.paragraphs:
         rels = p.part.rels
@@ -1336,11 +1440,11 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
         mt_imgs = [img for is_m, _, img in mt_results if is_m and img]
         raw = p.text.strip()
 
-        eq_num_match = eq_num_only_re.match(raw) if raw else None
+        eq_num_match = EQ_NUM_ONLY_RE.match(raw) if raw else None
         is_display_eq = bool((omaths or mt_found) and (not raw or eq_num_match))
 
         if is_display_eq:
-            eq_label = eq_num_match.group(1) if eq_num_match else str(eq_auto_num)
+            eq_label = normalize_eq_label(eq_num_match.group(1)) if eq_num_match else str(eq_auto_num)
             decoded_parts = []
             if omaths:
                 decoded_parts.extend([omml_to_latex(m).strip() for m in omaths if omml_to_latex(m).strip()])
@@ -1350,10 +1454,14 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             blocks.append({
                 "id": idx,
                 "role": "Equation",
+                "eq_mode": "latex",
                 "raw_text": f"[Equation ({eq_label})]: {latex_str}" if latex_str else f"[Equation ({eq_label})]: [MathType — не распознано, заполните на вкладке 5]",
                 "typst_text": latex_str,
                 "latex": latex_str,
                 "eq_label": eq_label,
+                "eq_full_width": len(latex_str) > 65,
+                "eq_num_in_img": False,
+                "eq_img_path": "",
                 "math_failed": not bool(latex_str),
                 "img_b64": mt_imgs[0] if mt_imgs else "",
                 "inline_maths": [],
@@ -1362,6 +1470,31 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             eq_auto_num += 1
             idx += 1
             continue
+
+        # Обнаружение DrawCad / ChemDraw / встроенных картинок реакций
+        if not raw or eq_num_match:
+            has_img, saved_img_path = _extract_embedded_image_from_paragraph(p, eq_auto_num)
+            if has_img:
+                eq_label = normalize_eq_label(eq_num_match.group(1)) if eq_num_match else str(eq_auto_num)
+                blocks.append({
+                    "id": idx,
+                    "role": "Equation",
+                    "eq_mode": "image",
+                    "raw_text": f"[Equation ({eq_label}) — Image/DrawCad]",
+                    "typst_text": "",
+                    "latex": "",
+                    "eq_label": eq_label,
+                    "eq_full_width": False,
+                    "eq_num_in_img": not bool(eq_num_match),
+                    "eq_img_path": saved_img_path,
+                    "math_failed": not bool(saved_img_path),
+                    "img_b64": "",
+                    "inline_maths": [],
+                    "footnotes": [],
+                })
+                eq_auto_num += 1
+                idx += 1
+                continue
 
         if not raw and not omaths and not mt_found:
             continue
@@ -1374,6 +1507,34 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             role = "References"
 
         typ_text, inline_maths, para_footnotes = convert_paragraph_to_typst_with_math(p, footnotes_map)
+
+        # Распознавание однострочных текстовых уравнений с номером (5), (5a), (5.1), (5') в конце
+        if role == "Body text" and "\n" not in raw and len(raw) <= 200:
+            m_trail = EQ_TRAILING_NUM_RE.search(raw)
+            if m_trail:
+                before_num = raw[:m_trail.start()].rstrip()
+                if before_num and not before_num.endswith(".") and EQ_MATH_MARKER_RE.search(raw):
+                    eq_label = normalize_eq_label(m_trail.group(1))
+                    clean_typ = EQ_TRAILING_NUM_RE.sub("", typ_text).strip()
+                    blocks.append({
+                        "id": idx,
+                        "role": "Equation",
+                        "eq_mode": "text",
+                        "raw_text": raw,
+                        "typst_text": clean_typ,
+                        "latex": "",
+                        "eq_label": eq_label,
+                        "eq_full_width": len(before_num) > 65,
+                        "eq_num_in_img": False,
+                        "eq_img_path": "",
+                        "math_failed": False,
+                        "inline_maths": inline_maths,
+                        "footnotes": para_footnotes,
+                    })
+                    eq_auto_num += 1
+                    idx += 1
+                    continue
+
         block_item = {
             "id": idx,
             "role": role,
@@ -1383,8 +1544,12 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
             "footnotes": para_footnotes,
         }
         if role == "Equation":
+            block_item["eq_mode"] = "latex"
             block_item["latex"] = raw
             block_item["eq_label"] = str(eq_auto_num)
+            block_item["eq_full_width"] = len(raw) > 65
+            block_item["eq_num_in_img"] = False
+            block_item["eq_img_path"] = ""
             block_item["math_failed"] = False
             eq_auto_num += 1
         blocks.append(block_item)
@@ -2134,30 +2299,50 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
+    def _eq_lbl(raw_n: str) -> str:
+        norm = normalize_eq_label(raw_n)
+        return eq_label_to_typst_id(norm) if norm in valid_eqs else ""
+
     def repl_eq_range(m):
-        n1, n2 = m.group(2), m.group(3)
-        p1 = style_bold_primary(f"Equations~({n1})", primary_color, f"eq-{n1}" if n1 in valid_eqs else "")
+        n1, n2 = normalize_eq_label(m.group(2)), normalize_eq_label(m.group(3))
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, _eq_lbl(n1))
         dash = style_bold_primary("–", primary_color)
-        p2 = style_bold_primary(f"({n2})", primary_color, f"eq-{n2}" if n2 in valid_eqs else "")
+        p2 = style_bold_primary(f"({n2})", primary_color, _eq_lbl(n2))
         return f"{p1}{dash}{p2}"
 
-    txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*[-–—]\s*\((\d+[a-z]?)\)", repl_eq_range, txt, flags=re.IGNORECASE)
+    txt = re.sub(
+        rf"\b(Equations?|Eqs?\.)\s*\(({EQ_NUM_TOKEN_PAT})\)\s*[-–—]\s*\(({EQ_NUM_TOKEN_PAT})\)",
+        repl_eq_range,
+        txt,
+        flags=re.IGNORECASE,
+    )
 
     def repl_eq_pair(m):
-        n1, n2 = m.group(2), m.group(3)
-        p1 = style_bold_primary(f"Equations~({n1})", primary_color, f"eq-{n1}" if n1 in valid_eqs else "")
+        n1, n2 = normalize_eq_label(m.group(2)), normalize_eq_label(m.group(3))
+        p1 = style_bold_primary(f"Equations~({n1})", primary_color, _eq_lbl(n1))
         comma = style_bold_primary(",", primary_color)
-        p2 = style_bold_primary(f"({n2})", primary_color, f"eq-{n2}" if n2 in valid_eqs else "")
+        p2 = style_bold_primary(f"({n2})", primary_color, _eq_lbl(n2))
         return f"{p1}{comma}{p2}"
 
-    txt = re.sub(r"\b(Equations?)\s*\((\d+[a-z]?)\)\s*,\s*\((\d+[a-z]?)\)", repl_eq_pair, txt, flags=re.IGNORECASE)
+    txt = re.sub(
+        rf"\b(Equations?|Eqs?\.)\s*\(({EQ_NUM_TOKEN_PAT})\)\s*,\s*\(({EQ_NUM_TOKEN_PAT})\)",
+        repl_eq_pair,
+        txt,
+        flags=re.IGNORECASE,
+    )
 
     def repl_eq_single(m):
-        n = m.group(2)
-        return style_bold_primary(f"Equation~({n})", primary_color, f"eq-{n}" if n in valid_eqs else "")
+        n = normalize_eq_label(m.group(2))
+        return style_bold_primary(f"Equation~({n})", primary_color, _eq_lbl(n))
 
-    txt = re.sub(r"\b(Equation)\s*\((\d+[a-z]?)\)", repl_eq_single, txt, flags=re.IGNORECASE)
+    txt = re.sub(
+        rf"\b(Equation|Eq\.)\s*\(({EQ_NUM_TOKEN_PAT})\)",
+        repl_eq_single,
+        txt,
+        flags=re.IGNORECASE,
+    )
 
+    
     def repl_sec_range(m):
         s1, s2 = m.group(2), m.group(3)
         p1 = style_bold_primary(f"Sections~{s1}", primary_color, f"sec-{s1}" if s1 in valid_secs else "")
@@ -2219,12 +2404,44 @@ def run_document_diagnostics(
     issues = []
     ref_count = len([b for b in blocks if b["role"] == "References"])
     eq_blocks = [x for x in blocks if x["role"] == "Equation"]
-    eq_labels_avail = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate(eq_blocks)}
+    eq_labels_list = [normalize_eq_label(b.get("eq_label", i + 1)) for i, b in enumerate(eq_blocks)]
+    eq_labels_avail = set(eq_labels_list)
     valid_secs = collect_valid_sections(blocks)
 
-    for b in eq_blocks:
-        if not str(b.get("latex", "")).strip():
-            issues.append(("error", f"Уравнение ({b.get('eq_label', '?')}) [абзац #{b['id']}] пустое или не распознано — заполните LaTeX на вкладке 5."))
+    for i, b in enumerate(eq_blocks):
+        mode = b.get("eq_mode", "latex")
+        lbl = normalize_eq_label(b.get("eq_label", i + 1))
+        if mode == "image":
+            p = b.get("eq_img_path", "")
+            if not p or not os.path.exists(p):
+                issues.append(("error", f"Уравнение ({lbl}) [абзац #{b['id']}]: изображение (DrawCad/ChemDraw) не загружено — добавьте на вкладке 5."))
+        elif mode == "text":
+            if not str(b.get("typst_text", "")).strip():
+                issues.append(("error", f"Уравнение ({lbl}) [абзац #{b['id']}]: пустой текст уравнения — проверьте на вкладке 5."))
+        else:
+            if not str(b.get("latex", "")).strip():
+                issues.append(("error", f"Уравнение ({lbl}) [абзац #{b['id']}] пустое или не распознано — заполните LaTeX на вкладке 5."))
+
+    # Проверка парности (5a -> 5b, 5.1 -> 5.2, 5' -> 5'') и последовательности базовых номеров уравнений
+    base_eq_nums = set()
+    for lbl in eq_labels_list:
+        m_base = re.match(r"^(\d+)", lbl)
+        if m_base:
+            base_eq_nums.add(int(m_base.group(1)))
+        m_alpha = re.match(r"^(\d+)a$", lbl)
+        if m_alpha and f"{m_alpha.group(1)}b" not in eq_labels_avail:
+            issues.append(("warning", f"Уравнение ({lbl}): указан буквенный субиндекс 'a', но отсутствует ({m_alpha.group(1)}b)."))
+        m_dot = re.match(r"^(\d+)\.1$", lbl)
+        if m_dot and f"{m_dot.group(1)}.2" not in eq_labels_avail:
+            issues.append(("warning", f"Уравнение ({lbl}): указан субиндекс '.1', но отсутствует ({m_dot.group(1)}.2)."))
+        m_prime = re.match(r"^(\d+)'$", lbl)
+        if m_prime and f"{m_prime.group(1)}''" not in eq_labels_avail:
+            issues.append(("warning", f"Уравнение ({lbl}): указан штрих ('), но отсутствует ({m_prime.group(1)}'')."))
+
+    if base_eq_nums:
+        missing_eq_nums = [n for n in range(1, max(base_eq_nums) + 1) if n not in base_eq_nums]
+        if missing_eq_nums:
+            issues.append(("warning", f"Пропущены базовые номера уравнений в последовательности: {missing_eq_nums}."))
 
     for b in blocks:
         if b["role"] == "Body text":
@@ -2326,16 +2543,19 @@ def run_document_diagnostics(
                 checked_sch_caps.add(sn)
                 register_refs(sch_captions[sn])
 
-        for m in re.finditer(r"\bEquations?\s*\((\d+[a-z]?)\)(?:\s*[-–—,]\s*\((\d+[a-z]?)\))?", raw, re.IGNORECASE):
-            cited_eqs.add(m.group(1))
+        for m in re.finditer(
+            rf"\b(?:Equations?|Eqs?\.)\s*\(({EQ_NUM_TOKEN_PAT})\)(?:\s*[-–—,]\s*\(({EQ_NUM_TOKEN_PAT})\))?",
+            raw,
+            re.IGNORECASE,
+        ):
+            cited_eqs.add(normalize_eq_label(m.group(1)))
             if m.group(2):
-                cited_eqs.add(m.group(2))
+                cited_eqs.add(normalize_eq_label(m.group(2)))
 
         for m in re.finditer(r"\bSections?\s+(\d+(?:\.\d+)*(?:(?:\s*[-–—]\s*|\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+(?:\.\d+)*)*)\b", raw, re.IGNORECASE):
             for sec_num in re.findall(r"\d+(?:\.\d+)*", m.group(1)):
                 cited_secs.add(sec_num)
 
-    # Досканируем ссылки в подписях и таблицах, которые не были упомянуты в основном тексте
     for fn, cap in fig_captions.items():
         if fn not in checked_fig_caps:
             checked_fig_caps.add(fn)
@@ -3569,7 +3789,7 @@ def render_typst_body_and_headings(
     valid_figs = set(range(1, len(figures) + 1))
     valid_schs = set(range(1, len(schemes) + 1))
     valid_tbls = set(range(1, len(tables) + 1))
-    valid_eqs = {str(b.get("eq_label", i + 1)).strip() for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
+    valid_eqs = {normalize_eq_label(b.get("eq_label", i + 1)) for i, b in enumerate([x for x in blocks if x["role"] == "Equation"])}
     valid_ref_count = len([b for b in blocks if b["role"] == "References"])
     valid_secs = collect_valid_sections(blocks)
 
@@ -3693,24 +3913,64 @@ def render_typst_body_and_headings(
                 out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
 
         elif role == "Equation":
-            eq_lbl = str(b.get("eq_label", eq_counter)).strip()
-            raw_ltx = clean_mathtype_latex(b.get("latex", ""))
-            if raw_ltx:
-                raw_ltx = raw_ltx.replace(r"\rightleftharpoons", "⇌")
-                latex_src = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
-                eq_body = f'#mitex("{latex_src}")'
+            eq_lbl = normalize_eq_label(b.get("eq_label", eq_counter))
+            eq_id = eq_label_to_typst_id(eq_lbl)
+            eq_mode = b.get("eq_mode", "latex")
+            eq_full_w = bool(b.get("eq_full_width", False))
+            eq_num_in_img = bool(b.get("eq_num_in_img", False))
+
+            if eq_mode == "image":
+                img_p = b.get("eq_img_path", "")
+                if img_p and os.path.exists(img_p):
+                    eq_body = f'#image("{img_p}", width: 100%, fit: "contain")'
+                else:
+                    eq_body = f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) IMAGE MISSING]]'
+            elif eq_mode == "text":
+                eq_body = txt if txt.strip() else f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) MISSING]]'
             else:
-                eq_body = f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) MISSING]]'
-            eq = f'''
-#block(above: 5pt, below: 5pt)[
+                raw_ltx = clean_mathtype_latex(b.get("latex", ""))
+                if raw_ltx:
+                    raw_ltx = raw_ltx.replace(r"\rightleftharpoons", "⇌")
+                    latex_src = raw_ltx.replace("\\", "\\\\").replace('"', '\\"')
+                    eq_body = f'#mitex("{latex_src}")'
+                else:
+                    eq_body = f'#text(fill: red, weight: "bold")[[EQUATION ({escape_typst(eq_lbl)}) MISSING]]'
+
+            if eq_mode != "image":
+                eq_body_fit = f'''#layout(size => {{
+      let content = [{eq_body}]
+      let m = measure(content)
+      if m.width > size.width and m.width > 0pt {{
+        let k = (size.width / m.width) * 100%
+        scale(x: k, y: k, reflow: true)[#content]
+      }} else {{
+        content
+      }}
+    }})'''
+            else:
+                eq_body_fit = eq_body
+
+            if eq_mode == "image" and eq_num_in_img:
+                eq_inner = f'''
+#block(above: 5pt, below: 5pt, width: 100%)[
+  #align(center)[{eq_body_fit}]
+] <{eq_id}>'''
+            else:
+                eq_inner = f'''
+#block(above: 5pt, below: 5pt, width: 100%)[
   #grid(
     columns: (1fr, auto),
+    column-gutter: 6pt,
     align: (center + horizon, right + horizon),
-    [{eq_body}],
+    [{eq_body_fit}],
     [({escape_typst(eq_lbl)})]
   )
-] <eq-{eq_lbl}>'''
-            out.append(wrap_w(eq))
+] <{eq_id}>'''
+
+            if is_two_col and eq_full_w:
+                out.append(f'#place(top, float: true, clearance: 10pt, scope: "parent")[{eq_inner}]')
+            else:
+                out.append(wrap_w(eq_inner))
             eq_counter += 1
 
     # Неразмещённые хвосты: сначала длинные/альбомные таблицы, затем рисунки, схемы и короткие таблицы
@@ -3998,7 +4258,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     with open(qr_path, "wb") as f:
         f.write(qr_bytes)
 
-    has_display_eqs = any(b["role"] == "Equation" and str(b.get("latex", "")).strip() for b in blocks)
+    has_display_eqs = any(b["role"] == "Equation" and b.get("eq_mode", "latex") == "latex" and str(b.get("latex", "")).strip() for b in blocks)
     has_inline_eqs = any(any(str(im.get("latex", "")).strip() for im in b.get("inline_maths", [])) for b in blocks)
     has_table_eqs = any("#mi(" in str(c) for t in tables for r in t.get("rows", []) for c in r)
     has_cap_eqs = any(
@@ -4561,7 +4821,13 @@ def render_sidebar():
         else:
             st.markdown("⬜ Рукопись не загружена")
 
-        eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
+        eq_fail = sum(
+            1 for b in blocks if b["role"] == "Equation" and (
+                (b.get("eq_mode", "latex") == "image" and (not b.get("eq_img_path") or not os.path.exists(b.get("eq_img_path", ""))))
+                or (b.get("eq_mode", "latex") == "latex" and not str(b.get("latex", "")).strip())
+                or (b.get("eq_mode", "latex") == "text" and not str(b.get("typst_text", "")).strip())
+            )
+        )
         inl_fail = sum(
             1 for b in blocks if b["role"] == "Body text"
             for im in b.get("inline_maths", []) if not str(im.get("latex", "")).strip()
@@ -5460,29 +5726,83 @@ def render_tab_media_and_tables():
 
     eq_blocks = [b for b in st.session_state.parsed_blocks if b["role"] == "Equation"]
     if eq_blocks:
-        st.markdown("#### Выключные уравнения (пронумерованные)")
-        with st.form("form_equations"):
-            for i, b in enumerate(eq_blocks):
-                lbl_val = str(b.get("eq_label", i + 1))
-                ltx_val = str(b.get("latex", "")).strip()
-                if not ltx_val:
-                    st.warning(f"⚠️ Уравнение ({lbl_val}) [абзац #{b['id']}] не распознано автоматически — вставьте LaTeX ниже:")
-                if b.get("img_b64"):
-                    st.caption(f"Оригинал из .docx (Equation {lbl_val}):")
-                    st.image(base64.b64decode(b["img_b64"]))
-                c1, c2 = st.columns([1, 4])
-                b["eq_label"] = c1.text_input("Номер (напр. 1, 3a)", value=lbl_val, key=f"eq_lbl_{b['id']}")
-                raw_in = c2.text_input(f"LaTeX уравнения ({lbl_val}) [#{b['id']}]", value=ltx_val, key=f"eq_ltx_{b['id']}")
-                b["latex"] = clean_mathtype_latex(raw_in)
-                if b["latex"].strip():
-                    st.latex(b["latex"])
-            if st.form_submit_button("Apply (Сохранить уравнения)", type="primary"):
-                for b in eq_blocks:
-                    b["latex"] = clean_mathtype_latex(b.get("latex", ""))
+        st.markdown("#### Выключные уравнения и реакции (пронумерованные)")
+        eq_modes_map = {"LaTeX": "latex", "Изображение (DrawCad / ChemDraw)": "image", "Текст": "text"}
+        eq_modes_rev = {v: k for k, v in eq_modes_map.items()}
+        eq_mode_labels = list(eq_modes_map.keys())
+
+        for i, b in enumerate(eq_blocks):
+            lbl_val = normalize_eq_label(b.get("eq_label", i + 1))
+            curr_mode = b.get("eq_mode", "latex")
+            with st.container(border=True):
+                h1, h2, h3 = st.columns([1.2, 2.2, 1.8])
+                b["eq_label"] = normalize_eq_label(
+                    h1.text_input("Номер (1, 5a, 5.1, 5')", value=lbl_val, key=f"eq_lbl_{b['id']}")
+                )
+                chosen_mode_lbl = h2.selectbox(
+                    f"Тип уравнения #{b['id']}",
+                    eq_mode_labels,
+                    index=eq_mode_labels.index(eq_modes_rev.get(curr_mode, "LaTeX")),
+                    key=f"eq_mode_{b['id']}",
+                )
+                mode = eq_modes_map[chosen_mode_lbl]
+                b["eq_mode"] = mode
+                with h3:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    b["eq_full_width"] = st.checkbox(
+                        "На всю ширину (2 кол.)",
+                        value=bool(b.get("eq_full_width", False)),
+                        key=f"eq_fw_{b['id']}",
+                        disabled=not is_two_col,
+                    )
+
+                if mode == "image":
+                    b["eq_num_in_img"] = st.checkbox(
+                        "Номер уже внутри рисунка (не дублировать справа)",
+                        value=bool(b.get("eq_num_in_img", False)),
+                        key=f"eq_ni_{b['id']}",
+                    )
+                    img_p = b.get("eq_img_path", "")
+                    if img_p and os.path.exists(img_p):
+                        st.image(img_p, width=420)
+                    else:
+                        st.warning(f"⚠️ Уравнение ({b['eq_label']}): загрузите изображение схемы/реакции (PNG/SVG/JPG).")
+                    up_eq_img = st.file_uploader(
+                        f"Загрузить/заменить картинку для Equation ({b['eq_label']})",
+                        type=["png", "jpg", "jpeg", "svg"],
+                        key=f"eq_up_{b['id']}",
+                    )
+                    if up_eq_img is not None and st.session_state.get(f"last_eq_up_{b['id']}") != up_eq_img.file_id:
+                        b["eq_img_path"] = save_uploaded_asset(up_eq_img)
+                        b["math_failed"] = False
+                        st.session_state[f"last_eq_up_{b['id']}"] = up_eq_img.file_id
+                        st.rerun()
+                elif mode == "text":
+                    new_t = st.text_input(
+                        f"Текст уравнения ({b['eq_label']}) [Typst]",
+                        value=str(b.get("typst_text", "")),
+                        key=f"eq_txt_{b['id']}",
+                    )
+                    b["typst_text"] = new_t
+                    b["math_failed"] = not bool(new_t.strip())
+                else:
+                    ltx_val = str(b.get("latex", "")).strip()
+                    if not ltx_val:
+                        st.warning(f"⚠️ Уравнение ({b['eq_label']}) [абзац #{b['id']}] не распознано автоматически — вставьте LaTeX ниже:")
+                    if b.get("img_b64"):
+                        st.caption(f"Оригинал из .docx (Equation {b['eq_label']}):")
+                        st.image(base64.b64decode(b["img_b64"]))
+                    raw_in = st.text_input(
+                        f"LaTeX уравнения ({b['eq_label']}) [#{b['id']}]",
+                        value=ltx_val,
+                        key=f"eq_ltx_{b['id']}",
+                    )
+                    b["latex"] = clean_mathtype_latex(raw_in)
                     b["math_failed"] = not bool(b["latex"].strip())
-                st.success("Уравнения и их нумерация сохранены.")
+                    if b["latex"].strip():
+                        st.latex(b["latex"])
     else:
-        st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 2 или загрузите .docx с формулами Word/MathType.")
+        st.info("Выключные уравнения не найдены. Назначьте нужному абзацу роль `Equation` на вкладке 2 или загрузите .docx с формулами Word/MathType/DrawCad.")
 
     blocks_with_inline = [b for b in st.session_state.parsed_blocks if b["role"] == "Body text" and b.get("inline_maths")]
     if blocks_with_inline:
