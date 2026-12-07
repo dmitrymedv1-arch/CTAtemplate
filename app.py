@@ -1451,11 +1451,11 @@ def parse_table_with_merges(table) -> dict:
 def auto_detect_role(text: str, style_name: str) -> str:
     stripped = text.strip()
     st_low = style_name.lower()
-    if re.match(r"^(?:Figure|Fig\.)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
+    if re.match(r"^(?:[Ff]igure|[Ff]ig\.)\s+\d+(?:\s*[\.\:\-–—•●▪◦·∙]\s*|\s+)[A-ZА-ЯЁ\d]", stripped):
         return "Figure caption"
-    if re.match(r"^(?:Scheme|Схема)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
+    if re.match(r"^(?:[Ss]cheme|[Сс]хема)\s+\d+(?:\s*[\.\:\-–—•●▪◦·∙]\s*|\s+)[A-ZА-ЯЁ\d]", stripped):
         return "Scheme caption"
-    if re.match(r"^(?:Table|Таблица)\s+\d+(?:\s*[\.\:\-–—•]\s*|\s+)[A-ZА-ЯЁ\d]", stripped, re.IGNORECASE):
+    if re.match(r"^(?:[Tt]able|[Тт]аблица)\s+\d+(?:\s*[\.\:\-–—•●▪◦·∙]\s*|\s+)[A-ZА-ЯЁ\d]", stripped):
         return "Table caption"
     if "heading 1" in st_low or re.match(r"^\d+\.\s+[A-Z]", stripped):
         return "H1 (Section)"
@@ -1861,15 +1861,15 @@ def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]
     updated = 0
 
     if target_role == "Figure caption":
-        prefix_re = re.compile(r"^(?:Figure|Fig\.?)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        prefix_re = re.compile(r"^(?:Figure|Fig\.?)\s*(\d+)\s*[\.\:\-–—•●▪◦·∙]?\s*", re.IGNORECASE)
         target_list = st.session_state.figures
         label_ru = "рисунков"
     elif target_role == "Scheme caption":
-        prefix_re = re.compile(r"^(?:Scheme|Схема)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        prefix_re = re.compile(r"^(?:Scheme|Схема)\s*(\d+)\s*[\.\:\-–—•●▪◦·∙]?\s*", re.IGNORECASE)
         target_list = st.session_state.schemes
         label_ru = "схем"
     elif target_role == "Table caption":
-        prefix_re = re.compile(r"^(?:Table|Таблица)\s*(\d+)\s*[\.\:\-–—•]?\s*", re.IGNORECASE)
+        prefix_re = re.compile(r"^(?:Table|Таблица)\s*(\d+)\s*[\.\:\-–—•●▪◦·∙]?\s*", re.IGNORECASE)
         target_list = st.session_state.tables
         label_ru = "таблиц"
     else:
@@ -5148,6 +5148,8 @@ def render_tab_parser_and_tagging():
         blocks, parsed_tables = parse_docx(raw_bytes)
         st.session_state.parsed_blocks = blocks
         st.session_state.tables = parsed_tables
+        st.session_state.figures = []
+        st.session_state.schemes = []
         st.session_state.undo_stack = []
         auto_process_cta_references(blocks)
         cap_cnt = sync_detected_captions_from_blocks(blocks)
