@@ -67,6 +67,7 @@ BLOCK_ROLES = [
     "Figure caption",
     "Scheme caption",
     "Table caption",
+    "Funding",
     "Supplementary materials",
     "Data availability statement",
     "Acknowledgments",
@@ -1634,6 +1635,7 @@ def parse_docx(file_bytes: bytes) -> tuple[list[dict], list[dict]]:
         blocks.append(block_item)
         idx += 1
 
+    auto_tag_special_sections(blocks)
     tables = [parse_table_with_merges(t) for t in document.tables]
     return blocks, tables
 
@@ -1937,6 +1939,101 @@ def sync_detected_captions_from_blocks(blocks: list[dict]) -> int:
                 total += len(matched)
     return total
 
+SPECIAL_SECTION_PATTERNS = [
+    ("Abstract", r"abstract"),
+    ("Keywords", r"key\s*words?"),
+    ("Funding", r"funding(?:\s+information|\s+statement)?"),
+    ("Supplementary materials", r"supplementary\s+materials?"),
+    ("Data availability statement", r"data\s+availability(?:\s+statement)?"),
+    ("Acknowledgments", r"acknowledg(?:e)?ments?"),
+    ("Conflict of interest", r"conflicts?\s+of\s+interest"),
+    ("Additional information", r"additional\s+information"),
+]
+
+
+def auto_tag_special_sections(blocks: list[dict]) -> None:
+    """
+    Автоматически размечает Abstract, Keywords, Funding и дисклеймеры:
+    - Отдельный заголовок (ABSTRACT, Keywords и т.п.) -> Ignore, следующий абзац(ы) -> роль раздела.
+    - Заголовок с разделителем в той же строке (Abstract. / Abstract: / Abstract - / Abstract –) ->
+      вырезает заголовок с разделителем и сразу назначает роль раздела.
+    """
+    pending_role: str | None = None
+
+    for b in blocks:
+        raw = b.get("raw_text", "").strip()
+        if not raw:
+            continue
+
+        matched_standalone = None
+        matched_inline = None
+        inline_pat = ""
+
+        for role_name, pat in SPECIAL_SECTION_PATTERNS:
+            if re.fullmatch(rf"(?:{pat})\s*[:.\-–—]?", raw, flags=re.IGNORECASE):
+                matched_standalone = role_name
+                break
+            if re.match(rf"^(?:{pat})\s*[:.\-–—]\s+\S", raw, flags=re.IGNORECASE):
+                matched_inline = role_name
+                inline_pat = pat
+                break
+
+        if matched_standalone:
+            b["role"] = "Ignore"
+            pending_role = matched_standalone
+            continue
+
+        if matched_inline:
+            b["raw_text"] = re.sub(
+                rf"^(?:{inline_pat})\s*[:.\-–—]\s+",
+                "",
+                raw,
+                count=1,
+                flags=re.IGNORECASE,
+            ).strip()
+            typ = b.get("typst_text", "").strip()
+            if typ:
+                b["typst_text"] = re.sub(
+                    rf"^(?:#(?:strong|emph)\[)?(?:{inline_pat})(?:\])?\s*(?:#(?:strong|emph)\[)?[:.\-–—](?:\])?\s+",
+                    "",
+                    typ,
+                    count=1,
+                    flags=re.IGNORECASE,
+                ).strip()
+            b["role"] = matched_inline
+            pending_role = None
+            continue
+
+        if b.get("role") in (
+            "H1 (Section)",
+            "H2 (Subsection)",
+            "H3 (Sub-subsection)",
+            "References",
+            "Figure caption",
+            "Scheme caption",
+            "Table caption",
+            "Equation",
+        ):
+            pending_role = None
+            continue
+
+        if pending_role and b.get("role") == "Body text":
+            b["role"] = pending_role
+            if pending_role == "Keywords":
+                pending_role = None
+
+
+def sync_auto_detected_roles_to_session(blocks: list[dict]) -> int:
+    """Переносит автоматически распознанные разделы на вкладки 4 и 6 сразу после парсинга."""
+    synced = 0
+    for role_name, _ in SPECIAL_SECTION_PATTERNS:
+        matched = [b for b in blocks if b.get("role") == role_name]
+        if matched:
+            msg = apply_role_to_session(role_name, matched)
+            if msg:
+                synced += 1
+    return synced
+
 def auto_process_cta_references(blocks: list[dict]):
     """Автоматически конвертирует новые блоки References в формат CTA по DOI."""
     has_unprocessed = any(
@@ -2068,6 +2165,21 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
         _bump_ui_generations(fm=True)
         return "Keywords перенесены на вкладку 4."
 
+    if target_role == "Funding":
+        cleaned = re.sub(r"^funding(?:\s+information|\s+statement)?\s*[:.\-–—]?\s*", "", joined_nl, flags=re.IGNORECASE).strip()
+        cleaned_typ = re.sub(
+            r"^(?:#(?:strong|emph)\[)?funding(?:\s+information|\s+statement)?(?:\])?\s*[:.\-–—]?\s*",
+            "",
+            joined_typ_nl,
+            flags=re.IGNORECASE,
+        ).strip()
+        st.session_state.front_matter["funding"] = cleaned
+        st.session_state.front_matter["_funding_raw_ref"] = cleaned
+        st.session_state.front_matter["funding_typst"] = cleaned_typ
+        st.session_state.front_matter["funding_inline_maths"] = merged_inline_maths
+        _bump_ui_generations(fm=True)
+        return "Funding перенесён на вкладку 4."
+
     if target_role == "Key findings":
         items_raw = []
         items_typ = []
@@ -2112,7 +2224,15 @@ def apply_role_to_session(target_role: str, selected_blocks: list[dict]) -> str:
     if target_role in disclaimer_map:
         d_key, prefix_re = disclaimer_map[target_role]
         cleaned = re.sub(prefix_re, "", joined_nl, flags=re.IGNORECASE).strip()
+        cleaned_typ = re.sub(
+            r"^(?:#(?:strong|emph)\[)?" + prefix_re.lstrip("^"),
+            "",
+            joined_typ_nl,
+            flags=re.IGNORECASE,
+        ).strip()
         st.session_state.disclaimers[d_key] = cleaned
+        st.session_state.disclaimers[f"_{d_key}_raw_ref"] = cleaned
+        st.session_state.disclaimers[f"{d_key}_typst"] = cleaned_typ
         _bump_ui_generations(disc=True)
         return f"Раздел «{target_role}» перенесён на вкладку 6."
 
@@ -5153,6 +5273,7 @@ def render_tab_parser_and_tagging():
         st.session_state.undo_stack = []
         auto_process_cta_references(blocks)
         cap_cnt = sync_detected_captions_from_blocks(blocks)
+        sec_cnt = sync_auto_detected_roles_to_session(blocks)
         eq_cnt = len([b for b in blocks if b["role"] == "Equation"])
         eq_fail = len([b for b in blocks if b["role"] == "Equation" and not str(b.get("latex", "")).strip()])
         inline_cnt = sum(len(b.get("inline_maths", [])) for b in blocks)
@@ -5160,6 +5281,7 @@ def render_tab_parser_and_tagging():
         st.success(
             f"Найдено абзацев: {len(blocks)}, таблиц: {len(parsed_tables)}, "
             f"выключных уравнений: {eq_cnt}, строчных формул: {inline_cnt}, сносок: {fn_cnt}"
+            + (f", авторазделов: {sec_cnt}" if sec_cnt else "")
             + (f", автопередано подписей на вкладку 5: {cap_cnt}." if cap_cnt else ".")
         )
         if eq_fail > 0:
