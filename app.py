@@ -3718,8 +3718,8 @@ def render_typst_table(
         land_col_specs = [f"{(x * scale_f):.2f}cm" for x in clamped_cm]
 
         body_row_indices = list(range(header_row_count, len(padded_rows)))
-        chars_per_cm = 4.2 * (8.0 / max(5.5, land_fs_num))
-        line_h_pt = 10.5 * (land_fs_num / 8.0)
+        chars_per_cm = 6.2 * (8.0 / max(5.5, land_fs_num))
+        line_h_pt = 9.2 * (land_fs_num / 8.0)
         row_heights_pt: dict[int, float] = {}
         for r_idx in body_row_indices:
             max_lines = 1
@@ -3735,12 +3735,12 @@ def render_typst_table(
                 lines_cnt = sum(max(1, (len(ln) + chars_per_line - 1) // chars_per_line) for ln in explicit_lines)
                 if lines_cnt > max_lines:
                     max_lines = lines_cnt
-            row_heights_pt[r_idx] = max_lines * line_h_pt + 5.5
+            row_heights_pt[r_idx] = max_lines * line_h_pt + 4.0
 
-        hdr_height_pt = header_row_count * 26.0 + 10.0
-        cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 135.0 + 1) * 12.0 + 10.0)
-        fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 145.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
-        max_land_h_pt = 490.0
+        hdr_height_pt = header_row_count * 20.0 + 8.0
+        cap_height_pt = max(20.0, (len(tbl.get("caption", "")) / 150.0 + 1) * 11.0 + 8.0)
+        fn_height_pt = max(16.0, (len(tbl.get("footnote", "")) / 155.0 + 1) * 10.0 + 6.0) if fn_block else 0.0
+        max_land_h_pt = 500.0
 
         chunks: list[list[int]] = []
         curr_chunk: list[int] = []
