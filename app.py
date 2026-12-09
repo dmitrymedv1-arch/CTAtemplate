@@ -3481,13 +3481,29 @@ def render_typst_scheme(
 
 
 def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
-    # Разрешаем перенос после ± и ∓ в числах (2.227±0.008 -> перенос после ± при нехватке места)
-    typ_txt = re.sub(r"(\d)\s*([±∓])\s*(\d)", r"\1\2#sym.zws;\3", typ_txt)
+    # Защищаем URL внутри #link("...") и формулы #mi("...") от вставки #sym.zws;
+    stash: list[str] = []
+
+    def _hide(m):
+        idx = len(stash)
+        stash.append(m.group(0))
+        return f"\x00TBLSTASH{idx}\x00"
+
+    s = re.sub(r'#link\("[^"]*"\)|#mi\("(?:\\.|[^"\\])*"\)', _hide, typ_txt)
+
+    # Перенос после ± и ∓ в числах
+    s = re.sub(r"(\d)\s*([±∓])\s*(\d)", r"\1\2#sym.zws;\3", s)
+    # Мягкий перенос в длинных химических формулах после нижнего индекса перед следующей буквой элемента
+    s = re.sub(r'(#sub\("[^"]*"\);)(?=[A-Za-z])', r"\1#sym.zws;", s)
+    # Мягкий перенос после слэша (например, в DOI или SDC/YSZ)
+    s = re.sub(r"(?<=[A-Za-z0-9])/(?=[A-Za-z0-9])", "/#sym.zws;", s)
     if is_narrow_table:
-        # В узких колонках разрешаем перенос перед ( только после закрытия тега (;) или пробела
-        typ_txt = re.sub(r";\(", ";#sym.zws;(", typ_txt)
-        typ_txt = re.sub(r"\s+\(", " #sym.zws;(", typ_txt)
-    return typ_txt
+        s = re.sub(r";\(", ";#sym.zws;(", s)
+        s = re.sub(r"\s+\(", " #sym.zws;(", s)
+
+    for idx, val in enumerate(stash):
+        s = s.replace(f"\x00TBLSTASH{idx}\x00", val)
+    return s
 
 def _is_long_table(tbl: dict) -> bool:
     """Определяет, превышает ли таблица высоту одного полного листа A4 (в книжной ориентации)."""
@@ -3534,6 +3550,8 @@ def render_typst_table(
             header_row_count = max(header_row_count, int(sp.get("rowspan", 1)))
     header_row_count = min(header_row_count, len(padded_rows))
 
+    custom_fs = str(tbl.get("font_size", "Авто") or "Авто").strip()
+
     if ncols >= 10:
         font_size = "6.5pt"
         inset_x, inset_y = "1.5pt", "2.2pt"
@@ -3544,27 +3562,41 @@ def render_typst_table(
         font_size = "8.5pt"
         inset_x, inset_y = "4pt", "3pt"
 
-    # Для плотных таблиц на 25–46 строк чуть сжимаем вертикальный отступ, чтобы гарантированно поместились на 1 лист
+    if custom_fs != "Авто":
+        font_size = custom_fs.replace(" ", "")
+        fs_num = float(re.sub(r"[^0-9.]", "", font_size) or "8.0")
+        if fs_num <= 6.5:
+            inset_x, inset_y = "2pt", "1.8pt"
+        elif fs_num <= 7.5:
+            inset_x, inset_y = "3pt", "2.2pt"
+
     if 25 <= len(padded_rows) <= 46:
         inset_y = "1.8pt"
 
-    is_narrow_table = ncols >= 7
+    is_narrow_table = ncols >= 6
 
     col_max_lens = []
+    col_max_words = []
     for c_idx in range(ncols):
         max_l = 1
+        max_w = 3
         for r_idx, r in enumerate(padded_raw):
             sp = spans.get(f"{r_idx}_{c_idx}", {})
             if sp.get("skip") or int(sp.get("colspan", 1)) > 1:
                 continue
-            cell_lines = [ln.strip() for ln in str(r[c_idx]).splitlines() if ln.strip()]
+            cell_str = str(r[c_idx]).strip()
+            cell_lines = [ln.strip() for ln in cell_str.splitlines() if ln.strip()]
             cell_l = max((len(ln) for ln in cell_lines), default=1)
             if cell_l > max_l:
                 max_l = cell_l
+            for w in re.split(r"[\s/]+", cell_str):
+                if len(w) > max_w:
+                    max_w = len(w)
         col_max_lens.append(max_l)
+        col_max_words.append(min(16, max_w))
 
     if ncols >= 8:
-        col_specs = ["auto"] + ["1fr"] * (ncols - 1)
+        col_specs = [f"{max(10, round(max(col_max_words[i] * 1.4, min(36, col_max_lens[i] * 0.6))))}fr" for i in range(ncols)]
     else:
         long_cols = [i for i, l in enumerate(col_max_lens) if l > 18]
         if not long_cols:
@@ -3574,10 +3606,13 @@ def render_typst_table(
             else:
                 col_specs = ["1fr"] * ncols
         else:
-            col_specs = [
-                f"{max(1, round(col_max_lens[i] / 15))}fr" if i in long_cols else "auto"
-                for i in range(ncols)
-            ]
+            col_specs = []
+            for i in range(ncols):
+                if col_max_lens[i] <= 10 and col_max_words[i] <= 8:
+                    col_specs.append("auto")
+                else:
+                    w_val = max(col_max_words[i] * 1.45, min(42.0, col_max_lens[i] * 0.65))
+                    col_specs.append(f"{max(10, round(w_val))}fr")
 
     header_cells_typ = []
     body_cells_typ = []
@@ -3646,18 +3681,25 @@ def render_typst_table(
     cap_cont_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} (continued)]'
 
     if tbl.get("landscape", False):
-        land_font = "7.5pt" if ncols >= 10 else "8pt"
-        land_inset_x = "3pt" if ncols >= 10 else "4pt"
-        land_inset_y = "2.2pt"
+        if custom_fs != "Авто":
+            land_font = custom_fs.replace(" ", "")
+        else:
+            land_font = "7.5pt" if ncols >= 10 else "8pt"
+        land_fs_num = float(re.sub(r"[^0-9.]", "", land_font) or "8.0")
+        land_inset_x = "2.5pt" if (ncols >= 10 or land_fs_num <= 7.0) else "4pt"
+        land_inset_y = "1.8pt" if land_fs_num <= 7.0 else "2.2pt"
         use_zebra_land = bool(tbl.get("zebra", False)) and (len(padded_rows) - header_row_count) > 5
 
-        # Считаем явную ширину каждой колонки в сантиметрах на полную длину 24.5 см,
-        # чтобы внутри #rotate(-90deg) таблица гарантированно растягивалась на весь лист и колонки не наезжали друг на друга
         total_land_w_cm = 25.0
         col_weights = []
         for c_idx in range(ncols):
-            hdr_words = [len(w) for w in str(padded_raw[0][c_idx]).split()]
-            max_word_len = max(hdr_words, default=3)
+            all_words = []
+            for r_i in range(len(padded_raw)):
+                sp = spans.get(f"{r_i}_{c_idx}", {})
+                if sp.get("skip") or int(sp.get("colspan", 1)) > 1:
+                    continue
+                all_words.extend(len(w) for w in re.split(r"[\s/]+", str(padded_raw[r_i][c_idx])) if w)
+            max_word_len = min(18, max(all_words, default=3))
             body_lens = [
                 len(str(padded_raw[r_i][c_idx]).strip())
                 for r_i in range(header_row_count, len(padded_raw))
@@ -3665,20 +3707,19 @@ def render_typst_table(
                 and int(spans.get(f"{r_i}_{c_idx}", {}).get("colspan", 1)) == 1
             ]
             avg_body = (sum(body_lens) / len(body_lens)) if body_lens else 4.0
-            # Вес учитывает и самое длинное слово в заголовке (чтобы оно не вылезало), и средний объём текста в колонке
-            w_score = max(float(max_word_len) * 1.15, min(32.0, avg_body * 0.75 + 4.0))
+            w_score = max(float(max_word_len) * 1.25, min(32.0, avg_body * 0.75 + 4.0))
             col_weights.append(w_score)
 
         sum_w = sum(col_weights) or 1.0
         raw_cm = [total_land_w_cm * (w / sum_w) for w in col_weights]
-        # Защита от слишком узких колонок (минимум 0.9 см) с сохранением точной суммы 24.5 см
-        min_col_cm = min(0.9, total_land_w_cm / max(1, ncols))
+        min_col_cm = min(1.1, total_land_w_cm / max(1, ncols))
         clamped_cm = [max(min_col_cm, x) for x in raw_cm]
         scale_f = total_land_w_cm / sum(clamped_cm)
         land_col_specs = [f"{(x * scale_f):.2f}cm" for x in clamped_cm]
 
-        # Консервативный расчёт высоты строк (с учётом переносов по словам и 1fr/cm ширины), чтобы таблица не обрезалась по краю листа
         body_row_indices = list(range(header_row_count, len(padded_rows)))
+        chars_per_cm = 4.2 * (8.0 / max(5.5, land_fs_num))
+        line_h_pt = 10.5 * (land_fs_num / 8.0)
         row_heights_pt: dict[int, float] = {}
         for r_idx in body_row_indices:
             max_lines = 1
@@ -3688,19 +3729,18 @@ def render_typst_table(
                     continue
                 cs = max(1, int(sp.get("colspan", 1)))
                 col_w_cm = sum(clamped_cm[c_idx : min(ncols, c_idx + cs)]) * scale_f
-                # ~4.2 символа на 1 см при шрифте 7.5-8pt с учётом переносов слов
-                chars_per_line = max(4, int(col_w_cm * 4.2))
+                chars_per_line = max(4, int(col_w_cm * chars_per_cm))
                 cell_str = str(padded_raw[r_idx][c_idx]).strip()
                 explicit_lines = cell_str.splitlines() or [""]
                 lines_cnt = sum(max(1, (len(ln) + chars_per_line - 1) // chars_per_line) for ln in explicit_lines)
                 if lines_cnt > max_lines:
                     max_lines = lines_cnt
-            row_heights_pt[r_idx] = max_lines * 10.5 + 6.0
+            row_heights_pt[r_idx] = max_lines * line_h_pt + 5.5
 
         hdr_height_pt = header_row_count * 26.0 + 10.0
         cap_height_pt = max(24.0, (len(tbl.get("caption", "")) / 135.0 + 1) * 12.0 + 10.0)
         fn_height_pt = max(18.0, (len(tbl.get("footnote", "")) / 145.0 + 1) * 11.0 + 8.0) if fn_block else 0.0
-        max_land_h_pt = 490.0  # ~16.0 см гарантированно помещается в ширину A4 (18 см между полями) без обрезки
+        max_land_h_pt = 490.0
 
         chunks: list[list[int]] = []
         curr_chunk: list[int] = []
@@ -3783,7 +3823,7 @@ def render_typst_table(
             lbl_tag = f" <tbl-{tbl_num}>" if is_first_pg else ""
             stack_parts = [
                 cap_line,
-                f'''block(width: 24.5cm)[
+                f'''block(width: 25.0cm)[
               #set text(size: {land_font}, hyphenate: false)
               #set par(justify: false, leading: 0.42em, first-line-indent: 0cm)
               #table(
@@ -3827,7 +3867,6 @@ def render_typst_table(
     span = tbl.get("span", "1 колонка")
     w = "18cm" if (span == "2 колонки (вся ширина)" or ncols >= 6) else "14cm"
 
-    # 1. Сверхдлинная таблица (> 1 листа) — многостраничная с повтором шапки и continued
     if is_long_table:
         hdr_end_y = header_row_count
         bot_y = len(padded_rows)
@@ -3881,7 +3920,6 @@ def render_typst_table(
 ]
 '''
 
-    # 2. Одностраничная таблица (короткая или средняя до 46 строк) — плавающая, текст обтекает без пустых листов
     hdr_end_y = header_row_count
     bot_y = len(padded_rows) - 1
     short_fill_expr = (
@@ -5938,10 +5976,11 @@ def render_tab_media_and_tables():
 
             tbl_rows = tbl.get("raw_rows") or tbl.get("rows") or []
             has_many_rows = len(tbl_rows) > 6
+            fs_opts = ["Авто", "8.5 pt", "8.0 pt", "7.5 pt", "7.0 pt", "6.5 pt", "6.0 pt"]
             if has_many_rows:
-                c1, c2, c3 = st.columns([2, 2, 1.5])
+                c1, c2, c3, c4 = st.columns([1.8, 1.4, 1.3, 1.5])
             else:
-                c1, c2 = st.columns(2)
+                c1, c2, c3 = st.columns([2, 1.5, 1.5])
             is_land_tbl = bool(tbl.get("landscape", False))
             s_idx = 1 if tbl.get("span") == "2 колонки (вся ширина)" else 0
             t_span = c1.selectbox(
@@ -5959,8 +5998,15 @@ def render_tab_media_and_tables():
                 key=f"tp_{idx}",
                 disabled=is_land_tbl,
             )
+            curr_fs = tbl.get("font_size", "Авто")
+            tbl["font_size"] = c3.selectbox(
+                f"Шрифт Table {idx + 1}",
+                fs_opts,
+                index=fs_opts.index(curr_fs) if curr_fs in fs_opts else 0,
+                key=f"tfs_{idx}",
+            )
             if has_many_rows:
-                with c3:
+                with c4:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                     tbl["zebra"] = st.checkbox(
                         "Заливка через строку",
