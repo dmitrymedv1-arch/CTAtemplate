@@ -3308,7 +3308,7 @@ def render_typst_figure(
         return f'''
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
-    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #place(top + left)[#text(size: 1pt, fill: white)[CTALANDSCAPEMARKER]]
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 24.5cm)[
@@ -3399,7 +3399,7 @@ def render_typst_scheme(
         return f'''
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
-    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #place(top + left)[#text(size: 1pt, fill: white)[CTALANDSCAPEMARKER]]
     #align(center + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 24.5cm)[
@@ -3845,7 +3845,7 @@ def render_typst_table(
             land_pages_typ.append(f'''
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
-    #place(top + left)[#text(size: 0.5pt, fill: white)[__CTA_LANDSCAPE__]]
+    #place(top + left)[#text(size: 1pt, fill: white)[CTALANDSCAPEMARKER]]
     #place(center + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 25.0cm)[
@@ -4625,11 +4625,11 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
     abs_font_dir = os.path.join(BASE_DIR, font_dir)
     font_paths = [abs_font_dir] if os.path.isdir(abs_font_dir) else []
     pdf_bytes = typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
-    if HAS_PYMUPDF and "__CTA_LANDSCAPE__" in clean_source:
+    if HAS_PYMUPDF and "CTALANDSCAPEMARKER" in clean_source:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         rotated = False
         for page in doc:
-            if "__CTA_LANDSCAPE__" in page.get_text("text"):
+            if "CTALANDSCAPEMARKER" in page.get_text("text"):
                 page.set_rotation(90)
                 rotated = True
         if rotated:
