@@ -4221,6 +4221,9 @@ def render_typst_body_and_headings(
                 h3_num += 1
                 sec_id = f"{h1_num}.{h2_num}.{h3_num}"
                 out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
+        elif role == "Body text":
+            ab_sp = "5pt" if is_two_col else "2pt"
+            out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
 
             raw = b["raw_text"]
             long_tbls_now = []
