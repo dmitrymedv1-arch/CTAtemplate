@@ -2493,6 +2493,44 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
+    def repl_tbl_range(m):
+        n1, n2 = int(m.group(2)), int(m.group(3))
+        p1 = style_bold_primary(f"Tables~{n1}", primary_color, f"tbl-{n1}" if n1 in valid_tbls else "")
+        dash = style_bold_primary("–", primary_color)
+        p2 = style_bold_primary(str(n2), primary_color, f"tbl-{n2}" if n2 in valid_tbls else "")
+        return f"{p1}{dash}{p2}"
+
+    txt = re.sub(
+        r"\b(Tables?)\s+(\d+)\s*[-–—]\s*(\d+)\b",
+        repl_tbl_range,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_tbl_list(m):
+        tokens = re.split(r"(\s*,\s*and\s+|\s*,\s*|\s+and\s+)", m.group(2))
+        out_parts = []
+        first = True
+        for tok in tokens:
+            if tok.isdigit():
+                n = int(tok)
+                lbl = f"tbl-{n}" if n in valid_tbls else ""
+                if first:
+                    out_parts.append(style_bold_primary(f"Tables~{n}", primary_color, lbl))
+                    first = False
+                else:
+                    out_parts.append(style_bold_primary(str(n), primary_color, lbl))
+            else:
+                out_parts.append(style_bold_primary(tok, primary_color) if tok.strip() == "," else tok)
+        return "".join(out_parts)
+
+    txt = re.sub(
+        r"\b(Tables?)\s+(\d+(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+)+)\b",
+        repl_tbl_list,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
     def repl_tbl(m):
         n = int(m.group(2))
         lbl = f"tbl-{n}" if n in valid_tbls else ""
@@ -2784,10 +2822,15 @@ def run_document_diagnostics(
                 checked_fig_caps.add(fn)
                 register_refs(fig_captions[fn])
 
-        for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
-            tn = int(m.group(1))
-            cited_tbls.add(tn)
-            register_table_refs(tn)
+        for m in re.finditer(
+            r"\bTables?\s+(\d+(?:\s*(?:[-–—,]|\band\b)\s*\d+)*)\b",
+            raw,
+            re.IGNORECASE,
+        ):
+            spec = re.sub(r"\band\b", ",", m.group(1), flags=re.IGNORECASE)
+            for tn in expand_num_list(spec):
+                cited_tbls.add(tn)
+                register_table_refs(tn)
 
         for m in re.finditer(
             r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)+)\b",
