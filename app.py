@@ -204,18 +204,40 @@ def _extract_embedded_image_from_paragraph(paragraph, file_stem: str) -> tuple[b
 
     try:
         part = rels[r_id].target_part
-        ext = os.path.splitext(str(part.partname))[1] or ".png"
-        png_bytes = _convert_formula_preview_to_png(part.blob, ext)
+        ext = (os.path.splitext(str(part.partname))[1] or ".png").lower()
         os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
-        if png_bytes:
-            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.png").replace("\\", "/")
-            with open(out_path, "wb") as f:
-                f.write(png_bytes)
-            return True, out_path
-        if ext.lower() in (".png", ".jpg", ".jpeg", ".svg"):
-            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}{ext.lower()}").replace("\\", "/")
+
+        if ext == ".svg":
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.svg").replace("\\", "/")
             with open(out_path, "wb") as f:
                 f.write(part.blob)
+            return True, out_path
+
+        # Для формул/реакций и WMF/EMF сначала конвертируем и обрезаем пустые поля
+        if file_stem.startswith("eq_") or ext in (".wmf", ".emf"):
+            png_bytes = _convert_formula_preview_to_png(part.blob, ext)
+            if png_bytes:
+                opt_bytes, opt_ext = _optimize_raster_bytes(png_bytes, "png")
+                out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.{opt_ext}").replace("\\", "/")
+                with open(out_path, "wb") as f:
+                    f.write(opt_bytes)
+                return True, out_path
+
+        # Для обычных встроенных рисунков (JPG/PNG) оптимизируем напрямую без принудительного перевода в RGBA PNG
+        if ext in (".jpg", ".jpeg", ".png"):
+            opt_bytes, opt_ext = _optimize_raster_bytes(part.blob, ext)
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.{opt_ext}").replace("\\", "/")
+            with open(out_path, "wb") as f:
+                f.write(opt_bytes)
+            return True, out_path
+
+        # Прочие форматы (TIFF, BMP и т.д.)
+        png_bytes = _convert_formula_preview_to_png(part.blob, ext)
+        if png_bytes:
+            opt_bytes, opt_ext = _optimize_raster_bytes(png_bytes, "png")
+            out_path = os.path.join(TEMP_ASSETS_DIR, f"{file_stem}.{opt_ext}").replace("\\", "/")
+            with open(out_path, "wb") as f:
+                f.write(opt_bytes)
             return True, out_path
     except Exception:
         pass
@@ -565,44 +587,84 @@ def get_sdg_icon_path(sdg_number: int) -> str:
     return ""
 
 
-def _optimize_raster_bytes(raw_bytes: bytes, ext: str, max_width_px: int = 2200) -> bytes:
-    ext = ext.lower().lstrip(".")
-    if ext not in ("png", "jpg", "jpeg"):
-        return raw_bytes
+def _optimize_raster_bytes(raw_bytes: bytes, ext: str, max_width_px: int = 2125) -> tuple[bytes, str]:
+    """
+    Оптимизирует растровое изображение под 300 DPI (до 2125 px по ширине):
+    - JPEG сохраняет как JPEG (quality=88, subsampling=0), без раздувания в PNG;
+    - PNG-графики/схемы (<= 512 цветов) сжимает в чёткий 256-цветный PNG;
+    - PNG-фотографии/градиенты без прозрачности переводит в высококачественный JPEG.
+    Возвращает (bytes, итоговое_расширение_без_точки).
+    """
+    ext_clean = ext.lower().lstrip(".")
+    if ext_clean not in ("png", "jpg", "jpeg"):
+        return raw_bytes, ext_clean
+
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
             w, h = img.size
+            resized = False
             if w > max_width_px:
                 new_h = max(1, round(h * (max_width_px / w)))
                 img = img.resize((max_width_px, new_h), Image.Resampling.LANCZOS)
+                resized = True
+
+            has_real_alpha = False
+            if img.mode in ("RGBA", "LA") or ("transparency" in img.info):
+                rgba = img.convert("RGBA")
+                alpha_min, _ = rgba.getchannel("A").getextrema()
+                if alpha_min < 250:
+                    has_real_alpha = True
+                else:
+                    bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                    bg.paste(rgba, mask=rgba.split()[3])
+                    img = bg
 
             out = io.BytesIO()
-            if ext in ("jpg", "jpeg"):
+            if ext_clean in ("jpg", "jpeg"):
                 if img.mode not in ("RGB", "L"):
                     img = img.convert("RGB")
-                img.save(out, format="JPEG", quality=88, optimize=True, dpi=(300, 300))
-            else:
-                has_alpha = img.mode in ("RGBA", "LA") or ("transparency" in img.info)
-                if not has_alpha:
-                    # Квантование до 256 цветов для графиков/схем без полупрозрачности сжимает PNG в 3-5 раз без потери четкости
-                    q_img = img.convert("RGB").quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-                    q_img.save(out, format="PNG", optimize=True, dpi=(300, 300))
-                else:
-                    img.save(out, format="PNG", optimize=True, dpi=(300, 300))
+                img.save(out, format="JPEG", quality=88, subsampling=0, optimize=True, dpi=(300, 300))
+                optimized = out.getvalue()
+                if resized or len(optimized) < len(raw_bytes):
+                    return optimized, "jpg"
+                return raw_bytes, ext_clean
 
-            optimized = out.getvalue()
-            return optimized if len(optimized) < len(raw_bytes) else raw_bytes
+            # Для PNG проверяем, есть ли реальная прозрачность и сколько цветов
+            if has_real_alpha:
+                img.save(out, format="PNG", optimize=True, dpi=(300, 300))
+                optimized = out.getvalue()
+                if resized or len(optimized) < len(raw_bytes):
+                    return optimized, "png"
+                return raw_bytes, "png"
+
+            rgb_img = img.convert("RGB") if img.mode != "RGB" else img
+            is_diagram = rgb_img.getcolors(maxcolors=512) is not None
+
+            if is_diagram:
+                q_img = rgb_img.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+                q_img.save(out, format="PNG", optimize=True, dpi=(300, 300))
+                optimized = out.getvalue()
+                if resized or len(optimized) < len(raw_bytes):
+                    return optimized, "png"
+                return raw_bytes, "png"
+            else:
+                rgb_img.save(out, format="JPEG", quality=88, subsampling=0, optimize=True, dpi=(300, 300))
+                optimized = out.getvalue()
+                if resized or len(optimized) < len(raw_bytes):
+                    return optimized, "jpg"
+                return raw_bytes, "png"
     except Exception:
-        return raw_bytes
+        return raw_bytes, ext_clean
 
 
 def save_uploaded_asset(uploaded_file, target_dir: str = TEMP_ASSETS_DIR) -> str:
     os.makedirs(target_dir, exist_ok=True)
     safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", uploaded_file.name)
-    path = os.path.join(target_dir, safe_name)
-    ext = os.path.splitext(safe_name)[1]
+    stem, ext = os.path.splitext(safe_name)
     raw_bytes = uploaded_file.getvalue()
-    final_bytes = _optimize_raster_bytes(raw_bytes, ext)
+    final_bytes, final_ext = _optimize_raster_bytes(raw_bytes, ext)
+    final_name = f"{stem}.{final_ext}" if final_ext else safe_name
+    path = os.path.join(target_dir, final_name)
     with open(path, "wb") as f:
         f.write(final_bytes)
     return path.replace("\\", "/")
@@ -4629,15 +4691,13 @@ def compile_typst_to_pdf(typst_source: str, font_dir: str = "fonts") -> bytes:
     abs_font_dir = os.path.join(BASE_DIR, font_dir)
     font_paths = [abs_font_dir] if os.path.isdir(abs_font_dir) else []
     pdf_bytes = typst.compile(build_file, root=BASE_DIR, font_paths=font_paths)
-    if HAS_PYMUPDF and "CTALANDSCAPEMARKER" in clean_source:
+    if HAS_PYMUPDF:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        rotated = False
-        for page in doc:
-            if "CTALANDSCAPEMARKER" in page.get_text("text"):
-                page.set_rotation(90)
-                rotated = True
-        if rotated:
-            pdf_bytes = doc.tobytes()
+        if "CTALANDSCAPEMARKER" in clean_source:
+            for page in doc:
+                if "CTALANDSCAPEMARKER" in page.get_text("text"):
+                    page.set_rotation(90)
+        pdf_bytes = doc.tobytes(garbage=4, deflate=True)
         doc.close()
     return pdf_bytes
 
