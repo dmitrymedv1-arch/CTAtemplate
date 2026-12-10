@@ -4199,31 +4199,28 @@ def render_typst_body_and_headings(
                 txt, b["footnotes"], primary, valid_figs, valid_tbls, valid_eqs, valid_ref_count, valid_secs, valid_schs
             )
 
-        if role == "H1 (Section)":
-            h1_num += 1
-            h2_num, h3_num = 0, 0
-            clean_h = re.sub(r"^\d+\.\s*", "", txt).strip()
-            out.append(wrap_w(f"#heading(level: 1)[{h1_num}. {clean_h}] <sec-{h1_num}>", sticky=True))
-        elif role == "H2 (Subsection)":
-            if h1_num == 0:
-                h1_num = 1
-            h2_num += 1
-            h3_num = 0
-            clean_h = re.sub(r"^\d+\.\d+\.?\s*", "", txt).strip()
-            sec_id = f"{h1_num}.{h2_num}"
-            out.append(wrap_w(f"#heading(level: 2)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
-        elif role == "H3 (Sub-subsection)":
-            if h1_num == 0:
-                h1_num = 1
-            if h2_num == 0:
-                h2_num = 1
-            h3_num += 1
-            clean_h = re.sub(r"^\d+\.\d+\.\d+\.?\s*", "", txt).strip()
-            sec_id = f"{h1_num}.{h2_num}.{h3_num}"
-            out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
-        elif role == "Body text":
-            ab_sp = "5pt" if is_two_col else "2pt"
-            out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
+        if role in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            clean_h = re.sub(r"^(?:#(?:strong|emph)\[)+\d+(?:\.\d+)*\.?\s*\]+\s*", "", txt.strip())
+            clean_h = re.sub(r"^((?:#(?:strong|emph)\[)*)\d+(?:\.\d+)*\.?\s*", r"\1", clean_h).strip()
+            if role == "H1 (Section)":
+                h1_num += 1
+                h2_num, h3_num = 0, 0
+                out.append(wrap_w(f"#heading(level: 1)[{h1_num}. {clean_h}] <sec-{h1_num}>", sticky=True))
+            elif role == "H2 (Subsection)":
+                if h1_num == 0:
+                    h1_num = 1
+                h2_num += 1
+                h3_num = 0
+                sec_id = f"{h1_num}.{h2_num}"
+                out.append(wrap_w(f"#heading(level: 2)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
+            else:
+                if h1_num == 0:
+                    h1_num = 1
+                if h2_num == 0:
+                    h2_num = 1
+                h3_num += 1
+                sec_id = f"{h1_num}.{h2_num}.{h3_num}"
+                out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
 
             raw = b["raw_text"]
             long_tbls_now = []
