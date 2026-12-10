@@ -678,13 +678,13 @@ def convert_unicode_scripts_to_typst(text: str) -> str:
     
 
 def bind_units_nbsp(typst_text: str) -> str:
-    unit_atom = rf"{UNITS_PATTERN}(?:#(?:super|sub)\(\"[^\"]*\"\);?)*"
+    unit_atom = rf"(?:mol|mmol|μmol|{UNITS_PATTERN})(?![A-Za-z])(?:#(?:super|sub)\(\"[^\"]*\"\);?)*"
 
     def _repl_unit(m):
         num = m.group(1)
         unit_chain = re.sub(r"\s+", "~", m.group(2).strip())
         if any(ch in unit_chain for ch in ("/", "-", "–", "—", "·")):
-            return f"{num}~#box[{unit_chain}]"
+            return f"{num}~#box[{unit_chain}];"
         return f"{num}~{unit_chain}"
 
     txt = re.sub(
