@@ -2650,17 +2650,21 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    def repl_sec_single(m):
-        s = m.group(2)
-        return style_bold_primary(f"Section~{s}", primary_color, f"sec-{s}" if s in valid_secs else "")
-
-    txt = re.sub(r"\b(Section)\s+(\d+(?:\.\d+)*)\b", repl_sec_single, txt, flags=re.IGNORECASE)
-
     def repl_cit(m):
-        nums = expand_num_list(m.group(1))
+        inner = m.group(1)
+        if len(inner) > 400:
+            return m.group(0)
+        cleaned = inner
+        for _ in range(3):
+            cleaned = re.sub(r'#link\("[^"]*"\)\[([^\[\]]*)\]', r"\1", cleaned)
+            cleaned = re.sub(r"#(?:strong|emph)\[([^\[\]]*)\]", r"\1", cleaned)
+        cleaned = cleaned.strip()
+        if not re.fullmatch(r"\d+(?:\s*[-–—,]\s*\d+)*", cleaned):
+            return m.group(0)
+        nums = expand_num_list(cleaned)
         return format_citation_typst(nums, primary_color, valid_ref_count) if nums else m.group(0)
 
-    txt = re.sub(r"\\\[(\d+(?:\s*[-–—,]\s*\d+)*)\\\]", repl_cit, txt)
+    txt = re.sub(r"\\\[((?:(?!\\\[|\\\]).)+)\\\]", repl_cit, txt)
     return txt
 
 
