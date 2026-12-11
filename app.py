@@ -3953,7 +3953,7 @@ def render_typst_table(
             ]''',
             ]
             if is_last_pg and fn_block:
-                stack_parts.append(fn_block)
+                stack_parts.append(fn_block.lstrip("#"))
 
             land_pages_typ.append(f'''
 #place(top, float: true{scope_arg})[
@@ -4060,7 +4060,7 @@ def render_typst_table(
     ]''',
     ]
     if fn_block:
-        stack_items.append(fn_block)
+        stack_items.append(fn_block.lstrip("#"))
 
     table_core = f'''
 #block(width: 100%)[
