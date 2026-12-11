@@ -3796,6 +3796,10 @@ def render_typst_table(
     cap_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} •]'
     cap_cont_prefix = f'#text(fill: rgb("{primary}"), weight: "bold")[Table {tbl_num} (continued)]'
 
+    hline_top = f'table.hline(stroke: 1.2pt + rgb("{primary}"))'
+    hline_mid = f'table.hline(stroke: 0.8pt + rgb("{primary}"))'
+    hline_bot = f'table.hline(stroke: 1.2pt + rgb("{primary}"))'
+
     if tbl.get("landscape", False):
         if custom_fs != "Авто":
             land_font = custom_fs.replace(" ", "")
@@ -3924,8 +3928,7 @@ def render_typst_table(
                     else:
                         chunk_body_cells.append(f"[{txt}]")
 
-            all_chunk_cells = header_cells_typ + chunk_body_cells
-            chunk_bot_y = header_row_count + len(chunk_rows) - 1
+            table_entries = [hline_top] + header_cells_typ + [hline_mid] + chunk_body_cells + [hline_bot]
             chunk_fill = (
                 f'(x, y) => if y < {header_row_count} or (y >= {header_row_count} and calc.odd(y - {header_row_count})) {{ rgb("{bg_tint}") }} else {{ none }}'
                 if use_zebra_land
@@ -3945,13 +3948,10 @@ def render_typst_table(
               #table(
                 columns: ({", ".join(land_col_specs)}),
                 align: left + top,
-                stroke: (x, y) => (
-                  top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == {header_row_count} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-                  bottom: if y == {chunk_bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-                ),
+                stroke: none,
                 fill: {chunk_fill},
                 inset: (x: {land_inset_x}, y: {land_inset_y}),
-                {", ".join(all_chunk_cells)}
+                {", ".join(table_entries)}
               )
             ]''',
             ]
@@ -3985,7 +3985,6 @@ def render_typst_table(
 
     if is_long_table:
         hdr_end_y = header_row_count
-        bot_y = len(padded_rows)
         long_fill_expr = (
             f'(x, y) => if (y >= 1 and y <= {hdr_end_y}) or (y > {hdr_end_y + 1} and calc.even(y - {hdr_end_y})) {{ rgb("{bg_tint}") }} else {{ none }}'
             if use_zebra
@@ -4003,6 +4002,9 @@ def render_typst_table(
           }}
         ]'''
 
+        long_hdr_entries = [cap_header_cell, hline_top] + header_cells_typ + [hline_mid]
+        long_body_entries = body_cells_typ + [hline_bot]
+
         long_table_inner = f'''
 #v(0.2cm)
 #block(width: 100%)[
@@ -4011,18 +4013,14 @@ def render_typst_table(
   #table(
     columns: ({", ".join(col_specs)}),
     align: left + top,
-    stroke: (x, y) => (
-      top: if y == 1 {{ 1.2pt + rgb("{primary}") }} else if y == {hdr_end_y + 1} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-      bottom: if y == {bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-    ),
+    stroke: none,
     fill: {long_fill_expr},
     inset: (x: {inset_x}, y: {inset_y}),
     table.header(
       repeat: true,
-      {cap_header_cell},
-      {", ".join(header_cells_typ)}
+      {", ".join(long_hdr_entries)}
     ),
-    {", ".join(body_cells_typ)}
+    {", ".join(long_body_entries)}
   ) <tbl-{tbl_num}>
   {f"#v(0.12cm)\n  {fn_block}" if fn_block else ""}
 ]
@@ -4037,13 +4035,12 @@ def render_typst_table(
 '''
 
     hdr_end_y = header_row_count
-    bot_y = len(padded_rows) - 1
     short_fill_expr = (
         f'(x, y) => if y < {hdr_end_y} or (y > {hdr_end_y} and calc.odd(y - {hdr_end_y})) {{ rgb("{bg_tint}") }} else {{ none }}'
         if use_zebra
         else f'(x, y) => if y < {hdr_end_y} {{ rgb("{bg_tint}") }} else {{ none }}'
     )
-    all_cells_typ = header_cells_typ + body_cells_typ
+    short_entries = [hline_top] + header_cells_typ + [hline_mid] + body_cells_typ + [hline_bot]
     stack_items = [
         f'align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]',
         f'''block(width: 100%)[
@@ -4052,13 +4049,10 @@ def render_typst_table(
       #table(
         columns: ({", ".join(col_specs)}),
         align: left + top,
-        stroke: (x, y) => (
-          top: if y == 0 {{ 1.2pt + rgb("{primary}") }} else if y == {hdr_end_y} {{ 0.8pt + rgb("{primary}") }} else {{ none }},
-          bottom: if y == {bot_y} {{ 1.2pt + rgb("{primary}") }} else {{ none }},
-        ),
+        stroke: none,
         fill: {short_fill_expr},
         inset: (x: {inset_x}, y: {inset_y}),
-        {", ".join(all_cells_typ)}
+        {", ".join(short_entries)}
       )
     ]''',
     ]
@@ -4256,11 +4250,13 @@ def render_typst_body_and_headings(
                         placed_schs.add(sn)
                         schs_now.append(sn)
 
-            # Приоритет: сначала большие/альбомные таблицы на полных листах, и только после них — рисунки/схемы
             if long_tbls_now:
+                has_non_land_long = False
                 for tn in long_tbls_now:
+                    if _is_long_table(tables[tn - 1]) and not tables[tn - 1].get("landscape", False):
+                        has_non_land_long = True
                     out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
-                if figs_now or schs_now or short_tbls_now:
+                if has_non_land_long and (figs_now or schs_now or short_tbls_now):
                     out.append("#pagebreak(weak: true)")
 
             for fn in figs_now:
@@ -4333,14 +4329,17 @@ def render_typst_body_and_headings(
                 out.append(wrap_w(eq_inner))
             eq_counter += 1
 
-    # Неразмещённые хвосты: сначала длинные/альбомные таблицы, затем рисунки, схемы и короткие таблицы
+    # Неразмещённые хвосты
     rem_tbls = sorted(valid_tbls - placed_tbls)
     rem_long_tbls = [tn for tn in rem_tbls if _is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False)]
     rem_short_tbls = [tn for tn in rem_tbls if not (_is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False))]
 
+    has_rem_non_land_long = False
     for tn in rem_long_tbls:
+        if _is_long_table(tables[tn - 1]) and not tables[tn - 1].get("landscape", False):
+            has_rem_non_land_long = True
         out.append(render_typst_table(theme, tables[tn - 1], tn, is_two_col, valid_ref_count, valid_figs, valid_tbls, valid_eqs, valid_secs, valid_schs))
-    if rem_long_tbls and (valid_figs - placed_figs or valid_schs - placed_schs or rem_short_tbls):
+    if has_rem_non_land_long and (valid_figs - placed_figs or valid_schs - placed_schs or rem_short_tbls):
         out.append("#pagebreak(weak: true)")
 
     for fn in sorted(valid_figs - placed_figs):
