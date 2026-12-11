@@ -331,6 +331,8 @@ def init_session_state():
         st.session_state.tables = []
     if "disc_gen" not in st.session_state:
         st.session_state.disc_gen = 0
+    if "media_gen" not in st.session_state:
+        st.session_state.media_gen = 0
     if "disclaimers" not in st.session_state:
         st.session_state.disclaimers = {
             "supplementary": "No supplementary materials are available.",
@@ -2142,6 +2144,7 @@ def _bump_ui_generations(
     if disc:
         st.session_state.disc_gen = st.session_state.get("disc_gen", 0) + 1
     if media:
+        st.session_state.media_gen = st.session_state.get("media_gen", 0) + 1
         for k in list(st.session_state.keys()):
             if k.startswith(("fc_", "sc_", "tc_", "tf_")):
                 del st.session_state[k]
@@ -6126,14 +6129,15 @@ def render_tab_media_and_tables():
                     )
             else:
                 tbl["zebra"] = False
-            tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{idx}")
+            m_gen = st.session_state.get("media_gen", 0)
+            tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{m_gen}_{idx}")
             tbl["landscape"] = st.checkbox(
                 "Альбомный формат (отдельная стр.)",
                 value=is_land_tbl,
                 key=f"tl_{idx}",
                 help="Для широких таблиц с большим числом колонок. Таблица разворачивается на всю ширину альбомного листа и при необходимости переносится на следующую альбомную страницу.",
             )
-            tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{idx}")
+            tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{m_gen}_{idx}")
 
             with st.expander(f"✏️ Редактировать ячейки Table {idx + 1}", expanded=False):
                 raw_rows = tbl.get("raw_rows") or tbl.get("rows") or []
