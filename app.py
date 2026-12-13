@@ -5003,23 +5003,32 @@ def build_authors_print_cover_typst(
 
     cite_typ = _build_how_to_cite_typst(meta, authors)
 
-    idx_items = []
-    if scopus_icon:
-        idx_items.append(f'[#link("https://www.scopus.com/sourceid/21100978910")[#image("{scopus_icon}", height: 0.75cm)]]')
-    if sjr_icon:
-        idx_items.append(f'[#link("https://www.scimagojr.com/journalsearch.php?q=21100978910&tip=sid&clean=0")[#image("{sjr_icon}", height: 0.75cm)]]')
-    if colab_icon:
-        idx_items.append(f'[#link("https://colab.ws/journals/25438")[#image("{colab_icon}", height: 0.75cm)]]')
+    idx_rows = []
+    scopus_url = "https://www.scopus.com/sourceid/21100978910"
+    sjr_url = "https://www.scimagojr.com/journalsearch.php?q=21100978910&tip=sid&clean=0"
+    colab_url = "https://colab.ws/journals/25438"
 
-    indexed_block = ""
-    if idx_items:
-        cols_spec = ", ".join(["auto"] * len(idx_items))
-        indexed_block = f'''
+    for icon_p, url, label in [
+        (scopus_icon, scopus_url, "Scopus journal page"),
+        (sjr_icon, sjr_url, "Scimago Journal & Country Rank"),
+        (colab_icon, colab_url, "CoLab journal page"),
+    ]:
+        ic_cell = f'#link("{url}")[#image("{icon_p}", height: 0.55cm)]' if icon_p else ""
+        txt_cell = f'#text(size: 8.5pt)[#link("{url}")[{label}]]'
+        idx_rows.append(f'[{ic_cell}], [{txt_cell}]')
+
+    indexed_block = f'''
 #v(0.5cm)
 #block(fill: rgb(255, 255, 255, 225), stroke: 0.5pt + rgb("{hdr_col}"), radius: 4pt, inset: 10pt, width: 100%)[
   #text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[Indexed in & Journal pages]
   #v(0.25cm)
-  #grid(columns: ({cols_spec}), gutter: 16pt, align: horizon, {", ".join(idx_items)})
+  #grid(
+    columns: (2.2cm, 1fr),
+    row-gutter: 7pt,
+    column-gutter: 10pt,
+    align: (left + horizon, left + horizon),
+    {", ".join(idx_rows)}
+  )
 ]'''
 
     return f'''
