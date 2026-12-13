@@ -4701,7 +4701,7 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r'#(strong|emph)\[(#(?:sub|super)\("[^"]*"\);?)', r'\2#\1[', src)
     src = re.sub(r'\[\s*\*\*\s*\]', '[]', src)
     src = src.replace(r"\[", '#"["').replace(r"\]", '#"]"')
-    
+    src = re.sub(r"\](?=\()", "];", src)
 
     # Защищаем блоки LaTeX-формул перед конвертацией оставшихся Unicode-индексов
     math_stash: list[str] = []
