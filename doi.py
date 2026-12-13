@@ -129,9 +129,26 @@ class JournalAbbreviation:
         word_lower = word.lower()
         if word_lower in self.ltwa_data:
             return self.ltwa_data[word_lower] or word
+
+        # Проверка множественного числа (-s, -es) по словарю точных слов (например, surfaces -> surface)
+        for suffix in ("s", "es"):
+            if word_lower.endswith(suffix) and len(word_lower) > len(suffix) + 2:
+                singular = word_lower[:-len(suffix)]
+                if singular in self.ltwa_data:
+                    return self.ltwa_data[singular] or word
+
+        # Поиск по основам с дефисом (выбираем самую длинную подходящую основу)
+        best_stem_len = 0
+        best_abbr = None
         for ltwa_word, abbr in self.ltwa_data.items():
-            if ltwa_word.endswith("-") and word_lower.startswith(ltwa_word[:-1]):
-                return abbr or word
+            if ltwa_word.endswith("-"):
+                stem = ltwa_word[:-1]
+                if word_lower.startswith(stem) and len(stem) > best_stem_len:
+                    best_stem_len = len(stem)
+                    best_abbr = abbr
+        if best_stem_len > 0:
+            return best_abbr or word
+
         return word
 
     def _extract_special_endings(self, journal_name: str) -> Tuple[str, str]:
