@@ -4698,12 +4698,10 @@ def sanitize_typst_source(src: str) -> str:
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
 
-    # Исправляем оборванные теги из Word вида #strong[#sub("3"); -> #sub("3");#strong[
     src = re.sub(r'#(strong|emph)\[(#(?:sub|super)\("[^"]*"\);?)', r'\2#\1[', src)
-    # Убираем пустые ячейки вида [**]
     src = re.sub(r'\[\s*\*\*\s*\]', '[]', src)
-    # Заменяем экранированные квадратные скобки на строковые литералы Typst
     src = src.replace(r"\[", '#"["').replace(r"\]", '#"]"')
+    
 
     # Защищаем блоки LaTeX-формул перед конвертацией оставшихся Unicode-индексов
     math_stash: list[str] = []
