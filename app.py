@@ -5045,7 +5045,7 @@ def build_authors_print_cover_typst(
     indexed_block = f'''
 #v(0.5cm)
 #block(fill: rgb(255, 255, 255, 225), stroke: 0.5pt + rgb("{hdr_col}"), radius: 4pt, inset: 10pt, width: 100%)[
-  #text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[Indexed in & Journal pages]
+  #text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[Indexing & journal page information:]
   #v(0.25cm)
   #grid(
     columns: (2.2cm, 1fr),
