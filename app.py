@@ -5055,7 +5055,7 @@ def build_authors_print_cover_typst(
 
   #text(size: 9pt, weight: "bold", fill: rgb("{hdr_col}"))[AUTHORS' PRINT]
   #v(0.2cm)
-  #par(justify: false, leading: 0.55em)[#text(size: 19pt, weight: "bold", fill: rgb("{primary}"))[{title_typ}]]
+  #par(justify: false, leading: 0.55em)[#text(size: 30pt, weight: "bold", fill: rgb("{primary}"))[{title_typ}]]
   #v(0.35cm)
   #par(justify: false, leading: 0.55em)[#text(size: 10.5pt, fill: rgb("#222222"))[{authors_line}]]
   #v(0.5cm)
