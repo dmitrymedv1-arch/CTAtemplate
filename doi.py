@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -125,29 +126,47 @@ class JournalAbbreviation:
         except Exception as e:
             logger.error(f"Error loading LTWA: {e}")
 
+    @staticmethod
+    def _strip_accents(text: str) -> str:
+        return "".join(
+            ch for ch in unicodedata.normalize("NFD", text)
+            if unicodedata.category(ch) != "Mn"
+        )
+
     def _abbreviate_word(self, word: str) -> str:
         word_lower = word.lower()
-        if word_lower in self.ltwa_data:
-            return self.ltwa_data[word_lower] or word
+        word_plain = self._strip_accents(word_lower)
+        has_accents = (word_lower != word_plain)
 
-        # Проверка множественного числа (-s, -es) по словарю точных слов (например, surfaces -> surface)
+        def _finalize(abbr: Optional[str]) -> str:
+            if not abbr or abbr.lower() == "n.a.":
+                return word
+            return abbr if has_accents else self._strip_accents(abbr)
+
+        if word_lower in self.ltwa_data:
+            return _finalize(self.ltwa_data[word_lower])
+
+        # Проверка множественного числа (-s, -es) по словарю точных слов
         for suffix in ("s", "es"):
             if word_lower.endswith(suffix) and len(word_lower) > len(suffix) + 2:
                 singular = word_lower[:-len(suffix)]
                 if singular in self.ltwa_data:
-                    return self.ltwa_data[singular] or word
+                    return _finalize(self.ltwa_data[singular])
 
-        # Поиск по основам с дефисом (выбираем самую длинную подходящую основу)
+        # Поиск точного совпадения и основ с дефисом (с учётом диакритики)
         best_stem_len = 0
         best_abbr = None
         for ltwa_word, abbr in self.ltwa_data.items():
+            ltwa_plain = self._strip_accents(ltwa_word)
+            if ltwa_plain == word_plain:
+                return _finalize(abbr)
             if ltwa_word.endswith("-"):
-                stem = ltwa_word[:-1]
-                if word_lower.startswith(stem) and len(stem) > best_stem_len:
+                stem = ltwa_plain[:-1]
+                if word_plain.startswith(stem) and len(stem) > best_stem_len:
                     best_stem_len = len(stem)
                     best_abbr = abbr
         if best_stem_len > 0:
-            return best_abbr or word
+            return _finalize(best_abbr)
 
         return word
 
