@@ -176,7 +176,7 @@ class JournalAbbreviation:
                 result += f" {special_ending}:"
                 after_colon = journal_name.split(f"{special_ending}:", 1)[1].strip()
                 if after_colon:
-                    result += f" {after_colon}"
+                    result += f" {self.abbreviate_cta(after_colon)}"
             else:
                 result += f" {special_ending}"
 
