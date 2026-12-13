@@ -4892,9 +4892,9 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
         h = primary_hex.lstrip("#")
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
         tint_rgb = (
-            int(r * 0.50 + 255 * 0.50),
-            int(g * 0.50 + 255 * 0.50),
-            int(b * 0.50 + 255 * 0.50),
+            int(r * 0.50 + 255 * 0.75),
+            int(g * 0.50 + 255 * 0.75),
+            int(b * 0.50 + 255 * 0.75),
         )
         with Image.open(abs_bg) as im:
             gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
