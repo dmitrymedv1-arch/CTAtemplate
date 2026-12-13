@@ -4881,25 +4881,31 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         return False, detailed_err
 
 def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
-    """Тонирует нейтральный фон assets/cover_bg.png в цвет темы (очень светлый, как водяной знак)."""
-    if not bg_path or not os.path.exists(bg_path):
+    """Тонирует нейтральный фон assets/cover_bg в цвет темы."""
+    if not bg_path:
+        return ""
+    abs_bg = os.path.join(BASE_DIR, bg_path) if not os.path.isabs(bg_path) else bg_path
+    if not os.path.exists(abs_bg):
         return ""
     try:
         from PIL import ImageOps
         h = primary_hex.lstrip("#")
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        # Усиливаем насыщенность тона (50% основного цвета) и растягиваем контраст исходника
         tint_rgb = (
             int(r * 0.50 + 255 * 0.50),
             int(g * 0.50 + 255 * 0.50),
             int(b * 0.50 + 255 * 0.50),
         )
-        with Image.open(bg_path) as im:
+        with Image.open(abs_bg) as im:
             gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
             tinted = ImageOps.colorize(gray, black=tint_rgb, white=(255, 255, 255))
-            return out_path
+            abs_out_dir = os.path.join(BASE_DIR, TEMP_ASSETS_DIR)
+            os.makedirs(abs_out_dir, exist_ok=True)
+            abs_out = os.path.join(abs_out_dir, "cover_bg_tinted.png")
+            tinted.save(abs_out, format="PNG", optimize=True)
+            return os.path.join(TEMP_ASSETS_DIR, "cover_bg_tinted.png").replace("\\", "/")
     except Exception:
-        return ""
+        return bg_path.replace("\\", "/")
 
 
 def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
@@ -4941,7 +4947,7 @@ def build_authors_print_cover_typst(
     hdr_col = theme.get("header_text_color", primary)
     bg_tint = theme.get("bg_tint_color", "#F7EFEF")
 
-    bg_raw = resolve_asset("assets/cover_bg.png", "assets/cover_bg.jpg")
+    bg_raw = resolve_asset("assets/cover_bg.png", "assets/cover_bg.jpg", "assets/cover_bg.jpeg")
     bg_tinted = _tint_cover_bg(bg_raw, primary) if bg_raw else ""
     bg_page_arg = f'background: image("{bg_tinted}", width: 100%, height: 100%, fit: "cover"),' if bg_tinted else ""
 
