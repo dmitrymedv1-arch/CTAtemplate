@@ -4824,6 +4824,7 @@ def diagnose_typst_syntax_error(typst_source: str, raw_exc: Exception) -> str:
                         for ln in range(lo, hi + 1)
                     )
                     return (
+                        f"Исходная ошибка Typst:\n{err_full}\n\n"
                         f"Несовпадение скобок: '{top_ch}' (строка {top_ln}, стлб. {top_col}) "
                         f"закрывается скобкой '{ch}' (строка {line_no}, стлб. {col_no}):\n\n"
                         f"{snippet}"
