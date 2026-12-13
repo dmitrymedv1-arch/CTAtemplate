@@ -4960,8 +4960,9 @@ def build_authors_print_cover_typst(
     with open(qr_path, "wb") as f:
         f.write(generate_qr_code(meta.get("doi", ""), fill_color=primary))
 
-    cta_el = f'#image("{logo_cta}", height: 1.25cm)' if logo_cta else f'#text(size: 12pt, weight: "bold", fill: rgb("{primary}"))[Chimica Techno Acta]'
-    urfu_el = f'#image("{logo_urfu}", height: 1.1cm)' if logo_urfu else ''
+    cta_inner = f'#image("{logo_cta}", height: 1.25cm)' if logo_cta else f'#text(size: 12pt, weight: "bold", fill: rgb("{primary}"))[Chimica Techno Acta]'
+    cta_el = f'#link("https://chimicatechnoacta.ru")[{cta_inner}]'
+    urfu_el = f'#link("https://urfu.ru/en")[#image("{logo_urfu}", height: 1.1cm)]' if logo_urfu else ''
     header_left = (
         f'#grid(columns: (auto, auto, auto), gutter: 10pt, align: horizon, [{cta_el}], [#line(angle: 90deg, length: 1.1cm, stroke: 0.7pt + rgb("{hdr_col}"))], [{urfu_el}])'
         if urfu_el else cta_el
@@ -4976,9 +4977,14 @@ def build_authors_print_cover_typst(
 
     title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title of this manuscript")
     author_names = [escape_typst(format_author_display_name(a)) for a in authors if format_author_display_name(a)]
-    authors_line = ", ".join(author_names)
+    authors_line = " ".join(
+        f"#box[{name}{',' if idx < len(author_names) - 1 else ''}]"
+        for idx, name in enumerate(author_names)
+    )
 
     year = escape_typst(str(meta.get("year", "2026")))
+    rec_raw = meta.get("received_date") or meta.get("received")
+    copyright_year = escape_typst(str(parse_iso_date(str(rec_raw)).year if rec_raw else meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol", "14(1)")))
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
@@ -5077,7 +5083,7 @@ def build_authors_print_cover_typst(
       [
         #par(justify: false, leading: 0.45em)[
           #text(size: 8pt, fill: rgb("{primary}"), weight: "bold")[Chimica Techno Acta] #text(size: 8pt, fill: rgb("#333333"))[• published by Ural Federal University • eISSN 2411-1414 • #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]] \\
-          #text(size: 7.5pt, fill: rgb("#444444"))[© {year}, the Authors. Published in open access under the #link("http://creativecommons.org/licenses/by/4.0/")[CC BY 4.0] license.]
+          #text(size: 7.5pt, fill: rgb("#444444"))[© {copyright_year}, the Authors. Published in open access under the #link("http://creativecommons.org/licenses/by/4.0/")[CC BY 4.0] license.]
         ]
       ],
       [
@@ -7116,7 +7122,8 @@ def render_tab_preview_and_export():
                     st.error(f"Ошибка сборки Authors' print: {e}")
 
             if st.session_state.authors_print_pdf_bytes:
-                ap_name = f"Authors_print_{get_pdf_filename()}"
+                base_title = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
+                ap_name = f"{base_title}_authors_print.pdf"
                 st.download_button(
                     f"📥 Скачать Authors' print ({ap_name})",
                     data=st.session_state.authors_print_pdf_bytes,
