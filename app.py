@@ -3258,7 +3258,7 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
         aff_lines.append(f"*\\* {corr_label}:* {', '.join(corr_entries)}")
 
     return f'''
-#text(size: 15pt, weight: "bold", fill: rgb("{primary}"))[{title}]
+#text(size: 17pt, weight: "bold", fill: rgb("{primary}"))[{title}]
 #v(0.2cm)
 #par(justify: false)[#text(size: 10pt)[{" ".join(author_chunks)}]]
 #v(0.15cm)
