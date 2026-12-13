@@ -4888,18 +4888,15 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
         from PIL import ImageOps
         h = primary_hex.lstrip("#")
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        # Смешиваем primary_color с белым (82% белого), чтобы текст поверх фона читался контрастно
+        # Усиливаем насыщенность тона (50% основного цвета) и растягиваем контраст исходника
         tint_rgb = (
-            int(r * 0.18 + 255 * 0.82),
-            int(g * 0.18 + 255 * 0.82),
-            int(b * 0.18 + 255 * 0.82),
+            int(r * 0.50 + 255 * 0.50),
+            int(g * 0.50 + 255 * 0.50),
+            int(b * 0.50 + 255 * 0.50),
         )
         with Image.open(bg_path) as im:
-            gray = im.convert("L")
+            gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
             tinted = ImageOps.colorize(gray, black=tint_rgb, white=(255, 255, 255))
-            os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
-            out_path = os.path.join(TEMP_ASSETS_DIR, "cover_bg_tinted.png").replace("\\", "/")
-            tinted.save(out_path, format="PNG", optimize=True)
             return out_path
     except Exception:
         return ""
