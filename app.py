@@ -343,6 +343,8 @@ def init_session_state():
         }
     if "pdf_bytes" not in st.session_state:
         st.session_state.pdf_bytes = None
+    if "authors_print_pdf_bytes" not in st.session_state:
+        st.session_state.authors_print_pdf_bytes = None
     if "typst_source" not in st.session_state:
         st.session_state.typst_source = ""
     if "diagnostics" not in st.session_state:
@@ -4867,6 +4869,7 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
     )
     clean_typ = sanitize_typst_source(typ_src)
     st.session_state.typst_source = clean_typ
+    st.session_state.authors_print_pdf_bytes = None
     try:
         st.session_state.pdf_bytes = compile_typst_to_pdf(clean_typ)
         st.session_state.typst_compile_error = ""
@@ -4876,6 +4879,243 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         detailed_err = diagnose_typst_syntax_error(clean_typ, e)
         st.session_state.typst_compile_error = detailed_err
         return False, detailed_err
+
+def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
+    """Тонирует нейтральный фон assets/cover_bg.png в цвет темы (очень светлый, как водяной знак)."""
+    if not bg_path or not os.path.exists(bg_path):
+        return ""
+    try:
+        from PIL import ImageOps
+        h = primary_hex.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        # Смешиваем primary_color с белым (82% белого), чтобы текст поверх фона читался контрастно
+        tint_rgb = (
+            int(r * 0.18 + 255 * 0.82),
+            int(g * 0.18 + 255 * 0.82),
+            int(b * 0.18 + 255 * 0.82),
+        )
+        with Image.open(bg_path) as im:
+            gray = im.convert("L")
+            tinted = ImageOps.colorize(gray, black=tint_rgb, white=(255, 255, 255))
+            os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
+            out_path = os.path.join(TEMP_ASSETS_DIR, "cover_bg_tinted.png").replace("\\", "/")
+            tinted.save(out_path, format="PNG", optimize=True)
+            return out_path
+    except Exception:
+        return ""
+
+
+def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
+    """Формирует строку How to cite в стиле CTA."""
+    a_parts = []
+    for a in authors:
+        ln = str(a.get("last_name", "")).strip()
+        fn = str(a.get("first_name", "")).strip()
+        mi = str(a.get("middle_initial", "")).strip()
+        inits = (fn[0].upper() if fn else "") + (mi[0].upper() if mi else "")
+        if ln:
+            a_parts.append(f"{ln} {inits}".strip())
+        else:
+            full = format_author_display_name(a)
+            if full:
+                a_parts.append(full)
+    authors_str = escape_typst(", ".join(a_parts)) if a_parts else "Authors"
+    title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
+    year = escape_typst(str(meta.get("year", "2026")))
+    vol = escape_typst(str(meta.get("vol", "14(1)")))
+    issue = escape_typst(str(meta.get("issue", "10434")))
+    clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
+    doi_esc = escape_typst(clean_doi)
+    return (
+        f'{authors_str}. {title_typ}. #emph[Chim Techno Acta]. '
+        f'{year};{vol}:{issue}. #link("https://doi.org/{clean_doi}")[doi:{doi_esc}]'
+    )
+
+
+def build_authors_print_cover_typst(
+    theme: dict,
+    meta: dict,
+    authors: list[dict],
+    issue_cover_path: str,
+    issue_url: str,
+) -> str:
+    """Генерирует Typst-код отдельной Cover-страницы (нулевой страницы) для Authors' print."""
+    primary = theme.get("primary_color", "#6B1D1D")
+    hdr_col = theme.get("header_text_color", primary)
+    bg_tint = theme.get("bg_tint_color", "#F7EFEF")
+
+    bg_raw = resolve_asset("assets/cover_bg.png", "assets/cover_bg.jpg")
+    bg_tinted = _tint_cover_bg(bg_raw, primary) if bg_raw else ""
+    bg_page_arg = f'background: image("{bg_tinted}", width: 100%, height: 100%, fit: "cover"),' if bg_tinted else ""
+
+    logo_cta = resolve_asset("assets/logo_cta.png", "assets/logo.png")
+    logo_urfu = resolve_asset("assets/UrFU.png", "assets/urfu.png")
+    oa_icon = resolve_asset("assets/oa_icon.png", "assets/oa.png")
+    scopus_icon = resolve_asset("assets/Scopus.png", "assets/scopus.png")
+    sjr_icon = resolve_asset("assets/SJR.png", "assets/sjr.png")
+    colab_icon = resolve_asset("assets/ror.png")
+
+    os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
+    qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_cover_primary.png").replace("\\", "/")
+    with open(qr_path, "wb") as f:
+        f.write(generate_qr_code(meta.get("doi", ""), fill_color=primary))
+
+    cta_el = f'#image("{logo_cta}", height: 1.25cm)' if logo_cta else f'#text(size: 12pt, weight: "bold", fill: rgb("{primary}"))[Chimica Techno Acta]'
+    urfu_el = f'#image("{logo_urfu}", height: 1.1cm)' if logo_urfu else ''
+    header_left = (
+        f'#grid(columns: (auto, auto, auto), gutter: 10pt, align: horizon, [{cta_el}], [#line(angle: 90deg, length: 1.1cm, stroke: 0.7pt + rgb("{hdr_col}"))], [{urfu_el}])'
+        if urfu_el else cta_el
+    )
+
+    art_type = escape_typst(str(meta.get("article_type", "ARTICLE")).upper())
+    oa_badge = f'#box(baseline: 18%)[#image("{oa_icon}", height: 0.45cm)] ' if oa_icon else ""
+    header_right = (
+        f'#box(fill: rgb("{bg_tint}"), stroke: 0.6pt + rgb("{primary}"), radius: 4pt, inset: (x: 8pt, y: 5pt))['
+        f'#text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[{art_type} • {oa_badge}OPEN ACCESS]]'
+    )
+
+    title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title of this manuscript")
+    author_names = [escape_typst(format_author_display_name(a)) for a in authors if format_author_display_name(a)]
+    authors_line = ", ".join(author_names)
+
+    year = escape_typst(str(meta.get("year", "2026")))
+    vol = escape_typst(str(meta.get("vol", "14(1)")))
+    clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
+    doi_esc = escape_typst(clean_doi)
+    clean_issue_url = (issue_url or "https://chimicatechnoacta.ru").strip()
+
+    if issue_cover_path and os.path.exists(issue_cover_path):
+        cover_box = (
+            f'#link("{clean_issue_url}")['
+            f'#box(stroke: 0.8pt + rgb("{primary}"), inset: 2pt, fill: white)[#image("{issue_cover_path}", width: 5.2cm)]]'
+        )
+    else:
+        cover_box = f'#box(width: 5.2cm, height: 7.2cm, stroke: 0.8pt + rgb("{primary}"), fill: white)[#align(center + horizon)[Issue Cover]]'
+
+    cite_typ = _build_how_to_cite_typst(meta, authors)
+
+    idx_items = []
+    if scopus_icon:
+        idx_items.append(f'[#link("https://www.scopus.com/sourceid/21100978910")[#image("{scopus_icon}", height: 0.75cm)]]')
+    if sjr_icon:
+        idx_items.append(f'[#link("https://www.scimagojr.com/journalsearch.php?q=21100978910&tip=sid&clean=0")[#image("{sjr_icon}", height: 0.75cm)]]')
+    if colab_icon:
+        idx_items.append(f'[#link("https://colab.ws/journals/25438")[#image("{colab_icon}", height: 0.75cm)]]')
+
+    indexed_block = ""
+    if idx_items:
+        cols_spec = ", ".join(["auto"] * len(idx_items))
+        indexed_block = f'''
+#v(0.5cm)
+#block(fill: rgb(255, 255, 255, 225), stroke: 0.5pt + rgb("{hdr_col}"), radius: 4pt, inset: 10pt, width: 100%)[
+  #text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[Indexed in & Journal pages]
+  #v(0.25cm)
+  #grid(columns: ({cols_spec}), gutter: 16pt, align: horizon, {", ".join(idx_items)})
+]'''
+
+    return f'''
+#show link: set text(fill: rgb("{hdr_col}"))
+#set page(
+  paper: "a4",
+  margin: 0pt,
+  {bg_page_arg}
+)
+#set text(font: ("Sitka Text", "Georgia", "Liberation Serif"), size: 10pt, lang: "en", hyphenate: false)
+
+#place(top + left)[#rect(width: 0.45cm, height: 100%, fill: rgb("{primary}"))]
+
+#pad(left: 1.7cm, right: 1.5cm, top: 1.6cm, bottom: 0cm)[
+  #grid(
+    columns: (1fr, auto),
+    align: (left + horizon, right + horizon),
+    [{header_left}],
+    [{header_right}]
+  )
+  #v(0.35cm)
+  #line(length: 100%, stroke: 1.2pt + rgb("{primary}"))
+  #v(0.7cm)
+
+  #text(size: 9pt, weight: "bold", fill: rgb("{hdr_col}"))[AUTHORS' PRINT]
+  #v(0.2cm)
+  #par(justify: false, leading: 0.55em)[#text(size: 19pt, weight: "bold", fill: rgb("{primary}"))[{title_typ}]]
+  #v(0.35cm)
+  #par(justify: false, leading: 0.55em)[#text(size: 10.5pt, fill: rgb("#222222"))[{authors_line}]]
+  #v(0.5cm)
+  #line(length: 100%, stroke: 0.6pt + rgb("{hdr_col}"))
+  #v(0.6cm)
+
+  #grid(
+    columns: (5.6cm, 1fr),
+    gutter: 18pt,
+    align: (left + top, left + top),
+    [
+      {cover_box}
+      #v(0.2cm)
+      #text(size: 8.5pt, weight: "bold", fill: rgb("{primary}"))[Chimica Techno Acta] \\
+      #text(size: 8pt, fill: rgb("#333333"))[{year}, vol. {vol}] \\
+      #text(size: 8pt)[#link("{clean_issue_url}")[View issue online →]]
+    ],
+    [
+      #block(fill: rgb(255, 255, 255, 230), stroke: (left: 3pt + rgb("{primary}"), rest: 0.4pt + rgb("{hdr_col}")), radius: (right: 4pt), inset: 11pt, width: 100%)[
+        #text(size: 9pt, weight: "bold", fill: rgb("{primary}"))[How to cite this article]
+        #v(0.2cm)
+        #par(justify: false, leading: 0.5em)[#text(size: 8.5pt, fill: rgb("#222222"))[{cite_typ}]]
+        #v(0.25cm)
+        #text(size: 8.5pt)[#link("https://doi.org/{clean_doi}")[View the article online →]]
+      ]
+      {indexed_block}
+    ]
+  )
+]
+
+#place(bottom + left)[
+  #block(width: 100%, fill: rgb("{bg_tint}"), stroke: (top: 1.2pt + rgb("{primary}")), inset: (left: 1.7cm, right: 1.5cm, top: 12pt, bottom: 12pt))[
+    #grid(
+      columns: (1fr, auto),
+      gutter: 12pt,
+      align: (left + horizon, right + horizon),
+      [
+        #par(justify: false, leading: 0.45em)[
+          #text(size: 8pt, fill: rgb("{primary}"), weight: "bold")[Chimica Techno Acta] #text(size: 8pt, fill: rgb("#333333"))[• published by Ural Federal University • eISSN 2411-1414 • #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]] \\
+          #text(size: 7.5pt, fill: rgb("#444444"))[© {year}, the Authors. Published in open access under the #link("http://creativecommons.org/licenses/by/4.0/")[CC BY 4.0] license.]
+        ]
+      ],
+      [
+        #grid(
+          columns: (auto, auto),
+          gutter: 8pt,
+          align: (right + horizon, center + horizon),
+          [#text(size: 8pt, weight: "bold", fill: rgb("{primary}"))[DOI:] \\ #text(size: 8pt)[#link("https://doi.org/{clean_doi}")[{doi_esc}]]],
+          [#image("{qr_path}", height: 1.65cm)]
+        )
+      ]
+    )
+  ]
+]
+'''
+
+
+def compile_authors_print_pdf(main_pdf_bytes: bytes, issue_cover_path: str, issue_url: str) -> bytes:
+    """Компилирует Cover-страницу и приклеивает её первой страницей к уже готовому PDF статьи."""
+    if not HAS_PYMUPDF:
+        raise RuntimeError("Для склейки Authors' print требуется библиотека PyMuPDF (fitz).")
+
+    cover_typ = build_authors_print_cover_typst(
+        st.session_state.theme,
+        st.session_state.meta,
+        st.session_state.authors,
+        issue_cover_path,
+        issue_url,
+    )
+    cover_pdf_bytes = compile_typst_to_pdf(cover_typ)
+
+    doc_cover = fitz.open(stream=cover_pdf_bytes, filetype="pdf")
+    doc_main = fitz.open(stream=main_pdf_bytes, filetype="pdf")
+    doc_cover.insert_pdf(doc_main)
+    merged_bytes = doc_cover.tobytes(garbage=4, deflate=True)
+    doc_cover.close()
+    doc_main.close()
+    return merged_bytes
 
 def render_pdf_context_pages(pdf_bytes: bytes, search_marker: str):
     if not HAS_PYMUPDF:
@@ -6848,6 +7088,43 @@ def render_tab_preview_and_export():
             type="primary",
             key="tab7_download_pdf",
         )
+
+        st.divider()
+        make_ap = st.checkbox("Сделать Authors' print (добавить Cover-страницу выпуска)", value=False, key="tab7_make_ap")
+        if make_ap:
+            c_ap1, c_ap2 = st.columns([1.2, 1.8])
+            ap_cover_file = c_ap1.file_uploader(
+                "Загрузить обложку выпуска (PNG/JPG)",
+                type=["png", "jpg", "jpeg"],
+                key="tab7_ap_cover_up",
+            )
+            ap_issue_url = c_ap2.text_input(
+                "Ссылка на страницу выпуска (клик по обложке)",
+                value="https://chimicatechnoacta.ru",
+                key="tab7_ap_issue_url",
+            )
+            if st.button("✨ Собрать Authors' print (PDF)", type="primary", disabled=(ap_cover_file is None), key="tab7_build_ap"):
+                try:
+                    cover_path = save_uploaded_asset(ap_cover_file)
+                    st.session_state.authors_print_pdf_bytes = compile_authors_print_pdf(
+                        st.session_state.pdf_bytes,
+                        cover_path,
+                        ap_issue_url,
+                    )
+                    st.success("Authors' print успешно собран!")
+                except Exception as e:
+                    st.error(f"Ошибка сборки Authors' print: {e}")
+
+            if st.session_state.authors_print_pdf_bytes:
+                ap_name = f"Authors_print_{get_pdf_filename()}"
+                st.download_button(
+                    f"📥 Скачать Authors' print ({ap_name})",
+                    data=st.session_state.authors_print_pdf_bytes,
+                    file_name=ap_name,
+                    mime="application/pdf",
+                    key="tab7_download_ap",
+                )
+
         st.divider()
         render_full_pdf_viewer(st.session_state.pdf_bytes)
 
