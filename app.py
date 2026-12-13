@@ -462,6 +462,12 @@ def export_project_zip() -> bytes:
         }
         zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
 
+        doi_val = st.session_state.meta.get("doi", "")
+        if doi_val:
+            primary_col = st.session_state.theme.get("primary_color", "#6B1D1D")
+            zf.writestr("qr/qr_black.png", generate_qr_code(doi_val, fill_color="black"))
+            zf.writestr("qr/qr_primary.png", generate_qr_code(doi_val, fill_color=primary_col))
+
     return buf.getvalue()
 
 
@@ -570,12 +576,12 @@ def build_crossmark_url(doi: str, date_stamp_iso: str) -> str:
 
 
 @st.cache_data
-def generate_qr_code(doi: str) -> bytes:
+def generate_qr_code(doi: str, fill_color: str = "black") -> bytes:
     clean_doi = doi.replace("https://doi.org/", "").strip()
     qr = qrcode.QRCode(box_size=10, border=1)
     qr.add_data(f"https://doi.org/{clean_doi}")
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
+    img = qr.make_image(fill_color=fill_color, back_color="white")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
