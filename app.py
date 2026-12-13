@@ -345,6 +345,10 @@ def init_session_state():
         st.session_state.pdf_bytes = None
     if "authors_print_pdf_bytes" not in st.session_state:
         st.session_state.authors_print_pdf_bytes = None
+    if "ap_cover_path" not in st.session_state:
+        st.session_state.ap_cover_path = ""
+    if "ap_issue_url" not in st.session_state:
+        st.session_state.ap_issue_url = "https://chimicatechnoacta.ru"
     if "typst_source" not in st.session_state:
         st.session_state.typst_source = ""
     if "diagnostics" not in st.session_state:
@@ -445,6 +449,13 @@ def export_project_zip() -> bytes:
             source_arc_name = f"source/{safe_doc}"
             zf.writestr(source_arc_name, st.session_state.source_docx_bytes)
 
+        ap_cover_arc = ""
+        ap_cover_p = st.session_state.get("ap_cover_path", "")
+        if ap_cover_p and os.path.exists(ap_cover_p):
+            ext = os.path.splitext(ap_cover_p)[1] or ".png"
+            ap_cover_arc = f"media/ap_issue_cover{ext}"
+            zf.write(ap_cover_p, arcname=ap_cover_arc)
+
         payload = {
             "version": 2,
             "theme": st.session_state.theme,
@@ -461,6 +472,8 @@ def export_project_zip() -> bytes:
             "disclaimers": st.session_state.disclaimers,
             "source_docx_arc": source_arc_name,
             "source_docx_name": st.session_state.get("source_docx_name", ""),
+            "ap_cover_arc": ap_cover_arc,
+            "ap_issue_url": st.session_state.get("ap_issue_url", "https://chimicatechnoacta.ru"),
         }
         zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
 
@@ -528,6 +541,18 @@ def load_project_zip(uploaded_file) -> None:
         else:
             st.session_state.source_docx_bytes = None
             st.session_state.source_docx_name = ""
+
+        ap_arc = data.get("ap_cover_arc", "")
+        if ap_arc and ap_arc in zf.namelist():
+            out_ap = os.path.join(TEMP_ASSETS_DIR, os.path.basename(ap_arc)).replace("\\", "/")
+            with open(out_ap, "wb") as f:
+                f.write(zf.read(ap_arc))
+            st.session_state.ap_cover_path = out_ap
+        else:
+            st.session_state.ap_cover_path = ""
+        st.session_state.ap_issue_url = data.get("ap_issue_url", "https://chimicatechnoacta.ru")
+        st.session_state.authors_print_pdf_bytes = None
+        st.session_state.pop("tab7_ap_issue_url", None)
 
     _clear_author_widget_keys()
     _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
@@ -7108,7 +7133,11 @@ def render_tab_preview_and_export():
         )
 
         st.divider()
-        make_ap = st.checkbox("Сделать Authors' print (добавить Cover-страницу выпуска)", value=False, key="tab7_make_ap")
+        make_ap = st.checkbox(
+            "Сделать Authors' print (добавить Cover-страницу выпуска)",
+            value=bool(st.session_state.get("ap_cover_path")),
+            key="tab7_make_ap",
+        )
         if make_ap:
             c_ap1, c_ap2 = st.columns([1.2, 1.8])
             ap_cover_file = c_ap1.file_uploader(
@@ -7116,18 +7145,27 @@ def render_tab_preview_and_export():
                 type=["png", "jpg", "jpeg"],
                 key="tab7_ap_cover_up",
             )
+            if ap_cover_file is not None and st.session_state.get("last_ap_cover_id") != ap_cover_file.file_id:
+                st.session_state.ap_cover_path = save_uploaded_asset(ap_cover_file)
+                st.session_state.last_ap_cover_id = ap_cover_file.file_id
+
+            ap_cover_ready = bool(st.session_state.ap_cover_path and os.path.exists(st.session_state.ap_cover_path))
+            if ap_cover_ready:
+                c_ap1.image(st.session_state.ap_cover_path, caption="Текущая обложка выпуска", width=140)
+
             ap_issue_url = c_ap2.text_input(
                 "Ссылка на страницу выпуска (клик по обложке)",
-                value="https://chimicatechnoacta.ru",
+                value=st.session_state.get("ap_issue_url", "https://chimicatechnoacta.ru"),
                 key="tab7_ap_issue_url",
             )
-            if st.button("✨ Собрать Authors' print (PDF)", type="primary", disabled=(ap_cover_file is None), key="tab7_build_ap"):
+            st.session_state.ap_issue_url = ap_issue_url
+
+            if st.button("✨ Собрать Authors' print (PDF)", type="primary", disabled=not ap_cover_ready, key="tab7_build_ap"):
                 try:
-                    cover_path = save_uploaded_asset(ap_cover_file)
                     st.session_state.authors_print_pdf_bytes = compile_authors_print_pdf(
                         st.session_state.pdf_bytes,
-                        cover_path,
-                        ap_issue_url,
+                        st.session_state.ap_cover_path,
+                        st.session_state.ap_issue_url,
                     )
                     st.success("Authors' print успешно собран!")
                 except Exception as e:
