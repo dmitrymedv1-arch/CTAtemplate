@@ -4618,7 +4618,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
         heights.push(h)
         total_h += h
       }}
-      if total_h < 42cm {{
+      if total_h < 32cm {{
         let acc = 0pt
         for k in range(1, on_last.len()) {{
           acc += heights.at(k - 1)
