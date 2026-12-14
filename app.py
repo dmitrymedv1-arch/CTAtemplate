@@ -3304,8 +3304,8 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
 def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: dict) -> str:
     primary = theme["primary_color"]
     bg_tint = theme["bg_tint_color"]
-    rec_raw = meta.get("received_date") or meta.get("received")
-    copyright_year = parse_iso_date(str(rec_raw)).year if rec_raw else meta.get("year", "2026")
+    ava_raw = meta.get("available_online") or meta.get("available_date")
+    copyright_year = parse_iso_date(str(ava_raw)).year if ava_raw else meta.get("year", "2026")
     year = escape_typst(str(copyright_year))
 
     abstract_text = _render_rich_field_typst(front_matter, "abstract", apply_nbsp=True)
@@ -4950,6 +4950,8 @@ def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
     authors_str = escape_typst(", ".join(a_parts)) if a_parts else "Authors"
     title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
     year = escape_typst(str(meta.get("year", "2026")))
+    ava_raw = meta.get("available_online") or meta.get("available_date")
+    copyright_year = escape_typst(str(parse_iso_date(str(ava_raw)).year if ava_raw else meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol", "14(1)")))
     issue = escape_typst(str(meta.get("issue", "10434")))
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
