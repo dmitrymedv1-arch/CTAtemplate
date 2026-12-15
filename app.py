@@ -7103,7 +7103,7 @@ def render_tab_proof_view():
                                     lbl = ("🟠 " if is_chg else "") + (proof_markup_to_raw(cell_val)[:22] or "—")
                                     if st.button(lbl, key=f"btn_{cell_tid}", use_container_width=True, help=f"Строка {r_i + 1}, столбец {c_i + 1}"):
                                         st.session_state.pop(f"proof_ta_{cell_tid}", None)
-                                        _open_proof_editor_dialog(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
+                                        _render_proof_inline_editor(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
 
                 _render_proof_block_row(f"tbl:{idx_t}:footnote", f"Table {idx_t + 1} footnote", html_wrapper="<small><i>Footnote:</i> {content}</small>")
 
