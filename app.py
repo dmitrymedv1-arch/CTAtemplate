@@ -3027,7 +3027,13 @@ def aggregate_credit_from_authors(authors: list[dict]) -> list[tuple[str, str]]:
     return author_entries
 
 
-def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False) -> str:
+def render_typst_page_setup(
+    theme: dict,
+    meta: dict,
+    has_equations: bool = False,
+    authors: list[dict] | None = None,
+    front_matter: dict | None = None,
+) -> str:
     primary = theme["primary_color"]
     hdr_col = theme.get("header_text_color", primary)
     journal_line = escape_typst(f"Chimica Techno Acta {meta['year']}, vol. {meta['vol']}, No. {meta['issue']}")
@@ -3036,6 +3042,22 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
     doi_esc = escape_typst(clean_doi)
     mitex_import = '#import "@preview/mitex:0.2.6": *\n' if has_equations else ""
     is_two_col = theme.get("layout_mode", "2 колонки") == "2 колонки"
+
+    doc_title = json.dumps(str(meta.get("title", "")).strip(), ensure_ascii=False)
+    author_names = [format_author_display_name(a) for a in (authors or []) if format_author_display_name(a)]
+    doc_authors = "(" + ", ".join(json.dumps(n, ensure_ascii=False) for n in author_names) + ("," if len(author_names) == 1 else "") + ")"
+    raw_kw = str((front_matter or {}).get("keywords", ""))
+    kw_items = [k.strip() for k in re.split(r"[;,]", raw_kw) if k.strip()]
+    doc_keywords = "(" + ", ".join(json.dumps(k, ensure_ascii=False) for k in kw_items) + ("," if len(kw_items) == 1 else "") + ")"
+    pub_date = parse_iso_date(str(meta.get("available_online") or meta.get("available_date") or ""))
+    doc_meta_block = (
+        f"#set document(\n"
+        f"  title: {doc_title},\n"
+        f"  author: {doc_authors},\n"
+        f"  keywords: {doc_keywords},\n"
+        f"  date: datetime(year: {pub_date.year}, month: {pub_date.month}, day: {pub_date.day}),\n"
+        f")\n"
+    )
 
     if is_two_col:
         footnote_setup = '''#set footnote.entry(
@@ -3060,7 +3082,7 @@ def render_typst_page_setup(theme: dict, meta: dict, has_equations: bool = False
 ]'''
 
     return f'''
-{mitex_import}#show link: set text(fill: rgb("{hdr_col}"))
+{mitex_import}{doc_meta_block}#show link: set text(fill: rgb("{hdr_col}"))
 #set page(
   paper: "a4",
   margin: (top: 2.0cm, bottom: 1.9cm, left: 1.5cm, right: 1.5cm),
@@ -3599,34 +3621,6 @@ def render_typst_scheme(
 ]
 '''
 
-    if is_two_col:
-        scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
-        return f'''
-#figure(
-  {img_el},
-  caption: [#align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]],
-  supplement: none,
-  placement: {pos}{scope_arg},
-  gap: 0.12cm
-) <sch-{sch_num}>
-'''
-    return f'''
-#place({pos}, float: true, clearance: 16pt)[
-  #block(width: 100%)[
-    #align(center)[
-      #block(width: 14cm)[
-        #stack(
-          dir: ttb,
-          spacing: 0.12cm,
-          align(center)[#{img_el}],
-          align(left)[#par(justify: true, leading: 0.42em, first-line-indent: 0cm)[#text(size: 8.5pt)[{cap_prefix} {cap_linked}]]]
-        )
-        #v(0.1cm)
-      ] <sch-{sch_num}>
-    ]
-  ]
-]
-'''
 
 
 def _format_table_cell_breaks(typ_txt: str, is_narrow_table: bool) -> str:
@@ -4722,7 +4716,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
     affiliations_list = affiliations_df.to_dict(orient="records") if isinstance(affiliations_df, pd.DataFrame) else affiliations_df
 
     parts = [
-        render_typst_page_setup(theme, meta, has_equations=has_eqs),
+        render_typst_page_setup(theme, meta, has_equations=has_eqs, authors=authors, front_matter=front_matter),
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, affiliations_list),
@@ -4746,23 +4740,18 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
 def _balance_typst_delimiters(src: str) -> str:
     fixed_lines = []
     for line in src.splitlines():
-        # Убираем одиночные висячие ** внутри ячеек/строк, вызывающие unclosed delimiter
         line = re.sub(r"\[\s*\*\*\s*\]", "[]", line)
-        # Исправляем оборванные #strong[ или #emph[ перед #sub/#super (артефакт парсинга Word)
         line = re.sub(r"#(strong|emph)\[(#(?:sub|super)\(\"[^\"]*\"\);?)", r"\2#\1[", line)
-        # Если в строке нечётное число неэкранированных *, экранируем одиночную *
         unescaped_stars = [m.start() for m in re.finditer(r"(?<!\\)\*", line)]
         if len(unescaped_stars) % 2 == 1:
             pos = unescaped_stars[-1]
             line = line[:pos] + r"\*" + line[pos + 1 :]
-        # Дозакрываем незакрытые квадратные скобки в пределах строки (с учётом переносов внутри ячейки)
         if not line.rstrip().endswith("\\"):
             opens = len(re.findall(r"(?<!\\)\[", line))
             closes = len(re.findall(r"(?<!\\)\]", line))
             if opens > closes:
                 line = line + ("]" * (opens - closes))
             elif closes > opens:
-                # Убираем лишние неэкранированные закрывающие скобки, выталкивающие текст в режим кода
                 diff = closes - opens
                 for _ in range(diff):
                     line = re.sub(r"(?<!\\)\](?=[^\]]*$)", "", line, count=1)
@@ -5001,8 +4990,6 @@ def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
     authors_str = escape_typst(", ".join(a_parts)) if a_parts else "Authors"
     title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
     year = escape_typst(str(meta.get("year", "2026")))
-    ava_raw = meta.get("available_online") or meta.get("available_date")
-    copyright_year = escape_typst(str(parse_iso_date(str(ava_raw)).year if ava_raw else meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol", "14(1)")))
     issue = escape_typst(str(meta.get("issue", "10434")))
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
@@ -5064,8 +5051,8 @@ def build_authors_print_cover_typst(
     )
 
     year = escape_typst(str(meta.get("year", "2026")))
-    rec_raw = meta.get("received_date") or meta.get("received")
-    copyright_year = escape_typst(str(parse_iso_date(str(rec_raw)).year if rec_raw else meta.get("year", "2026")))
+    ava_raw = meta.get("available_online") or meta.get("available_date")
+    copyright_year = escape_typst(str(parse_iso_date(str(ava_raw)).year if ava_raw else meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol", "14(1)")))
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
@@ -5314,6 +5301,32 @@ def typst_to_proof_markup(typst_text: str) -> str:
     )
     s = re.sub(r"\s*\\\s*\n", "\n", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
+    return s
+
+def auto_format_chem_markup(text: str) -> str:
+    if not text:
+        return ""
+    stash: list[str] = []
+
+    def _hide(m):
+        idx = len(stash)
+        stash.append(m.group(0))
+        return f"\x00CHEM{idx}\x00"
+
+    s = re.sub(
+        r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]|\[[^\[\]\n]+\]\([^()\s\n]+\)|https?://\S+|_\{[^{}]+\}|\^\{[^{}]+\}",
+        _hide,
+        str(text),
+    )
+    # Ионы с зарядом > 1: Fe3+, Cu2+, O2-
+    s = re.sub(r"\b([A-Z][a-z]?)(\d+[+-])(?=$|[\s,.;:\)\]])", r"\1^{\2}", s)
+    # Одиночные ионы: Na+, Cl-, OH-
+    s = re.sub(r"([A-Z][a-z]?|\))([+-])(?=$|[\s,.;:\)\]])", r"\1^{\2}", s)
+    # Стехиометрические индексы: H2O, CO2, Ca(OH)2, La0.8Sr0.2MnO3
+    s = re.sub(r"([A-Z][a-z]?|\))(\d+(?:\.\d+)?)(?=[A-Z\(\)\s,.;:\]\^]|$)", r"\1_{\2}", s)
+
+    for idx, val in enumerate(stash):
+        s = s.replace(f"\x00CHEM{idx}\x00", val)
     return s
 
 
@@ -5645,7 +5658,16 @@ def render_sidebar():
                 st.markdown("✅ Диагностика пройдена")
 
         st.divider()
+        pending_proof = len(st.session_state.get("proof_changes", {}))
+        if pending_proof > 0:
+            st.warning(f"⚠️ Неприменённых правок в Proof View: **{pending_proof}**")
+            if st.button("✅ Применить правки сейчас", use_container_width=True, key="sidebar_apply_proof"):
+                _commit_proof_changes_to_session()
+                st.rerun()
+
+        st.divider()
         if st.button("🚀 Проверить и собрать PDF", type="primary", use_container_width=True, key="sidebar_build_pdf"):
+
             ok, msg = run_build_and_diagnostics()
             if ok:
                 st.success(msg)
@@ -6486,7 +6508,8 @@ def render_tab_media_and_tables():
                     padded = [list(r) + [""] * (ncols - len(r)) for r in raw_rows]
                     df_tbl = pd.DataFrame(padded, columns=[f"Col {c + 1}" for c in range(ncols)])
                     ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{idx}")
-                    if st.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
+                    bc1, bc2 = st.columns([1.2, 1.4])
+                    if bc1.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
                         old_raw = tbl.get("raw_rows") or []
                         old_typ = tbl.get("rows") or []
                         new_raw = [["" if pd.isna(v) else str(v).strip() for v in row] for row in ed_tbl.values.tolist()]
@@ -6510,6 +6533,15 @@ def render_tab_media_and_tables():
                         tbl["raw_rows"] = new_raw
                         tbl["rows"] = new_typ
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
+                    if bc2.button(f"🧪 Автоиндексы (хим. формулы) в Table {idx + 1}", key=f"chem_tbl_cells_{idx}"):
+                        cur_rows = tbl.get("rows") or []
+                        for r_i, row in enumerate(cur_rows):
+                            for c_i, cell_typ in enumerate(row):
+                                mk = auto_format_chem_markup(typst_to_proof_markup(cell_typ))
+                                cur_rows[r_i][c_i] = proof_markup_to_typst(mk)
+                        st.success(f"Химические индексы в Table {idx + 1} оформлены.")
+                        st.rerun()
+
 
         if del_tbl_idx is not None:
             st.session_state.tables.pop(del_tbl_idx)
@@ -6798,157 +6830,165 @@ def render_tab_disclaimers():
                 )
             st.success("Дисклеймеры сохранены.")
 
+@st.dialog("Редактирование блока", width="large")
 def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
-    """Открывает инлайн-редактор с JS-панелью, которая оборачивает выделенный мышкой фрагмент."""
     ta_key = f"proof_ta_{target_id}"
     if ta_key not in st.session_state:
         st.session_state[ta_key] = _get_proof_effective_markup(target_id)
 
     aria_id = f"PROOF_TA_{target_id}"
 
-    with st.container(border=True):
-        st.caption(f"Редактирование: **{label}** — выделите фрагмент текста и нажмите нужную кнопку:")
-        if not is_equation:
-            components.html(
-                f"""
-                <style>
-                  body {{ margin: 0; padding: 2px 0; font-family: sans-serif; }}
-                  .pbar {{ display: flex; flex-wrap: wrap; gap: 6px; }}
-                  .pbtn {{
-                    padding: 5px 12px; font-size: 13px; border: 1px solid #ccc;
-                    border-radius: 5px; background: #fff; cursor: pointer; color: #222;
+    st.caption(f"Редактирование: **{label}** — выделите фрагмент текста и нажмите нужную кнопку:")
+    if not is_equation:
+        components.html(
+            f"""
+            <style>
+              body {{ margin: 0; padding: 2px 0; font-family: sans-serif; }}
+              .pbar {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+              .pbtn {{
+                padding: 5px 12px; font-size: 13px; border: 1px solid #ccc;
+                border-radius: 5px; background: #fff; cursor: pointer; color: #222;
+              }}
+              .pbtn:hover {{ background: #f3e8e8; border-color: #6B1D1D; }}
+            </style>
+            <div class="pbar">
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('**', '**', 'текст')"><b>B</b> Жирный</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('*', '*', 'текст')"><i>I</i> Курсив</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('__', '__', 'текст')"><u>U</u> Подч.</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('~~', '~~', 'текст')"><s>S</s> Зач.</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('_{{', '}}', '2')">X<sub>2</sub> Нижн.</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapLink()">🔗 Ссылка</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('bullet')">• Маркер</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('dash')">– Тире</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_plain')">1 Список</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_dot')">1. Список</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_paren')">1) Список</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); formatList('alpha_paren')">(a) Список</button>
+            </div>
+            <script>
+              function _applyTaValue(ta, newVal, newPos) {{
+                const nativeSetter = Object.getOwnPropertyDescriptor(
+                  window.parent.HTMLTextAreaElement.prototype, 'value'
+                ).set;
+                nativeSetter.call(ta, newVal);
+                ta.dispatchEvent(new window.parent.Event('input', {{ bubbles: true }}));
+                ta.focus();
+                ta.setSelectionRange(newPos, newPos);
+              }}
+
+              function wrapSel(prefix, suffix, placeholder) {{
+                const pDoc = window.parent.document;
+                const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                if (!ta) return;
+                const start = ta.selectionStart;
+                const end = ta.selectionEnd;
+                const val = ta.value;
+                const selected = val.substring(start, end) || placeholder;
+                const newVal = val.substring(0, start) + prefix + selected + suffix + val.substring(end);
+                const newPos = start + prefix.length + selected.length + suffix.length;
+                _applyTaValue(ta, newVal, newPos);
+              }}
+
+              function wrapLink() {{
+                const pDoc = window.parent.document;
+                const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                if (!ta) return;
+                const start = ta.selectionStart;
+                const end = ta.selectionEnd;
+                const val = ta.value;
+                const selected = val.substring(start, end) || 'текст ссылки';
+                const trimmed = selected.trim();
+                let defaultUrl = 'https://';
+                if (/^10\\.\\d{{4,9}}\\/\\S+$/i.test(trimmed)) {{
+                  defaultUrl = 'https://doi.org/' + trimmed;
+                }} else if (/^https?:\\/\\//i.test(trimmed)) {{
+                  defaultUrl = trimmed;
+                }}
+                const url = window.parent.prompt('Введите URL гиперссылки:', defaultUrl);
+                if (!url || !url.trim()) return;
+                const cleanUrl = url.trim();
+                const inserted = '[' + selected + '](' + cleanUrl + ')';
+                const newVal = val.substring(0, start) + inserted + val.substring(end);
+                const newPos = start + inserted.length;
+                _applyTaValue(ta, newVal, newPos);
+              }}
+
+              function formatList(kind) {{
+                const pDoc = window.parent.document;
+                const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                if (!ta) return;
+                const val = ta.value;
+                const start = ta.selectionStart;
+                const end = ta.selectionEnd;
+
+                const lineStart = val.lastIndexOf('\\n', start - 1) + 1;
+                let lineEnd = val.indexOf('\\n', end);
+                if (lineEnd === -1) lineEnd = val.length;
+
+                const block = val.substring(lineStart, lineEnd);
+                const lines = block.split('\\n');
+                const stripRe = /^[ \\t]*(?:\\d+[.)]|\\d+|\\([a-zA-Z0-9]+\\)|[a-zA-Z0-9]+\\)|[•●▪◦\\-–—])[ \\t]+/;
+
+                let counter = 1;
+                const newLines = lines.map((ln) => {{
+                  if (!ln.trim()) return ln;
+                  const clean = ln.replace(stripRe, '');
+                  let prefix = '• ';
+                  if (kind === 'dash') prefix = '– ';
+                  else if (kind === 'num_plain') prefix = counter + ' ';
+                  else if (kind === 'num_dot') prefix = counter + '. ';
+                  else if (kind === 'num_paren') prefix = counter + ') ';
+                  else if (kind === 'alpha_paren') {{
+                    const ch = String.fromCharCode(96 + ((counter - 1) % 26) + 1);
+                    prefix = '(' + ch + ') ';
                   }}
-                  .pbtn:hover {{ background: #f3e8e8; border-color: #6B1D1D; }}
-                </style>
-                <div class="pbar">
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('**', '**', 'текст')"><b>B</b> Жирный</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('*', '*', 'текст')"><i>I</i> Курсив</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('__', '__', 'текст')"><u>U</u> Подч.</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('~~', '~~', 'текст')"><s>S</s> Зач.</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('_{{', '}}', '2')">X<sub>2</sub> Нижн.</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); wrapLink()">🔗 Ссылка</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('bullet')">• Маркер</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('dash')">– Тире</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_plain')">1 Список</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_dot')">1. Список</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_paren')">1) Список</button>
-                  <button class="pbtn" onmousedown="event.preventDefault(); formatList('alpha_paren')">(a) Список</button>
-                </div>
-                <script>
-                  function _applyTaValue(ta, newVal, newPos) {{
-                    const nativeSetter = Object.getOwnPropertyDescriptor(
-                      window.parent.HTMLTextAreaElement.prototype, 'value'
-                    ).set;
-                    nativeSetter.call(ta, newVal);
-                    ta.dispatchEvent(new window.parent.Event('input', {{ bubbles: true }}));
-                    ta.focus();
-                    ta.setSelectionRange(newPos, newPos);
-                  }}
+                  counter += 1;
+                  return prefix + clean;
+                }});
 
-                  function wrapSel(prefix, suffix, placeholder) {{
-                    const pDoc = window.parent.document;
-                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
-                    if (!ta) return;
-                    const start = ta.selectionStart;
-                    const end = ta.selectionEnd;
-                    const val = ta.value;
-                    const selected = val.substring(start, end) || placeholder;
-                    const newVal = val.substring(0, start) + prefix + selected + suffix + val.substring(end);
-                    const newPos = start + prefix.length + selected.length + suffix.length;
-                    _applyTaValue(ta, newVal, newPos);
-                  }}
+                const replaced = newLines.join('\\n');
+                const newVal = val.substring(0, lineStart) + replaced + val.substring(lineEnd);
+                _applyTaValue(ta, newVal, lineStart + replaced.length);
+              }}
+            </script>
+            """,
+            height=78,
+        )
 
-                  function wrapLink() {{
-                    const pDoc = window.parent.document;
-                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
-                    if (!ta) return;
-                    const start = ta.selectionStart;
-                    const end = ta.selectionEnd;
-                    const val = ta.value;
-                    const selected = val.substring(start, end) || 'текст ссылки';
-                    const trimmed = selected.trim();
-                    let defaultUrl = 'https://';
-                    if (/^10\\.\\d{{4,9}}\\/\\S+$/i.test(trimmed)) {{
-                      defaultUrl = 'https://doi.org/' + trimmed;
-                    }} else if (/^https?:\\/\\//i.test(trimmed)) {{
-                      defaultUrl = trimmed;
-                    }}
-                    const url = window.parent.prompt('Введите URL гиперссылки:', defaultUrl);
-                    if (!url || !url.trim()) return;
-                    const cleanUrl = url.trim();
-                    const inserted = '[' + selected + '](' + cleanUrl + ')';
-                    const newVal = val.substring(0, start) + inserted + val.substring(end);
-                    const newPos = start + inserted.length;
-                    _applyTaValue(ta, newVal, newPos);
-                  }}
+    st.text_area(aria_id, key=ta_key, height=180, label_visibility="collapsed")
+    c_ok, c_chem, c_cancel = st.columns([1.2, 1.3, 1.0])
+    if c_ok.button("💾 В черновик", key=f"p_save_{target_id}", type="primary", use_container_width=True):
+        orig = _get_proof_original_markup(target_id)
+        new_val = st.session_state[ta_key]
+        if new_val == orig:
+            st.session_state.proof_changes.pop(target_id, None)
+        else:
+            st.session_state.proof_changes[target_id] = {
+                "label": label,
+                "old_markup": orig,
+                "new_markup": new_val,
+            }
+        st.session_state.proof_editing_id = None
+        st.session_state.pop(ta_key, None)
+        st.rerun()
+    if not is_equation:
+        def _apply_chem_in_dialog():
+            st.session_state[ta_key] = auto_format_chem_markup(st.session_state.get(ta_key, ""))
 
-                  function formatList(kind) {{
-                    const pDoc = window.parent.document;
-                    const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
-                    if (!ta) return;
-                    const val = ta.value;
-                    const start = ta.selectionStart;
-                    const end = ta.selectionEnd;
-
-                    const lineStart = val.lastIndexOf('\\n', start - 1) + 1;
-                    let lineEnd = val.indexOf('\\n', end);
-                    if (lineEnd === -1) lineEnd = val.length;
-
-                    const block = val.substring(lineStart, lineEnd);
-                    const lines = block.split('\\n');
-                    const stripRe = /^[ \\t]*(?:\\d+[.)]|\\d+|\\([a-zA-Z0-9]+\\)|[a-zA-Z0-9]+\\)|[•●▪◦\\-–—])[ \\t]+/;
-
-                    let counter = 1;
-                    const newLines = lines.map((ln) => {{
-                      if (!ln.trim()) return ln;
-                      const clean = ln.replace(stripRe, '');
-                      let prefix = '• ';
-                      if (kind === 'dash') prefix = '– ';
-                      else if (kind === 'num_plain') prefix = counter + ' ';
-                      else if (kind === 'num_dot') prefix = counter + '. ';
-                      else if (kind === 'num_paren') prefix = counter + ') ';
-                      else if (kind === 'alpha_paren') {{
-                        const ch = String.fromCharCode(96 + ((counter - 1) % 26) + 1);
-                        prefix = '(' + ch + ') ';
-                      }}
-                      counter += 1;
-                      return prefix + clean;
-                    }});
-
-                    const replaced = newLines.join('\\n');
-                    const newVal = val.substring(0, lineStart) + replaced + val.substring(lineEnd);
-                    _applyTaValue(ta, newVal, lineStart + replaced.length);
-                  }}
-                </script>
-                """,
-                height=78,
-            )
-
-        st.text_area(aria_id, key=ta_key, height=130, label_visibility="collapsed")
-        c_ok, c_cancel, _ = st.columns([1.2, 1, 2.5])
-        if c_ok.button("💾 В черновик", key=f"p_save_{target_id}", type="primary", use_container_width=True):
-            orig = _get_proof_original_markup(target_id)
-            new_val = st.session_state[ta_key]
-            if new_val == orig:
-                st.session_state.proof_changes.pop(target_id, None)
-            else:
-                st.session_state.proof_changes[target_id] = {
-                    "label": label,
-                    "old_markup": orig,
-                    "new_markup": new_val,
-                }
-            st.session_state.proof_editing_id = None
-            st.session_state.pop(ta_key, None)
-            st.rerun()
-        if c_cancel.button("Отмена", key=f"p_canc_{target_id}", use_container_width=True):
-            st.session_state.proof_editing_id = None
-            st.session_state.pop(ta_key, None)
-            st.rerun()
+        c_chem.button(
+            "🧪 Хим. индексы",
+            key=f"p_chem_{target_id}",
+            on_click=_apply_chem_in_dialog,
+            use_container_width=True,
+        )
+    if c_cancel.button("Отмена", key=f"p_canc_{target_id}", use_container_width=True):
+        st.session_state.proof_editing_id = None
+        st.session_state.pop(ta_key, None)
+        st.rerun()
 
 
 def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<div>{content}</div>", is_equation: bool = False):
-    """Рендерит один блок статьи с кнопкой редактирования ✏️ и пометкой об изменении."""
     is_changed = target_id in st.session_state.proof_changes
     val = _get_proof_effective_markup(target_id)
     border_style = "border-left: 3px solid #d97706; padding-left: 8px; background: #fffbeb;" if is_changed else ""
@@ -6965,12 +7005,8 @@ def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<di
             st.markdown(f"<div style='{border_style}'>{rendered}</div>", unsafe_allow_html=True)
     with c_btn:
         if st.button("✏️", key=f"edit_{target_id}", help=f"Редактировать: {label}"):
-            st.session_state.proof_editing_id = target_id
             st.session_state.pop(f"proof_ta_{target_id}", None)
-            st.rerun()
-
-    if st.session_state.proof_editing_id == target_id:
-        _render_proof_inline_editor(target_id, label, is_equation=is_equation)
+            _render_proof_inline_editor(target_id, label, is_equation=is_equation)
 
 
 def render_tab_proof_view():
@@ -7066,11 +7102,9 @@ def render_tab_proof_view():
                                 with cols[c_i]:
                                     lbl = ("🟠 " if is_chg else "") + (proof_markup_to_raw(cell_val)[:22] or "—")
                                     if st.button(lbl, key=f"btn_{cell_tid}", use_container_width=True, help=f"Строка {r_i + 1}, столбец {c_i + 1}"):
-                                        st.session_state.proof_editing_id = cell_tid
                                         st.session_state.pop(f"proof_ta_{cell_tid}", None)
-                                        st.rerun()
-                                if st.session_state.proof_editing_id == cell_tid:
-                                    _render_proof_inline_editor(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
+                                        _open_proof_editor_dialog(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
+
                 _render_proof_block_row(f"tbl:{idx_t}:footnote", f"Table {idx_t + 1} footnote", html_wrapper="<small><i>Footnote:</i> {content}</small>")
 
         for b in blocks:
