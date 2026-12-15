@@ -4559,36 +4559,50 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
   )
   let n = items.len()
   let col_w = (page.width - 3cm - 14pt) / 2
-  let heights = ()
-  let total_h = 0pt
-  for it in items {{
-    let h = measure(width: col_w, it).height
-    heights.push(h)
-    total_h += h
-  }}
+  let last_targets = query(label("disc-item-" + str(n - 1)))
 
-  let best_split = 1
-  let best_diff = total_h
-  let acc = 0pt
-  for k in range(1, n) {{
-    acc += heights.at(k - 1)
-    let diff = calc.abs(total_h - 2 * acc)
-    if diff < best_diff {{
-      best_diff = diff
-      best_split = k
+  let split_idx = none
+  if last_targets.len() > 0 {{
+    let last_page = last_targets.first().location().page()
+    let on_last = ()
+    for i in range(n) {{
+      let q = query(label("disc-item-" + str(i)))
+      if q.len() > 0 and q.first().location().page() == last_page {{
+        on_last.push(i)
+      }}
+    }}
+    if on_last.len() >= 2 {{
+      let heights = ()
+      let total_h = 0pt
+      for idx in on_last {{
+        let h = measure(width: col_w, items.at(idx)).height + 12pt
+        heights.push(h)
+        total_h += h
+      }}
+      let best_diff = total_h
+      let acc = 0pt
+      for k in range(1, on_last.len()) {{
+        acc += heights.at(k - 1)
+        let diff = calc.abs(total_h - 2 * acc)
+        if diff < best_diff {{
+          best_diff = diff
+          split_idx = on_last.at(k)
+        }}
+      }}
     }}
   }}
 
   let out_flow = ()
   for i in range(n) {{
-    if n >= 2 and i == best_split {{
+    if split_idx != none and i == split_idx {{
       out_flow.push(colbreak())
     }}
-    out_flow.push(items.at(i))
+    out_flow.push([#items.at(i) #label("disc-item-" + str(i))])
   }}
-  columns(2, gutter: 14pt, out_flow.join(parbreak()))
+  columns(2, gutter: 14pt, out_flow.join())
 }}
 '''
+
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
