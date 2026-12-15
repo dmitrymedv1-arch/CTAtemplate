@@ -4186,11 +4186,35 @@ def render_typst_body_and_headings(
     eq_counter = 1
     h1_num, h2_num, h3_num = 0, 0, 0
 
-    def wrap_w(content: str, sticky: bool = False) -> str:
+    def wrap_w(content: str, sticky: bool = False, above: str | None = None, below: str | None = None) -> str:
         if is_two_col:
             return content
-        st_arg = ", sticky: true" if sticky else ""
-        return f"#block(width: 100%{st_arg})[#align(center)[#block(width: 14cm)[#align(left)[{content}]]]]"
+        extra = ""
+        if sticky:
+            extra += ", sticky: true"
+        if above is not None:
+            extra += f", above: {above}"
+        if below is not None:
+            extra += f", below: {below}"
+        return f"#block(width: 100%{extra})[#align(center)[#block(width: 14cm)[#align(left)[{content}]]]]"
+
+    list_marker_re = re.compile(r"^(?:\d+[.)]|\(\d+\)|[a-zA-Z]\)|\([a-zA-Z]\)|[•●▪◦\-–—*])\s+")
+    is_list_flags = [False] * len(blocks)
+    prev_body_raw = ""
+    for bi, blk in enumerate(blocks):
+        if blk.get("role") == "Body text":
+            r_txt = blk.get("raw_text", "").strip()
+            has_marker = bool(list_marker_re.match(r_txt))
+            after_colon_or_semi = prev_body_raw.endswith(":") or prev_body_raw.endswith(";")
+            is_semi_item = after_colon_or_semi and (
+                r_txt.endswith(";")
+                or (r_txt[:1].islower())
+                or (prev_body_raw.endswith(";") and r_txt.endswith("."))
+            )
+            is_list_flags[bi] = has_marker or is_semi_item
+            prev_body_raw = r_txt
+        elif blk.get("role") in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)", "Equation"):
+            prev_body_raw = ""
 
     if include_toc:
         toc_block = '''
@@ -4215,7 +4239,7 @@ def render_typst_body_and_headings(
 ]'''
         out.append(wrap_w(toc_block))
 
-    for b in blocks:
+    for b_idx, b in enumerate(blocks):
         role = b["role"]
         if role not in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)", "Body text", "Equation"):
             continue
@@ -4252,8 +4276,35 @@ def render_typst_body_and_headings(
                 sec_id = f"{h1_num}.{h2_num}.{h3_num}"
                 out.append(wrap_w(f"#heading(level: 3)[{sec_id}. {clean_h}] <sec-{sec_id}>", sticky=True))
         elif role == "Body text":
-            ab_sp = "5pt" if is_two_col else "2pt"
-            out.append(wrap_w(f"#block(above: {ab_sp}, below: {ab_sp})[#h(0.5cm);{txt}]"))
+            curr_raw = b.get("raw_text", "").strip()
+            curr_is_list = is_list_flags[b_idx]
+            prev_is_list = (b_idx > 0 and is_list_flags[b_idx - 1])
+            prev_ends_colon = (
+                b_idx > 0
+                and blocks[b_idx - 1].get("role") == "Body text"
+                and blocks[b_idx - 1].get("raw_text", "").strip().endswith(":")
+            )
+            next_is_list = (b_idx + 1 < len(blocks) and is_list_flags[b_idx + 1])
+
+            tight_top = curr_is_list and (prev_is_list or prev_ends_colon)
+            tight_bot = next_is_list and (curr_is_list or curr_raw.endswith(":"))
+
+            if is_two_col:
+                ab_sp = "0.6em" if tight_top else "5pt"
+                bl_sp = "0.6em" if tight_bot else "5pt"
+                out.append(f"#block(above: {ab_sp}, below: {bl_sp})[#h(0.5cm);{txt}]")
+            else:
+                outer_ab = "0.6em" if tight_top else None
+                outer_bl = "0.6em" if tight_bot else None
+                inner_ab = "0pt" if tight_top else "2pt"
+                inner_bl = "0pt" if tight_bot else "2pt"
+                out.append(
+                    wrap_w(
+                        f"#block(above: {inner_ab}, below: {inner_bl})[#h(0.5cm);{txt}]",
+                        above=outer_ab,
+                        below=outer_bl,
+                    )
+                )
 
             raw = b["raw_text"]
             long_tbls_now = []
