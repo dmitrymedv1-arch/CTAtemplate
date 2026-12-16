@@ -5362,9 +5362,9 @@ def proof_markup_to_typst(markup_text: str) -> str:
 
     def _repl_box(m):
         inner_typ = proof_markup_to_typst(m.group(1))
-        return _stash(f"#box[{inner_typ}];")
+        return _stash(f"#box[{inner_typ}]")
 
-    s = re.sub(r"\{\{(.+?)\}\}", _repl_box, s)
+    s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", _repl_box, s)
 
     def _repl_link(m):
         inner_typ = proof_markup_to_typst(m.group(1))
@@ -5419,7 +5419,7 @@ def proof_markup_to_raw(markup_text: str) -> str:
     """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
     s = str(markup_text or "")
     s = re.sub(r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]", "", s)
-    s = re.sub(r"\{\{(.+?)\}\}", r"\1", s)
+     s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", r"\1", s)
     s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
     s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
@@ -5448,7 +5448,7 @@ def proof_markup_to_html(markup_text: str) -> str:
     s = re.sub(r"~~(.+?)~~", r"<s>\1</s>", s)
     s = re.sub(r"\*(.+?)\*", r"<em>\1</em>", s)
     s = re.sub(
-        r"\{\{(.+?)\}\}",
+        r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}",
         r"<span style='white-space:nowrap;border-bottom:1px dashed #6B1D1D;' title='Неразрывная связка'>\1</span>",
         s,
     )
