@@ -5346,8 +5346,8 @@ def auto_format_chem_markup(text: str) -> str:
     return s
 
 
-def proof_markup_to_typst(markup_text: str) -> str:
-    """Конвертирует разметку корректора (**жирный**, *курсив*, __подч__, ~~зач~~, _{sub}, ^{sup}, [текст](url)) в Typst."""
+def proof_markup_to_typst(markup_text: str, _allow_lists: bool = True) -> str:
+    """Конвертирует разметку корректора (**жирный**, *курсив*, __подч__, ~~зач~~, _{sub}, ^{sup}, {{связка}}, [текст](url)) в Typst."""
     if not markup_text:
         return ""
     tokens: list[str] = []
@@ -5362,16 +5362,15 @@ def proof_markup_to_typst(markup_text: str) -> str:
     s = re.sub(r"\[\[FN_(\d+)\]\]", lambda m: _stash(f"@@FOOTNOTE_{int(m.group(1)) - 1}@@"), s)
 
     def _repl_box(m):
-        inner_typ = proof_markup_to_typst(m.group(1))
+        inner_typ = proof_markup_to_typst(m.group(1), _allow_lists=False)
         inner_nb = re.sub(r"\s+", "~", inner_typ)
         inner_nb = re.sub(r"([·/\-–—])", "\\1\u2060", inner_nb)
         return _stash(inner_nb)
 
     s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", _repl_box, s)
 
-
     def _repl_link(m):
-        inner_typ = proof_markup_to_typst(m.group(1))
+        inner_typ = proof_markup_to_typst(m.group(1), _allow_lists=False)
         url_raw = m.group(2).strip().replace('"', '\\"')
         return _stash(f'#link("{url_raw}")[{inner_typ}]')
 
@@ -5389,6 +5388,9 @@ def proof_markup_to_typst(markup_text: str) -> str:
 
     for idx, code in enumerate(tokens):
         s = s.replace(f"\x00TOK{idx}\x00", code)
+
+    if not _allow_lists:
+        return s
 
     list_item_re = re.compile(
         r"^[ \t]*((?:\d+[.)]|\d+|(?:\([a-zA-Z0-9]+\)|[a-zA-Z0-9]+\))|[•●▪◦\-–—]))[ \t]+(.+)$"
@@ -5417,7 +5419,6 @@ def proof_markup_to_typst(markup_text: str) -> str:
             else:
                 result_parts.append(" \\\n")
     return "".join(result_parts)
-
 
 def proof_markup_to_raw(markup_text: str) -> str:
     """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
