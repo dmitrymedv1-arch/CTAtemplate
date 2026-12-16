@@ -4449,7 +4449,16 @@ def render_typst_body_and_headings(
     for i in range(n) {{
       let q = query(label("body-item-" + str(i)))
       if q.len() > 0 and q.first().location().page() == last_page {{
-        first_on_last = i
+        let prev_spilled = false
+        if i > 0 {{
+          let q_prev_end = query(label("body-item-end-" + str(i - 1)))
+          if q_prev_end.len() > 0 and q_prev_end.first().location().page() == last_page {{
+            prev_spilled = true
+          }}
+        }}
+        if not prev_spilled {{
+          first_on_last = i
+        }}
         break
       }}
     }}
@@ -4458,11 +4467,11 @@ def render_typst_body_and_headings(
   if first_on_last != none and first_on_last > 0 {{
     let prev_flow = ()
     for i in range(first_on_last) {{
-      prev_flow.push([#items.at(i) #label("body-item-" + str(i))])
+      prev_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
     }}
     let tail_flow = ()
     for i in range(first_on_last, n) {{
-      tail_flow.push([#items.at(i) #label("body-item-" + str(i))])
+      tail_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
     }}
     tail_flow.push([#metadata("end") #label("body-end")])
 
@@ -4476,7 +4485,7 @@ def render_typst_body_and_headings(
   }} else {{
     let out_flow = ()
     for i in range(n) {{
-      out_flow.push([#items.at(i) #label("body-item-" + str(i))])
+      out_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
     }}
     out_flow.push([#metadata("end") #label("body-end")])
     columns(2, gutter: 14pt, out_flow.join())
