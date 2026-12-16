@@ -4764,7 +4764,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_references_two_col(theme, blocks),
     ]
     raw_doc = "\n".join(parts)
-    raw_doc = raw_doc.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
+    raw_doc = raw_doc.replace("\u200b", "").replace("\ufeff", "")
     return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
 
 
@@ -4791,7 +4791,7 @@ def _balance_typst_delimiters(src: str) -> str:
 
 
 def sanitize_typst_source(src: str) -> str:
-    src = src.replace(r"\~", "~").replace("\u200b", "").replace("\ufeff", "")
+    src = src.replace("\u200b", "").replace("\ufeff", "")
     src = re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", src)
     src = re.sub(r'(#(?:sub|super)\("[^"]*"\))(?!;)', r'\1;', src)
     src = re.sub(r'#super\("[-–—](\d+)"\)', r'#super("−\1")', src)
