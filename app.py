@@ -5308,6 +5308,7 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = re.sub(r"#underline\[([^\[\]]*)\]", r"__\1__", s)
     s = re.sub(r"#strike\[([^\[\]]*)\]", r"~~\1~~", s)
     s = re.sub(r"#box\[([^\[\]]*)\];?", r"{{\1}}", s)
+    s = s.replace("\u2060", "")
     s = re.sub(r'#link\("([^"]+)"\)\[([^\[\]]*)\]', lambda m: f"[{re.sub(r'\\([_#\$*~])', r'\1', m.group(2))}]({m.group(1)})", s)
     s = re.sub(
         r'#pad\(left:\s*0\.5cm\)\[#grid\(columns:\s*\(1\.6em,\s*1fr\),\s*gutter:\s*4pt,\s*\[([^\[\]]*)\],\s*\[([^\[\]]*)\]\)\]',
@@ -5362,9 +5363,12 @@ def proof_markup_to_typst(markup_text: str) -> str:
 
     def _repl_box(m):
         inner_typ = proof_markup_to_typst(m.group(1))
-        return _stash(f"#box[{inner_typ}]")
+        inner_nb = re.sub(r"\s+", "~", inner_typ)
+        inner_nb = re.sub(r"([·/\-–—])", "\\1\u2060", inner_nb)
+        return _stash(inner_nb)
 
     s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", _repl_box, s)
+
 
     def _repl_link(m):
         inner_typ = proof_markup_to_typst(m.group(1))
