@@ -4435,62 +4435,68 @@ def render_typst_body_and_headings(
         return "\n".join(out)
 
     items_array = ",\n    ".join(f"[{item}]" for item in out)
+    is_hdg_array = ", ".join("true" if item.lstrip().startswith("#heading(") else "false" for item in out)
     return f'''#context {{
   let items = (
     {items_array}
   )
+  let is_hdg = ({is_hdg_array})
   let n = items.len()
-  let last_lbl = label("body-end")
-  let last_targets = query(last_lbl)
+  let col_w = (page.width - 3cm - 14pt) / 2
+  let last_targets = query(label("body-end"))
 
-  let first_on_last = none
+  let split_idx = none
   if last_targets.len() > 0 {{
     let last_page = last_targets.first().location().page()
+    let on_last = ()
     for i in range(n) {{
-      let q = query(label("body-item-" + str(i)))
-      if q.len() > 0 and q.first().location().page() == last_page {{
-        let prev_spilled = false
-        if i > 0 {{
-          let q_prev_end = query(label("body-item-end-" + str(i - 1)))
-          if q_prev_end.len() > 0 and q_prev_end.first().location().page() == last_page {{
-            prev_spilled = true
+      let q_end = query(label("body-item-end-" + str(i)))
+      if q_end.len() > 0 and q_end.first().location().page() == last_page {{
+        on_last.push(i)
+      }}
+    }}
+    if on_last.len() >= 2 {{
+      let heights = ()
+      let total_h = 0pt
+      for idx in on_last {{
+        let q_start = query(label("body-item-" + str(idx)))
+        let q_end = query(label("body-item-end-" + str(idx)))
+        let h = if q_start.len() > 0 and q_start.first().location().page() < last_page {{
+          calc.max(0pt, q_end.first().location().position().y - 2.0cm)
+        }} else {{
+          measure(width: col_w, items.at(idx)).height + 5pt
+        }}
+        heights.push(h)
+        total_h += h
+      }}
+      if total_h < 46cm {{
+        let best_diff = total_h
+        let acc = 0pt
+        for k in range(1, on_last.len()) {{
+          acc += heights.at(k - 1)
+          if not is_hdg.at(on_last.at(k - 1)) {{
+            let diff = calc.abs(total_h - 2 * acc)
+            if diff < best_diff {{
+              best_diff = diff
+              split_idx = on_last.at(k)
+            }}
           }}
         }}
-        if not prev_spilled {{
-          first_on_last = i
-        }}
-        break
       }}
     }}
   }}
 
-  if first_on_last != none and first_on_last > 0 {{
-    let prev_flow = ()
-    for i in range(first_on_last) {{
-      prev_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
+  let out_flow = ()
+  for i in range(n) {{
+    if split_idx != none and i == split_idx {{
+      out_flow.push(colbreak())
     }}
-    let tail_flow = ()
-    for i in range(first_on_last, n) {{
-      tail_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
-    }}
-    tail_flow.push([#metadata("end") #label("body-end")])
-
-    let col_w = (page.width - 3cm - 14pt) / 2
-    let tail_h = measure(width: col_w, tail_flow.join()).height
-    let target_h = calc.ceil(tail_h / 2 / 14pt) * 14pt + 4pt
-
-    columns(2, gutter: 14pt, prev_flow.join())
-    v(0pt, weak: true)
-    block(height: target_h, width: 100%, columns(2, gutter: 14pt, tail_flow.join()))
-  }} else {{
-    let out_flow = ()
-    for i in range(n) {{
-      out_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
-    }}
-    out_flow.push([#metadata("end") #label("body-end")])
-    columns(2, gutter: 14pt, out_flow.join())
+    out_flow.push([#metadata(i) #label("body-item-" + str(i)) #items.at(i) #metadata(i) #label("body-item-end-" + str(i))])
   }}
+  out_flow.push([#metadata("end") #label("body-end")])
+  columns(2, gutter: 14pt, out_flow.join())
 }}'''
+
 
 def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: list[dict], inline_in_columns: bool = False) -> str:
     primary = theme["primary_color"]
