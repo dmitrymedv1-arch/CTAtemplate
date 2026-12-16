@@ -2725,7 +2725,7 @@ def process_text_crossrefs(
     )
 
     def repl_cit(m):
-        inner = m.group(1)
+        leading_ws, inner = m.group(1), m.group(2)
         if len(inner) > 400:
             return m.group(0)
         cleaned = inner
@@ -2736,11 +2736,13 @@ def process_text_crossrefs(
         if not re.fullmatch(r"\d+(?:\s*[-–—,]\s*\d+)*", cleaned):
             return m.group(0)
         nums = expand_num_list(cleaned)
-        return format_citation_typst(nums, primary_color, valid_ref_count) if nums else m.group(0)
+        if not nums:
+            return m.group(0)
+        prefix = "~" if leading_ws else ""
+        return prefix + format_citation_typst(nums, primary_color, valid_ref_count)
 
-    txt = re.sub(r"\\\[((?:(?!\\\[|\\\]).)+)\\\]", repl_cit, txt)
+    txt = re.sub(r"([ \t]*)\\\[((?:(?!\\\[|\\\]).)+)\\\]", repl_cit, txt)
     return txt
-
 
 def run_document_diagnostics(
     blocks: list[dict],
