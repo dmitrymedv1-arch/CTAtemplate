@@ -5419,7 +5419,7 @@ def proof_markup_to_raw(markup_text: str) -> str:
     """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
     s = str(markup_text or "")
     s = re.sub(r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]", "", s)
-     s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", r"\1", s)
+    s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", r"\1", s)
     s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
     s = re.sub(r"_\{([^{}]+)\}|\^\{([^{}]+)\}", lambda m: m.group(1) or m.group(2) or "", s)
     s = re.sub(r"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*", lambda m: next(g for g in m.groups() if g is not None), s)
