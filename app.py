@@ -4745,11 +4745,14 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
         heights.push(h)
         total_h += h
       }}
-      if total_h < 32cm {{
+      let q_first = query(label("ref-" + str(on_last.first() + 1)))
+      let start_y = if q_first.len() > 0 {{ q_first.first().location().position().y }} else {{ 2.0cm }}
+      let avail_h = page.height - 1.9cm - start_y
+      if total_h < 32cm and total_h / 2 + 1.5cm < avail_h {{
         let acc = 0pt
         for k in range(1, on_last.len()) {{
           acc += heights.at(k - 1)
-          if acc >= total_h / 2 {{
+          if acc >= total_h / 2 and (total_h - acc) < (avail_h - 0.8cm) {{
             split_idx = on_last.at(k)
             break
           }}
@@ -4758,12 +4761,6 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     }}
   }}
 
-  if split_idx != none {{
-    let q_prev = query(label("ref-" + str(split_idx)))
-    if q_prev.len() > 0 and q_prev.first().location().position().x > page.width / 2 {{
-      split_idx = none
-    }}
-  }}
 
 
   let out = ()
