@@ -3474,7 +3474,14 @@ def render_typst_figure(
     if fig.get("landscape", False):
         scope_arg = ', scope: "parent"' if is_two_col else ""
         land_img_expr = (
-            f'image("{img_path}", width: 24.5cm, height: avail_h, fit: "contain")'
+            f'''{{
+              let sz = measure(image("{img_path}"))
+              if sz.width > 0pt and sz.height > 0pt and (sz.width / sz.height) > (24.5cm / avail_h) {{
+                image("{img_path}", width: 24.5cm)
+              }} else {{
+                image("{img_path}", height: avail_h)
+              }}
+            }}'''
             if has_img
             else 'box(width: 24.5cm, height: avail_h, stroke: 0.5pt)[Missing image]'
         )
@@ -3502,6 +3509,7 @@ def render_typst_figure(
   ]
 ]
 '''
+
 
     if is_two_col:
         scope_arg = ', scope: "parent"' if width_cm > 8.6 else ""
@@ -3565,7 +3573,14 @@ def render_typst_scheme(
     if sch.get("landscape", False):
         scope_arg = ', scope: "parent"' if is_two_col else ""
         land_img_expr = (
-            f'image("{img_path}", width: 24.5cm, height: avail_h, fit: "contain")'
+            f'''{{
+              let sz = measure(image("{img_path}"))
+              if sz.width > 0pt and sz.height > 0pt and (sz.width / sz.height) > (24.5cm / avail_h) {{
+                image("{img_path}", width: 24.5cm)
+              }} else {{
+                image("{img_path}", height: avail_h)
+              }}
+            }}'''
             if has_img
             else 'box(width: 24.5cm, height: avail_h, stroke: 0.5pt)[Missing scheme]'
         )
