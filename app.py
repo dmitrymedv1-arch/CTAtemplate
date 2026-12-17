@@ -4758,6 +4758,14 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     }}
   }}
 
+  if split_idx != none {{
+    let q_prev = query(label("ref-" + str(split_idx)))
+    if q_prev.len() > 0 and q_prev.first().location().position().x > page.width / 2 {{
+      split_idx = none
+    }}
+  }}
+
+
   let out = ()
   for i in range(n) {{
     if split_idx != none and i == split_idx {{
