@@ -4006,7 +4006,7 @@ def render_typst_table(
 #place(top, float: true{scope_arg})[
   #block(width: 100%, height: 25.7cm)[
     #place(top + left)[#text(size: 1pt, fill: white)[CTALANDSCAPEMARKER]]
-    #place(center + horizon)[
+    #place(left + horizon)[
       #rotate(-90deg, reflow: true)[
         #block(width: 25.0cm)[
           #stack(
