@@ -4725,58 +4725,35 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     {items_array}
   )
   let n = items.len()
-  let y0 = here().position().y
-  let first_col_h = calc.max(0pt, page.height - 1.9cm - y0)
-  let full_col_h = page.height - 2.0cm - 1.9cm
-
-  let heights = ()
-  for i in range(n) {{
-    heights.push(measure(width: col_w, items.at(i)).height + 4.5pt)
-  }}
-
-  let item_pages = ()
-  let cur_page = 0
-  let cur_col = 0
-  let cur_y = 0pt
-  for i in range(n) {{
-    let h = heights.at(i)
-    let cap = if cur_page == 0 {{ first_col_h }} else {{ full_col_h }}
-    if cur_y > 0pt and cur_y + h > cap {{
-      if cur_col == 0 {{
-        cur_col = 1
-        cur_y = 0pt
-      }} else {{
-        cur_col = 0
-        cur_page += 1
-        cur_y = 0pt
-      }}
-    }}
-    item_pages.push(cur_page)
-    cur_y += h
-  }}
+  let last_targets = query(label("ref-" + str(n)))
 
   let split_idx = none
-  if n >= 2 {{
-    let last_page = item_pages.last()
+  if last_targets.len() > 0 {{
+    let last_page = last_targets.first().location().page()
     let on_last = ()
     for i in range(n) {{
-      if item_pages.at(i) == last_page {{
+      let q = query(label("ref-" + str(i + 1)))
+      if q.len() > 0 and q.first().location().page() == last_page {{
         on_last.push(i)
       }}
     }}
     if on_last.len() >= 2 {{
-      let avail_h = if last_page == 0 {{ first_col_h }} else {{ full_col_h }}
-      let last_total_h = 0pt
+      let q_first = query(label("ref-" + str(on_last.first() + 1)))
+      let start_y = if q_first.len() > 0 {{ q_first.first().location().position().y }} else {{ 2.0cm }}
+      let avail_h = page.height - 1.9cm - start_y
+      let heights = ()
+      let total_h = 0pt
       for idx in on_last {{
-        last_total_h += heights.at(idx)
+        let h = measure(width: col_w, items.at(idx)).height + 4.5pt
+        heights.push(h)
+        total_h += h
       }}
-      let best_diff = last_total_h
-      let acc = 0pt
-      for k in range(1, on_last.len()) {{
-        acc += heights.at(on_last.at(k - 1))
-        let rem = last_total_h - acc
-        if acc <= avail_h - 0.4cm and rem <= avail_h - 0.4cm {{
-          let diff = calc.abs(last_total_h - 2 * acc)
+      if total_h <= avail_h {{
+        let best_diff = total_h
+        let acc = 0pt
+        for k in range(1, on_last.len()) {{
+          acc += heights.at(k - 1)
+          let diff = calc.abs(total_h - 2 * acc)
           if diff < best_diff {{
             best_diff = diff
             split_idx = on_last.at(k)
