@@ -5991,8 +5991,63 @@ def _commit_proof_changes_to_session():
     st.session_state.proof_editing_id = None
     _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
 
+def build_themed_instruction_html(theme: dict) -> bytes | None:
+    """Читает instruction.html, подставляет 3 цвета текущей темы и логотип (base64)."""
+    instr_path = os.path.join(BASE_DIR, "instruction.html")
+    if not os.path.exists(instr_path):
+        return None
+
+    with open(instr_path, "r", encoding="utf-8") as f:
+        html_src = f.read()
+
+    primary = theme.get("primary_color", "#6B1D1D")
+    hdr_col = theme.get("header_text_color", "#8C4A4A")
+    bg_tint = theme.get("bg_tint_color", "#F7EFEF")
+
+    logo_rel = theme.get("logo_path", "")
+    logo_candidates = [logo_rel] if logo_rel else []
+    logo_candidates.extend(["assets/logo_cta.png", "assets/logo.png"])
+    logo_found = resolve_asset(*logo_candidates)
+
+    logo_html = '<span style="font-size: 46px;">📘</span>'
+    if logo_found:
+        abs_logo = os.path.join(BASE_DIR, logo_found) if not os.path.isabs(logo_found) else logo_found
+        try:
+            with open(abs_logo, "rb") as lf:
+                b64 = base64.b64encode(lf.read()).decode("ascii")
+            ext = os.path.splitext(abs_logo)[1].lower().lstrip(".")
+            mime = "image/svg+xml" if ext == "svg" else f"image/{'jpeg' if ext in ('jpg', 'jpeg') else 'png'}"
+            logo_html = f'<img src="data:{mime};base64,{b64}" alt="Chimica Techno Acta Logo">'
+        except Exception:
+            pass
+
+    html_out = (
+        html_src
+        .replace("{primary_color}", primary)
+        .replace("{header_text_color}", hdr_col)
+        .replace("{bg_tint_color}", bg_tint)
+        .replace("{logo_html}", logo_html)
+    )
+    return html_out.encode("utf-8")
+
+
 def render_sidebar():
     with st.sidebar:
+        instr_bytes = build_themed_instruction_html(st.session_state.theme)
+        if instr_bytes:
+            st.download_button(
+                "📖 Инструкция (HTML)",
+                data=instr_bytes,
+                file_name="CTA_Typesetter_Instruction.html",
+                mime="text/html",
+                use_container_width=True,
+                key="sidebar_download_instruction",
+                help="Скачать интерактивное руководство пользователя в цветах текущей темы.",
+            )
+        else:
+            st.warning("Файл instruction.html не найден рядом с app.py.")
+
+        st.divider()
         st.header("Проект и статус")
 
         st.download_button(
