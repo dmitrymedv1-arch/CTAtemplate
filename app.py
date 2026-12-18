@@ -7599,6 +7599,8 @@ def render_tab_preview_and_export():
                 st.success(msg)
 
         if has_ref_order_issue:
+            if st.session_state.pop("_reset_tab8_auto_renum", False):
+                st.session_state["tab8_auto_renum_refs"] = False
             auto_renum = st.checkbox(
                 "Автоматическая перенумерация ссылок по порядку упоминания (перезапишет блоки; непроцитированные останутся на местах с жёлтой подсветкой)",
                 key="tab8_auto_renum_refs",
@@ -7629,7 +7631,7 @@ def render_tab_preview_and_export():
                     _bump_ui_generations(media=True)
                     st.session_state.proof_changes = {}
                     ok, msg = run_build_and_diagnostics()
-                    st.session_state.tab8_auto_renum_refs = False
+                    st.session_state["_reset_tab8_auto_renum"] = True
                     if ok:
                         st.success("Ссылки перенумерованы, PDF пересобран.")
                     else:
