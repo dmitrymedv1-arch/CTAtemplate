@@ -1,10 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SpectrAnalys - Complete User Guide (v2.2)</title>
+    <title>CTA Typesetter — Полное руководство пользователя</title>
     <style>
+        :root {
+            --primary: {primary_color};
+            --accent: {header_text_color};
+            --bg-tint: {bg_tint_color};
+            --text-main: #2c3e50;
+            --text-muted: #5f6c7b;
+            --border-light: #e6e9ef;
+        }
+
         * {
             margin: 0;
             padding: 0;
@@ -13,8 +22,8 @@
 
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: #f0f2f6;
-            color: #2c3e50;
+            background: var(--bg-tint);
+            color: var(--text-main);
             line-height: 1.6;
             padding: 20px;
         }
@@ -22,19 +31,20 @@
         .container {
             max-width: 1200px;
             margin: 0 auto;
-            background: white;
+            background: #ffffff;
             border-radius: 20px;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.1);
             padding: 40px;
             overflow: hidden;
+            border-top: 6px solid var(--primary);
         }
 
         .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 40px;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
+            padding: 36px 40px;
             border-radius: 15px;
-            margin-bottom: 30px;
-            color: white;
+            margin-bottom: 28px;
+            color: #ffffff;
             text-align: center;
             position: relative;
             overflow: hidden;
@@ -44,10 +54,10 @@
             content: '';
             position: absolute;
             top: -50%;
-            right: -20%;
+            right: -15%;
             width: 300px;
             height: 300px;
-            background: rgba(255, 255, 255, 0.05);
+            background: rgba(255, 255, 255, 0.07);
             border-radius: 50%;
             pointer-events: none;
         }
@@ -55,52 +65,55 @@
         .header::after {
             content: '';
             position: absolute;
-            bottom: -30%;
+            bottom: -35%;
             left: -10%;
-            width: 200px;
-            height: 200px;
-            background: rgba(255, 255, 255, 0.05);
+            width: 220px;
+            height: 220px;
+            background: rgba(255, 255, 255, 0.06);
             border-radius: 50%;
             pointer-events: none;
         }
 
-        .logo-container {
+        .logo-wrap {
             display: flex;
-            align-items: center;
             justify-content: center;
-            gap: 20px;
-            margin-bottom: 15px;
-            flex-wrap: wrap;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 12px;
             position: relative;
             z-index: 1;
         }
 
-        .logo-icon {
-            font-size: 60px;
-            line-height: 1;
+        .logo-wrap img {
+            max-height: 76px;
+            width: auto;
+            background: rgba(255, 255, 255, 0.94);
+            padding: 8px 16px;
+            border-radius: 10px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
         }
 
-        .logo-text {
-            font-size: 48px;
+        .header-title {
+            font-size: 36px;
             font-weight: 700;
-            letter-spacing: 1px;
-            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            letter-spacing: 0.5px;
+            position: relative;
+            z-index: 1;
         }
 
         .header-subtitle {
-            font-size: 18px;
+            font-size: 17px;
             opacity: 0.95;
-            margin-top: 5px;
+            margin-top: 6px;
             position: relative;
             z-index: 1;
         }
 
         .header-tagline {
-            font-size: 14px;
-            opacity: 0.85;
-            margin-top: 10px;
-            font-weight: 300;
-            letter-spacing: 0.5px;
+            font-size: 13.5px;
+            opacity: 0.88;
+            margin-top: 8px;
+            font-weight: 400;
             position: relative;
             z-index: 1;
         }
@@ -108,31 +121,31 @@
         .header-version {
             display: inline-block;
             background: rgba(255, 255, 255, 0.2);
-            padding: 4px 15px;
+            padding: 4px 16px;
             border-radius: 20px;
             font-size: 12px;
-            margin-top: 10px;
-            font-weight: 500;
+            margin-top: 12px;
+            font-weight: 600;
             position: relative;
             z-index: 1;
         }
 
-        /* Interactive Control Bar */
+        /* Sticky Toolbar */
         .guide-toolbar {
             display: flex;
             flex-wrap: wrap;
             gap: 12px;
             align-items: center;
             justify-content: space-between;
-            background: #f8f9fa;
-            border: 1px solid #e9ecef;
+            background: var(--bg-tint);
+            border: 1px solid var(--border-light);
             border-radius: 12px;
-            padding: 15px 20px;
-            margin-bottom: 25px;
+            padding: 14px 18px;
+            margin-bottom: 24px;
             position: sticky;
             top: 10px;
             z-index: 100;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
         }
 
         .search-wrapper {
@@ -142,17 +155,18 @@
 
         .search-input {
             width: 100%;
-            padding: 10px 15px 10px 38px;
-            border: 1px solid #ced4da;
+            padding: 10px 14px 10px 38px;
+            border: 1px solid #cfd6df;
             border-radius: 8px;
             font-size: 14px;
             outline: none;
+            background: #ffffff;
             transition: border-color 0.2s, box-shadow 0.2s;
         }
 
         .search-input:focus {
-            border-color: #667eea;
-            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.08);
         }
 
         .search-icon {
@@ -161,7 +175,7 @@
             top: 50%;
             transform: translateY(-50%);
             font-size: 15px;
-            color: #6c757d;
+            color: var(--accent);
         }
 
         .toolbar-buttons {
@@ -171,9 +185,9 @@
         }
 
         .toolbar-btn {
-            background: white;
-            border: 1px solid #ced4da;
-            color: #2c3e50;
+            background: #ffffff;
+            border: 1px solid var(--accent);
+            color: var(--primary);
             padding: 8px 14px;
             border-radius: 8px;
             font-size: 13px;
@@ -183,31 +197,32 @@
         }
 
         .toolbar-btn:hover {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            border-color: transparent;
+            background: var(--primary);
+            color: #ffffff;
+            border-color: var(--primary);
         }
 
         .search-count {
             font-size: 12px;
-            color: #6c757d;
+            color: var(--primary);
             font-weight: 600;
-            min-width: 80px;
+            min-width: 85px;
             text-align: right;
         }
 
+        /* Table of Contents */
         .toc {
-            background: #f8f9fa;
+            background: var(--bg-tint);
             border-radius: 12px;
-            padding: 25px 30px;
-            margin-bottom: 40px;
-            border-left: 4px solid #667eea;
+            padding: 24px 28px;
+            margin-bottom: 36px;
+            border-left: 5px solid var(--primary);
         }
 
         .toc h2 {
             font-size: 20px;
-            color: #2c3e50;
-            margin-bottom: 15px;
+            color: var(--primary);
+            margin-bottom: 14px;
             display: flex;
             align-items: center;
             gap: 10px;
@@ -216,27 +231,27 @@
         .toc-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-            gap: 8px 30px;
+            gap: 8px 28px;
         }
 
         .toc-item {
-            padding: 6px 0;
+            padding: 5px 0;
             font-size: 14px;
         }
 
         .toc-item a {
-            color: #667eea;
+            color: var(--primary);
             text-decoration: none;
-            font-weight: 500;
-            transition: color 0.3s;
+            font-weight: 600;
+            transition: color 0.2s;
         }
 
         .toc-item a:hover {
-            color: #764ba2;
+            color: var(--accent);
             text-decoration: underline;
         }
 
-        .toc-item .badge {
+        .badge {
             display: inline-block;
             font-size: 10px;
             padding: 1px 8px;
@@ -252,8 +267,9 @@
         .badge-new { background: #fff3cd; color: #856404; }
         .badge-info { background: #e2e3e5; color: #383d41; }
 
+        /* Sections */
         .section {
-            margin-bottom: 50px;
+            margin-bottom: 46px;
         }
 
         .section.hidden-by-search,
@@ -264,20 +280,20 @@
         .section-header {
             display: flex;
             align-items: center;
-            gap: 15px;
-            padding-bottom: 15px;
-            border-bottom: 3px solid #e9ecef;
-            margin-bottom: 25px;
+            gap: 14px;
+            padding-bottom: 12px;
+            border-bottom: 3px solid var(--primary);
+            margin-bottom: 20px;
         }
 
         .section-header .icon {
-            font-size: 32px;
+            font-size: 30px;
         }
 
         .section-header h2 {
-            font-size: 28px;
+            font-size: 25px;
             font-weight: 700;
-            color: #2c3e50;
+            color: var(--primary);
         }
 
         .section-header .section-badge {
@@ -288,43 +304,38 @@
             font-weight: 600;
         }
 
-        .section-badge-required { background: #d4edda; color: #155724; }
-        .section-badge-optional { background: #cce5ff; color: #004085; }
-        .section-badge-advanced { background: #f8d7da; color: #721c24; }
-        .section-badge-new { background: #fff3cd; color: #856404; }
-        .section-badge-info { background: #e2e3e5; color: #383d41; }
-
         .section-description {
-            color: #6c757d;
-            font-size: 16px;
-            margin-bottom: 25px;
+            color: var(--text-muted);
+            font-size: 15.5px;
+            margin-bottom: 20px;
         }
 
+        /* Step Cards */
         .step-card {
-            background: white;
+            background: #ffffff;
             border-radius: 12px;
-            padding: 20px 25px;
-            margin-bottom: 15px;
-            border: 1px solid #e9ecef;
-            transition: all 0.3s ease;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+            padding: 18px 22px;
+            margin-bottom: 14px;
+            border: 1px solid var(--border-light);
+            border-left: 4px solid var(--primary);
+            transition: all 0.25s ease;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.04);
         }
 
         .step-card:hover {
-            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
-            transform: translateY(-2px);
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.09);
+            transform: translateY(-1px);
         }
 
-        .step-card.required { border-left: 4px solid #28a745; background: #f8fff9; }
-        .step-card.optional { border-left: 4px solid #007bff; background: #f8fcff; }
-        .step-card.advanced { border-left: 4px solid #dc3545; background: #fff8f9; }
-        .step-card.new { border-left: 4px solid #ffc107; background: #fffdf5; }
-        .step-card.info { border-left: 4px solid #6c757d; background: #f8f9fa; }
+        .step-card.required { border-left-color: var(--primary); background: #ffffff; }
+        .step-card.optional { border-left-color: var(--accent); background: #fcfcfd; }
+        .step-card.advanced { border-left-color: #b45309; background: #fffdf9; }
+        .step-card.info { border-left-color: #6c757d; background: #f9fafb; }
 
         .step-header {
             display: flex;
             align-items: center;
-            gap: 15px;
+            gap: 14px;
             cursor: pointer;
             user-select: none;
         }
@@ -335,29 +346,27 @@
             justify-content: center;
             min-width: 32px;
             height: 32px;
-            background: #667eea;
-            color: white;
+            background: var(--primary);
+            color: #ffffff;
             border-radius: 50%;
             font-weight: 700;
             font-size: 14px;
             flex-shrink: 0;
         }
 
-        .step-card.required .step-number { background: #28a745; }
-        .step-card.optional .step-number { background: #007bff; }
-        .step-card.advanced .step-number { background: #dc3545; }
-        .step-card.new .step-number { background: #ffc107; color: #2c3e50; }
+        .step-card.optional .step-number { background: var(--accent); }
+        .step-card.advanced .step-number { background: #b45309; }
         .step-card.info .step-number { background: #6c757d; }
 
         .step-title {
-            font-size: 18px;
+            font-size: 17px;
             font-weight: 600;
-            color: #2c3e50;
+            color: var(--text-main);
         }
 
         .step-badge {
             font-size: 10px;
-            padding: 2px 12px;
+            padding: 2px 11px;
             border-radius: 12px;
             font-weight: 600;
             text-transform: uppercase;
@@ -365,16 +374,10 @@
             flex-shrink: 0;
         }
 
-        .step-badge-required { background: #d4edda; color: #155724; }
-        .step-badge-optional { background: #cce5ff; color: #004085; }
-        .step-badge-advanced { background: #f8d7da; color: #721c24; }
-        .step-badge-new { background: #fff3cd; color: #856404; }
-        .step-badge-info { background: #e2e3e5; color: #383d41; }
-
         .step-toggle {
-            font-size: 20px;
-            color: #6c757d;
-            transition: transform 0.3s;
+            font-size: 18px;
+            color: var(--accent);
+            transition: transform 0.25s;
             flex-shrink: 0;
         }
 
@@ -383,9 +386,9 @@
         }
 
         .step-body {
-            margin-top: 15px;
-            padding-top: 15px;
-            border-top: 1px solid #e9ecef;
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-light);
             display: none;
         }
 
@@ -397,9 +400,8 @@
             margin-bottom: 10px;
         }
 
-        .step-body ul,
-        .step-body ol {
-            padding-left: 25px;
+        .step-body ul, .step-body ol {
+            padding-left: 24px;
             margin-bottom: 10px;
         }
 
@@ -407,334 +409,200 @@
             margin-bottom: 5px;
         }
 
-        .step-body .note {
-            background: #fff3cd;
-            border-left: 3px solid #ffc107;
-            padding: 10px 15px;
+        .note {
+            background: #fff8e1;
+            border-left: 3px solid #f59e0b;
+            padding: 10px 14px;
             border-radius: 6px;
             margin: 10px 0;
             font-size: 14px;
         }
 
-        .step-body .tip {
-            background: #d1ecf1;
-            border-left: 3px solid #17a2b8;
-            padding: 10px 15px;
+        .tip {
+            background: var(--bg-tint);
+            border-left: 3px solid var(--primary);
+            padding: 10px 14px;
             border-radius: 6px;
             margin: 10px 0;
             font-size: 14px;
         }
 
-        .step-body .warning {
-            background: #f8d7da;
+        .warning {
+            background: #fdecea;
             border-left: 3px solid #dc3545;
-            padding: 10px 15px;
+            padding: 10px 14px;
             border-radius: 6px;
             margin: 10px 0;
             font-size: 14px;
         }
 
-        .step-body .info-box {
-            background: #e2e3e5;
-            border-left: 3px solid #6c757d;
-            padding: 10px 15px;
-            border-radius: 6px;
-            margin: 10px 0;
-            font-size: 14px;
-        }
-
-        .step-body code {
-            background: #f1f3f5;
-            padding: 2px 8px;
+        code {
+            background: var(--bg-tint);
+            padding: 2px 7px;
             border-radius: 4px;
             font-size: 13px;
             font-family: 'Consolas', 'Monaco', monospace;
-            color: #d63384;
+            color: var(--primary);
         }
 
-        .step-body .keyboard {
+        .keyboard {
             display: inline-block;
-            background: #e9ecef;
-            padding: 1px 10px;
+            background: #edf0f5;
+            padding: 1px 9px;
             border-radius: 4px;
             font-size: 12px;
-            border: 1px solid #ced4da;
+            border: 1px solid #cbd2dc;
             font-weight: 600;
         }
 
-        .step-body pre {
-            background: #f1f3f5;
-            padding: 10px;
-            border-radius: 6px;
-            margin-top: 8px;
-            font-size: 13px;
-            overflow-x: auto;
-        }
-
-        .nested-toggle {
-            background: #f1f3f5;
-            border-radius: 8px;
-            padding: 10px 15px;
-            margin: 10px 0;
-            cursor: pointer;
-            font-weight: 600;
-            font-size: 14px;
-            color: #2c3e50;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            user-select: none;
-            transition: background 0.2s;
-        }
-
-        .nested-toggle:hover {
-            background: #e9ecef;
-        }
-
-        .nested-toggle .nested-arrow {
-            margin-left: auto;
-            font-size: 12px;
-            transition: transform 0.3s;
-        }
-
-        .nested-toggle .nested-arrow.open {
-            transform: rotate(180deg);
-        }
-
-        .nested-body {
-            display: none;
-            margin: 0 0 15px 15px;
-            padding: 10px 15px;
-            border-left: 2px solid #667eea;
-            background: #fafbfc;
-            border-radius: 0 6px 6px 0;
-        }
-
-        .nested-body.open {
-            display: block;
-        }
-
-        .nested-body ul {
-            padding-left: 20px;
-        }
-
-        .param-table {
+        /* Tables */
+        .param-table, .troubleshoot-table {
             width: 100%;
             border-collapse: collapse;
-            margin: 10px 0 15px 0;
-            font-size: 13px;
+            margin: 12px 0 16px 0;
+            font-size: 13.5px;
         }
 
-        .param-table th {
-            background: #e9ecef;
-            color: #2c3e50;
-            padding: 8px 12px;
+        .param-table th, .troubleshoot-table th {
+            background: var(--primary);
+            color: #ffffff;
+            padding: 10px 13px;
             text-align: left;
             font-weight: 600;
-            border-bottom: 2px solid #ced4da;
         }
 
-        .param-table td {
-            padding: 8px 12px;
-            border-bottom: 1px solid #e9ecef;
+        .param-table td, .troubleshoot-table td {
+            padding: 9px 13px;
+            border-bottom: 1px solid var(--border-light);
             vertical-align: top;
         }
 
-        .param-table tr:hover {
-            background: #f8f9fa;
+        .param-table tr:nth-child(even),
+        .troubleshoot-table tr:nth-child(even) {
+            background: var(--bg-tint);
         }
 
-        .param-table code {
-            font-size: 12px;
-        }
-
+        /* Pipeline */
         .pipeline-flow {
-            background: #f8f9fa;
+            background: var(--bg-tint);
             border-radius: 10px;
-            padding: 20px;
-            margin: 15px 0;
-            border: 1px solid #e9ecef;
+            padding: 18px 20px;
+            margin: 14px 0;
+            border: 1px solid var(--border-light);
         }
 
         .pipeline-step {
             display: flex;
             align-items: center;
             gap: 12px;
-            padding: 8px 0;
+            padding: 7px 0;
             font-size: 14px;
         }
 
-        .pipeline-step .arrow {
-            color: #667eea;
-            font-weight: bold;
-        }
-
         .pipeline-step .stage {
-            background: white;
-            border: 1px solid #667eea;
+            background: #ffffff;
+            border: 1.5px solid var(--primary);
             border-radius: 6px;
-            padding: 6px 14px;
+            padding: 5px 13px;
             font-weight: 600;
-            color: #2c3e50;
+            color: var(--primary);
+            min-width: 190px;
+            text-align: center;
         }
 
-        .pipeline-step .stage.skip {
-            border-color: #adb5bd;
-            color: #6c757d;
-            background: #f8f9fa;
+        .pipeline-step .arrow {
+            color: var(--accent);
+            font-weight: 700;
         }
 
-        .pipeline-step .desc {
-            color: #6c757d;
-            font-size: 13px;
-        }
-
+        /* Feature Grid */
         .feature-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 20px;
-            margin: 20px 0;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 16px;
+            margin: 16px 0;
         }
 
         .feature-item {
-            background: #f8f9fa;
+            background: var(--bg-tint);
             border-radius: 10px;
-            padding: 20px;
+            padding: 18px;
             text-align: center;
-            transition: all 0.3s;
-            border: 1px solid #e9ecef;
-        }
-
-        .feature-item:hover {
-            background: #e9ecef;
-            transform: translateY(-3px);
+            border: 1px solid var(--border-light);
         }
 
         .feature-item .icon {
-            font-size: 36px;
-            margin-bottom: 10px;
+            font-size: 30px;
+            margin-bottom: 8px;
         }
 
         .feature-item h4 {
-            font-size: 16px;
-            font-weight: 600;
-            margin-bottom: 5px;
-            color: #2c3e50;
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--primary);
+            margin-bottom: 6px;
         }
 
         .feature-item p {
             font-size: 13px;
-            color: #6c757d;
+            color: var(--text-muted);
         }
 
-        .noda-box {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 15px;
-            margin: 15px 0;
+        /* Color Swatches */
+        .swatch-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 12px 0;
         }
 
-        .noda-card {
+        .swatch {
+            display: flex;
+            align-items: center;
+            gap: 8px;
             background: #ffffff;
-            border: 1px solid #dee2e6;
-            border-radius: 10px;
-            padding: 15px;
-            border-top: 4px solid #667eea;
+            border: 1px solid var(--border-light);
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-size: 13px;
         }
 
-        .noda-card.same { border-top-color: #e74c3c; }
-        .noda-card.diff { border-top-color: #3498db; }
-        .noda-card h5 { font-size: 15px; margin-bottom: 6px; color: #2c3e50; }
-        .noda-card p { font-size: 13.5px; color: #495057; margin-bottom: 0; }
-
-        .tips-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 20px;
-            margin-top: 20px;
+        .swatch-dot {
+            width: 18px;
+            height: 18px;
+            border-radius: 4px;
+            border: 1px solid rgba(0,0,0,0.15);
         }
 
-        .tip-card {
-            background: #f8f9fa;
-            border-radius: 10px;
-            padding: 20px;
-            border-top: 3px solid #667eea;
-        }
-
-        .tip-card h4 {
-            font-size: 16px;
-            font-weight: 600;
-            margin-bottom: 8px;
-            color: #2c3e50;
-        }
-
-        .tip-card p {
-            font-size: 14px;
-            color: #6c757d;
-        }
-
-        .troubleshoot-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 15px 0;
-            font-size: 14px;
-        }
-
-        .troubleshoot-table th {
-            background: #667eea;
-            color: white;
-            padding: 12px 15px;
-            text-align: left;
-            font-weight: 600;
-        }
-
-        .troubleshoot-table td {
-            padding: 12px 15px;
-            border-bottom: 1px solid #e9ecef;
-        }
-
-        .troubleshoot-table tr:nth-child(even) {
-            background: #f8f9fa;
-        }
-
-        .troubleshoot-table tr:hover {
-            background: #e9ecef;
-        }
-
+        /* Footer & Back to top */
         .footer {
-            margin-top: 50px;
-            padding-top: 30px;
-            border-top: 2px solid #e9ecef;
+            margin-top: 46px;
+            padding-top: 24px;
+            border-top: 2px solid var(--border-light);
             text-align: center;
-            color: #6c757d;
-            font-size: 14px;
+            color: var(--text-muted);
+            font-size: 13.5px;
         }
 
         .footer .version {
-            font-weight: 600;
-            color: #2c3e50;
-        }
-
-        .footer .copyright {
-            margin-top: 5px;
-            font-size: 12px;
-            color: #adb5bd;
+            font-weight: 700;
+            color: var(--primary);
         }
 
         .back-to-top {
             position: fixed;
-            bottom: 30px;
-            right: 30px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
+            bottom: 28px;
+            right: 28px;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
+            color: #ffffff;
             border: none;
             border-radius: 50%;
-            width: 50px;
-            height: 50px;
-            font-size: 22px;
+            width: 48px;
+            height: 48px;
+            font-size: 20px;
             cursor: pointer;
-            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
-            transition: all 0.3s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.25);
+            transition: transform 0.2s;
             display: none;
             align-items: center;
             justify-content: center;
@@ -743,7 +611,6 @@
 
         .back-to-top:hover {
             transform: translateY(-3px);
-            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
         }
 
         .back-to-top.visible {
@@ -752,546 +619,527 @@
 
         @media (max-width: 768px) {
             .container { padding: 20px; }
-            .header { padding: 25px 20px; }
-            .logo-text { font-size: 32px; }
-            .logo-icon { font-size: 40px; }
-            .section-header h2 { font-size: 22px; }
-            .step-title { font-size: 16px; }
-            .toc-grid, .feature-grid, .tips-grid, .noda-box { grid-template-columns: 1fr; }
-            .step-header { flex-wrap: wrap; }
-            .step-badge { margin-left: 0; margin-top: 5px; }
+            .header { padding: 24px 18px; }
+            .header-title { font-size: 26px; }
+            .section-header h2 { font-size: 20px; }
             .guide-toolbar { position: static; }
-            .back-to-top { width: 40px; height: 40px; font-size: 18px; bottom: 20px; right: 20px; }
-            .param-table { font-size: 12px; }
-            .param-table th, .param-table td { padding: 6px 8px; }
+            .pipeline-step { flex-direction: column; align-items: flex-start; }
         }
 
         @media print {
             .back-to-top, .guide-toolbar { display: none !important; }
-            .step-body, .nested-body { display: block !important; }
-            .step-toggle, .nested-arrow { display: none !important; }
+            .step-body { display: block !important; }
+            .step-toggle { display: none !important; }
             .step-card { break-inside: avoid; page-break-inside: avoid; }
         }
-
-        .text-center { text-align: center; }
-        .mt-10 { margin-top: 10px; }
-        .mt-20 { margin-top: 20px; }
-        .mb-10 { margin-bottom: 10px; }
-        .mb-20 { margin-bottom: 20px; }
-        .gap-10 { gap: 10px; }
-        .flex { display: flex; }
-        .flex-center { display: flex; align-items: center; justify-content: center; }
     </style>
 </head>
 <body>
 
-    <button class="back-to-top" id="backToTop" aria-label="Back to top">↑</button>
+    <button class="back-to-top" id="backToTop" aria-label="Наверх">↑</button>
 
     <div class="container">
 
         <header class="header">
-            <div style="display: flex; justify-content: center; margin-bottom: 10px;">
-                <img src="data:image/png;base64,{logo_base64}" style="height: 120px; width: auto; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.2));" alt="SpectrAnalys Logo">
+            <div class="logo-wrap">
+                {logo_html}
             </div>
-            <div class="header-subtitle">Advanced Spectroscopic Data Analysis Platform</div>
-            <div class="header-tagline">Preprocessing · Derivative Spectroscopy · Peak Detection · Voigt Fitting · 2D-COS · Publication Maps</div>
-            <span class="header-version">📌 Version 2.2 · Complete Publication &amp; 2D-COS Edition</span>
+            <div class="header-title">CTA Typesetter</div>
+            <div class="header-subtitle">Система автоматизированной научной вёрстки Chimica Techno Acta</div>
+            <div class="header-tagline">Парсинг .docx · Crossref DOI → CTA · MathType/LaTeX · Сквозная корректура · Typst PDF · Authors' Print</div>
+            <span class="header-version">📌 Полное руководство пользователя · Цветовая тема синхронизирована с Вкладкой 1</span>
         </header>
 
-        <!-- Interactive Search & Expand/Collapse Toolbar -->
+        <!-- Панель поиска и управления -->
         <div class="guide-toolbar">
             <div class="search-wrapper">
                 <span class="search-icon">🔍</span>
-                <input type="text" id="guideSearch" class="search-input" placeholder="Search guide (e.g., 2D-COS, Noda, broken axis, inset, derivative, Voigt, baseline)..." oninput="filterGuide()">
+                <input type="text" id="guideSearch" class="search-input" placeholder="Поиск по инструкции (например: MathType, Crossref, альбомный, перенумерация, Proof View, Authors' print)..." oninput="filterGuide()">
             </div>
             <span class="search-count" id="searchCount"></span>
             <div class="toolbar-buttons">
-                <button class="toolbar-btn" onclick="expandAll()">➕ Expand All</button>
-                <button class="toolbar-btn" onclick="collapseAll()">➖ Collapse All</button>
+                <button class="toolbar-btn" onclick="expandAll()">➕ Развернуть всё</button>
+                <button class="toolbar-btn" onclick="collapseAll()">➖ Свернуть всё</button>
             </div>
         </div>
 
+        <!-- Оглавление -->
         <div class="toc">
-            <h2>📑 Table of Contents</h2>
+            <h2>📑 Содержание</h2>
             <div class="toc-grid">
-                <div class="toc-item"><a href="#section-quickstart">1. Quick Start Guide</a> <span class="badge badge-required">Required</span></div>
-                <div class="toc-item"><a href="#section-global">2. Global Parameters &amp; Data Flow</a> <span class="badge badge-info">Info</span></div>
-                <div class="toc-item"><a href="#section-sidebar">3. Sidebar in Detail</a> <span class="badge badge-info">Info</span></div>
-                <div class="toc-item"><a href="#section-pipeline">4. Data Pipeline &amp; Caching</a> <span class="badge badge-info">Info</span></div>
-                <div class="toc-item"><a href="#section-visualization">5. Spectra Visualization</a> <span class="badge badge-required">Required</span></div>
-                <div class="toc-item"><a href="#section-normalization">6. Normalization</a> <span class="badge badge-optional">Optional</span></div>
-                <div class="toc-item"><a href="#section-xranges">7. True Broken Axis &amp; Inset Zoom-in</a> <span class="badge badge-new">Updated</span></div>
-                <div class="toc-item"><a href="#section-preprocessing">8. Preprocessing</a> <span class="badge badge-optional">Optional</span></div>
-                <div class="toc-item"><a href="#section-derivative">9. Derivative Spectroscopy (1st &amp; 2nd)</a> <span class="badge badge-new">New</span></div>
-                <div class="toc-item"><a href="#section-voigt">10. Voigt Fitting</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-peakanalysis">11. Advanced Peak Analysis</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-correlation">12. Parameter Correlation</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-comparison">13. Compare Two Spectra</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-heatmap">14. Heatmap Generation</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-markers">15. Spectral Markers</a> <span class="badge badge-optional">Optional</span></div>
-                <div class="toc-item"><a href="#section-pubmaps">16. Publication Maps, Ridgeline &amp; 2D-COS</a> <span class="badge badge-new">New</span></div>
-                <div class="toc-item"><a href="#section-3d">17. 3D Graphs</a> <span class="badge badge-advanced">Advanced</span></div>
-                <div class="toc-item"><a href="#section-dataexport">18. Data &amp; Vector Export</a> <span class="badge badge-required">Required</span></div>
-                <div class="toc-item"><a href="#section-requirements">19. Requirements &amp; Installation</a> <span class="badge badge-info">Info</span></div>
-                <div class="toc-item"><a href="#section-troubleshooting">20. Session State &amp; Troubleshooting</a> <span class="badge badge-optional">Help</span></div>
+                <div class="toc-item"><a href="#sec-overview">1. Быстрый старт и боковая панель</a> <span class="badge badge-required">База</span></div>
+                <div class="toc-item"><a href="#sec-tab1">2. Вкладка 1: Тема, цвета и ZIP-проект</a> <span class="badge badge-required">Этап 1</span></div>
+                <div class="toc-item"><a href="#sec-tab2">3. Вкладка 2: Парсер .docx, разметка и DOI</a> <span class="badge badge-required">Этап 2</span></div>
+                <div class="toc-item"><a href="#sec-tab3">4. Вкладка 3: Метаданные, авторы и CRediT</a> <span class="badge badge-required">Этап 3</span></div>
+                <div class="toc-item"><a href="#sec-tab4">5. Вкладка 4: Abstract, Keywords и Key findings</a> <span class="badge badge-required">Этап 4</span></div>
+                <div class="toc-item"><a href="#sec-tab5">6. Вкладка 5: Рисунки, схемы, таблицы и формулы</a> <span class="badge badge-advanced">Медиа</span></div>
+                <div class="toc-item"><a href="#sec-tab6">7. Вкладка 6: Дисклеймеры и CRediT</a> <span class="badge badge-optional">Этап 6</span></div>
+                <div class="toc-item"><a href="#sec-tab7">8. Вкладка 7: Сквозная корректура (Proof View)</a> <span class="badge badge-new">Корректура</span></div>
+                <div class="toc-item"><a href="#sec-tab8">9. Вкладка 8: Диагностика, перенумерация и PDF</a> <span class="badge badge-required">Экспорт</span></div>
+                <div class="toc-item"><a href="#sec-typography">10. Автоматическая типографика и закладки PDF</a> <span class="badge badge-info">Typst</span></div>
+                <div class="toc-item"><a href="#sec-trouble">11. Частые проблемы и решения</a> <span class="badge badge-optional">Помощь</span></div>
             </div>
         </div>
 
-        <!-- ==================== SECTION 1 ==================== -->
-        <section class="section" id="section-quickstart">
+        <!-- ==================== РАЗДЕЛ 1 ==================== -->
+        <section class="section" id="sec-overview">
             <div class="section-header">
                 <span class="icon">🚀</span>
-                <h2>1. Quick Start Guide</h2>
-                <span class="section-badge section-badge-required">Required</span>
+                <h2>1. Быстрый старт и боковая панель</h2>
+                <span class="section-badge badge-required">База</span>
             </div>
             <p class="section-description">
-                Follow these essential steps to get started with SpectrAnalys. These steps are required to load and visualize your spectra.
+                CTA Typesetter превращает авторскую рукопись <code>.docx</code> в готовый к публикации PDF-файл научного журнала <em>Chimica Techno Acta</em> с кликабельными ссылками, QR-кодом, CrossMark, сбалансированными колонками и версией Authors' print.
             </p>
 
             <div class="step-card required">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">1</span>
-                    <span class="step-title">Upload Spectra Files</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Upload one or more <code>.txt</code> files containing spectroscopic data.</p>
-                    <ul>
-                        <li><strong>File format:</strong> Two columns separated by tabs (<kbd>Tab</kbd>) or any whitespace</li>
-                        <li><strong>Column 1:</strong> X‑axis values (e.g., Raman shift in cm⁻¹)</li>
-                        <li><strong>Column 2:</strong> Y‑axis values (e.g., Intensity in a.u.)</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Files must be in <code>.txt</code> format with the structure shown below:
-                        <pre>
-100.5    1250.3
-101.2    1248.7
-102.0    1251.5
-...
-                        </pre>
-                    </div>
-                    <div class="info-box">
-                        <strong>ℹ️ How loading works:</strong> the parser uses <code>pandas.read_csv(sep='\s+', header=None)</code>. Columns beyond the 2nd are ignored. Rows with NaN, <code>inf</code>, or <code>-inf</code> are dropped. X‑values are <strong>sorted ascending</strong> automatically. If your file uses a comma as the decimal separator, convert it before upload.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Select Spectra for Display</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>In the sidebar, under <strong>"📋 Spectrum Selection"</strong>, check the boxes next to the spectra you want to visualize.</p>
-                    <ul>
-                        <li><strong>Multi‑select:</strong> Choose any combination of spectra</li>
-                        <li><strong>Ordering:</strong> Spectra appear in the order they are selected — this defines the offset stacking and the gradient color order</li>
-                        <li><strong>Colors:</strong> Each spectrum is automatically assigned a unique color from a 15-color palette</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> For large datasets, select only the spectra you need to keep the plot clean and focused. Deselected spectra do not participate in any calculation (heatmaps, 2D-COS, 3D, correlation).
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Assign Colors to Spectra</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Scroll to the bottom of the sidebar to the <strong>"🎨 Color Assignment"</strong> section.</p>
-                    <ul>
-                        <li>Each spectrum has a color picker</li>
-                        <li>Click the color box to open the color palette</li>
-                        <li>Choose any color to distinguish your spectra</li>
-                        <li>Colors update in real‑time across <strong>all</strong> tabs and <strong>all</strong> exports</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Consistent color coding helps identify spectra across different visualization modes. Colors are stored in <code>cached_spectra_data['spectra_data'][name]['color']</code>.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Configure Axis Labels, Preprocessing &amp; Normalization</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Under <strong>"⚙️ Processing Options"</strong>, set up axis labels and, if needed, enable preprocessing and normalization.</p>
-                    <ul>
-                        <li><strong>X‑axis label:</strong> Typically <code>Raman shift (cm⁻¹)</code></li>
-                        <li><strong>Y‑axis label:</strong> Typically <code>Intensity (a.u.)</code></li>
-                        <li><strong>Preprocessing:</strong> Optional despike, denoise, and baseline correction — applied automatically before normalization. See <a href="#section-preprocessing">Section 8</a>.</li>
-                        <li><strong>Normalization:</strong> Choose from <code>Maximum intensity</code>, <code>Peak intensity (range)</code>, or <code>Maximum rest intensity</code></li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> If the spectra have strong fluorescence background, enable <strong>Baseline correction</strong> with the <strong>Raman</strong> preset before normalization.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">5</span>
-                    <span class="step-title">Set Offset, Fill &amp; Inset Options</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Adjust visual parameters for clear spectral comparison.</p>
-                    <ul>
-                        <li><strong>Raw offset step:</strong> Vertical spacing between raw spectra (0–50000, typical 1000–5000)</li>
-                        <li><strong>Normalized offset step:</strong> Vertical spacing between normalized spectra (0–5, typical 0.2–1.0)</li>
-                        <li><strong>Fill area:</strong> Toggle to fill the area under normalized spectra curves</li>
-                        <li><strong>Fill transparency:</strong> Adjust opacity (0.2 = transparent, 0.9 = opaque)</li>
-                        <li><strong>Subtract minimum:</strong> Force all spectra to start from zero baseline</li>
-                        <li><strong>Inset / Zoom-in:</strong> Optionally magnify a weak spectral region directly inside the main plot (see <a href="#section-xranges">Section 7</a>)</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Offset values are cumulative: 1st spectrum at 0×step, 2nd at 1×step, 3rd at 2×step, etc.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">6</span>
-                    <span class="step-title">Apply &amp; Visualize</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>All settings are applied automatically. Navigate to the <strong>"Combined Spectra Visualization"</strong> tab.</p>
-                    <ul>
-                        <li><strong>4 visualization modes:</strong> Raw, Normalized, Raw+Offset, Normalized+Offset</li>
-                        <li><strong>Interactive plots:</strong> Hover to see values, zoom and pan using the toolbar</li>
-                        <li><strong>Download:</strong> Click <strong>"📥 Download Plot N"</strong> below each plot for high‑resolution PNG (600 dpi)</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> Top navigation pills give access to all 10 tabs: Combined, Derivative Spectroscopy, Peak Analysis, Voigt Fitting, Correlation, Compare, Markers, 3D Graphs, Heatmaps, and Publication Maps &amp; 2D-COS.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 2 ==================== -->
-        <section class="section" id="section-global">
-            <div class="section-header">
-                <span class="icon">🌐</span>
-                <h2>2. Global Parameters &amp; Data Flow</h2>
-                <span class="section-badge section-badge-info">Info</span>
-            </div>
-            <p class="section-description">
-                Every parameter in the sidebar is <strong>global</strong>: it is applied automatically to all spectra and propagated to every tab that consumes spectra. This section maps which parameter affects what.
-            </p>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📋</span>
-                    <span class="step-title">Global parameter map</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <table class="param-table">
-                        <thead>
-                            <tr>
-                                <th>Parameter</th>
-                                <th>Where it is used</th>
-                                <th>What it changes</th>
-                                <th>Cached?</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr><td><code>preprocessing_params</code></td><td>All tabs (before normalization)</td><td>Applies despike / denoise / baseline to raw Y</td><td>Yes (per x,y,params hash)</td></tr>
-                            <tr><td><code>common_x_range</code></td><td>All tabs</td><td>Interpolates all spectra onto common x-grid</td><td>Yes</td></tr>
-                            <tr><td><code>x_ranges</code></td><td>Combined (Broken Axis), Derivative, Peak, Markers, 3D, Heatmaps, Publication Maps, Compare, Voigt (optional)</td><td>Crops display/analysis to specified ranges; 2+ ranges trigger True Broken Axis on Combined plots</td><td>Yes (in preparation functions)</td></tr>
-                            <tr><td><code>inset_config</code></td><td>Combined Spectra Visualization</td><td>Adds a zoom-in inset box with optional connector lines (disabled in multi-range Broken Axis mode)</td><td>No (render-time)</td></tr>
-                            <tr><td><code>norm_method</code></td><td>All tabs + Data Export</td><td>Normalization formula</td><td>Yes (per x,y,method)</td></tr>
-                            <tr><td><code>norm_range</code></td><td>Peak intensity normalization</td><td>Normalization reference window</td><td>Yes</td></tr>
-                            <tr><td><code>raw_offset_step</code></td><td>Combined, Markers</td><td>Vertical stacking of raw spectra</td><td>No (render-time)</td></tr>
-                            <tr><td><code>norm_offset_step</code></td><td>Combined, Markers</td><td>Vertical stacking of normalized spectra</td><td>No</td></tr>
-                            <tr><td><code>fill_area</code>, <code>fill_alpha</code></td><td>Combined, Markers, Compare</td><td>Fill under normalized curves</td><td>No</td></tr>
-                            <tr><td><code>subtract_min_intensity</code></td><td>All normalized displays</td><td>Shift each spectrum so min = 0</td><td>Yes (in prepare_marker_spectra)</td></tr>
-                            <tr><td><code>show_grid</code></td><td>All matplotlib plots</td><td>Grid on/off</td><td>No</td></tr>
-                            <tr><td><code>line_width</code></td><td>All plots + 3D lines + Derivative</td><td>Spectrum line thickness</td><td>No</td></tr>
-                            <tr><td><code>fig_width</code>, <code>fig_height</code></td><td>All plots</td><td>Figure size</td><td>No</td></tr>
-                            <tr><td><code>legend_fontsize</code>, <code>legend_position</code>, <code>legend_offset</code></td><td>All plots with legends</td><td>Legend appearance</td><td>No</td></tr>
-                            <tr><td><code>gradient_palette</code>, <code>gradient_applied</code>, <code>gradient_colors_cache</code></td><td>All tabs (colors)</td><td>Assign colors from palette</td><td>Yes (cache)</td></tr>
-                            <tr><td><code>show_baseline</code></td><td>Combined tab (diagnostic)</td><td>Overlay removed baseline</td><td>No</td></tr>
-                            <tr><td><code>peak_enabled</code></td><td>Peak Analysis tab</td><td>Enable peak detection</td><td>No</td></tr>
-                            <tr><td><code>correlation_enabled</code></td><td>Correlation tab</td><td>Enable correlation UI</td><td>No</td></tr>
-                            <tr><td><code>spectral_markers</code></td><td>Markers tab</td><td>Vertical lines / regions</td><td>No (session state)</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🔀</span>
-                    <span class="step-title">What "global" means in practice</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Single source of truth:</strong> All parameters live in <code>st.session_state</code> and are copied into <code>cached_spectra_data</code> on every interaction.</li>
-                        <li><strong>Automatic propagation:</strong> Changes in the sidebar immediately affect every tab — no "apply to all" button needed.</li>
-                        <li><strong>Per-tab local settings:</strong> Some tabs add local controls (e.g., Voigt Fitting has its own draft parameters; Derivative Spectroscopy and Publication Maps have their own colormaps and sliders). Local settings do <strong>not</strong> override global ones — they sit on top.</li>
-                        <li><strong>Colors:</strong> The current color for each spectrum is used by all plots, 3D line plots, Derivative Spectroscopy, and exported PNGs.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 3 ==================== -->
-        <section class="section" id="section-sidebar">
-            <div class="section-header">
-                <span class="icon">🎛️</span>
-                <h2>3. Sidebar in Detail</h2>
-                <span class="section-badge section-badge-info">Info</span>
-            </div>
-            <p class="section-description">
-                Every widget in the sidebar, its default value, and its effect. Expand each block for details.
-            </p>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📚</span>
-                    <span class="step-title">📚 Documentation block</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>📖 Download Full Instruction (HTML)</strong> — downloads this very guide.</li>
-                        <li>If <code>instruction.html</code> is missing, a warning is shown.</li>
-                        <li>If <code>logo.png</code> is missing, the logo placeholder is replaced by a 🔬 emoji in the header.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📁</span>
-                    <span class="step-title">📁 Data Import block</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Upload spectra files</strong> — accepts multiple <code>.txt</code> files.</li>
-                        <li><strong>🗑️ Remove all spectra</strong> — resets the entire session state (except the uploader key) and re‑runs the app.</li>
-                        <li>Re‑uploading with the same filename replaces the old entry.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">⚙️</span>
-                    <span class="step-title">⚙️ Processing Options block</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Align all spectra to common x range</strong> — interpolates all spectra onto a 1000‑point common grid (def. off).</li>
-                        <li><strong>X‑axis Ranges</strong> — Full range / Custom ranges (multiple, triggers True Broken Axis when ≥2 ranges are entered).</li>
-                        <li><strong>X‑axis label</strong> — default <code>Raman shift (cm⁻¹)</code>.</li>
-                        <li><strong>Y‑axis label</strong> — default <code>Intensity (a.u.)</code>.</li>
-                        <li><strong>Normalization method</strong> — Maximum intensity / Peak intensity (range) / Maximum rest intensity (last only with custom ranges).</li>
-                        <li><strong>Peak range for normalization</strong> — text input like <code>800-1000</code>.</li>
-                        <li><strong>Offset settings</strong> — two sliders: raw step (0–50000) and normalized step (0–5).</li>
-                        <li><strong>Fill area</strong> — checkbox; <strong>Fill transparency</strong> — slider 0.2–0.9.</li>
-                        <li><strong>Subtract minimum intensity</strong> — checkbox.</li>
-                        <li><strong>🔍 Inset / Zoom-in Settings</strong> — expander with enable checkbox, Zoom X min/max, corner position, width/height sliders, and connector lines toggle.</li>
-                        <li><strong>Show grid</strong> — checkbox; <strong>Line thickness</strong> — slider 0.5–3.0.</li>
-                        <li><strong>Plot size</strong> — preset 3×3 … 3×9 inches.</li>
-                        <li><strong>Legend font size</strong> — 4–16; <strong>Legend position</strong> — right / best / upper right / upper left / lower left / lower right; <strong>Legend offset</strong> — 0.5–2.0.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🧹</span>
-                    <span class="step-title">🧹 Preprocessing block</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <div class="nested-toggle" onclick="toggleNested(this)">
-                        <span>Despike (Whitaker–Hayes)</span>
-                        <span class="nested-arrow">▼</span>
-                    </div>
-                    <div class="nested-body">
-                        <ul>
-                            <li><strong>Enable despike</strong> — checkbox.</li>
-                            <li><strong>Kernel size</strong> — slider 1–15 (default 3).</li>
-                            <li><strong>Threshold</strong> — number input 1.0–30.0 (default 8.0).</li>
-                        </ul>
-                    </div>
-
-                    <div class="nested-toggle" onclick="toggleNested(this)">
-                        <span>Denoise</span>
-                        <span class="nested-arrow">▼</span>
-                    </div>
-                    <div class="nested-body">
-                        <ul>
-                            <li><strong>Enable denoise</strong> — checkbox.</li>
-                            <li><strong>Denoise method</strong> — SavGol / Gaussian / Whittaker / Kernel.</li>
-                            <li>SavGol: <strong>Window length</strong> (3–51, odd), <strong>Polyorder</strong> (1–7).</li>
-                            <li>Gaussian: <strong>Sigma</strong> (0.1–10).</li>
-                            <li>Whittaker: <strong>Lambda</strong> (1 – 1e10).</li>
-                            <li>Kernel: <strong>Kernel type</strong> (flat / hanning / hamming / bartlett / blackman), <strong>Kernel size</strong> (3–51, odd).</li>
-                        </ul>
-                    </div>
-
-                    <div class="nested-toggle" onclick="toggleNested(this)">
-                        <span>Baseline correction</span>
-                        <span class="nested-arrow">▼</span>
-                    </div>
-                    <div class="nested-body">
-                        <ul>
-                            <li><strong>Enable baseline correction</strong> — checkbox.</li>
-                            <li><strong>Baseline method</strong> — 14 methods (see Section 8).</li>
-                            <li><strong>Preset</strong> — Raman / Fluorescence / Polynomial / Aggressive (sets lam/p/diff_order/poly_order).</li>
-                            <li><strong>Lambda</strong>, <strong>p</strong>, <strong>diff_order</strong>, <strong>poly_order</strong>, <strong>max_iter</strong>, <strong>tol</strong> — manual controls.</li>
-                        </ul>
-                    </div>
-
-                    <div class="nested-toggle" onclick="toggleNested(this)">
-                        <span>Diagnostics</span>
-                        <span class="nested-arrow">▼</span>
-                    </div>
-                    <div class="nested-body">
-                        <ul>
-                            <li><strong>Show removed baseline on plots</strong> — checkbox; overlays baseline on Combined tab (raw plots only).</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🎨</span>
-                    <span class="step-title">🎨 Gradient Color Assignment block</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Select gradient palette</strong> — Reds_r, RdBu_r, turbo, twilight_shifted, Spectral, coolwarm, viridis, plasma, inferno, magma, BrBG.</li>
-                        <li><strong>🎨 Apply gradient colors</strong> — recomputes colors for all spectra from the palette; overwrites manual colors; increments <code>gradient_version</code> so color pickers refresh.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🎨</span>
-                    <span class="step-title">🎨 Color Assignment block</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>One color picker per spectrum (keys tied to <code>gradient_version</code>).</li>
-                        <li>Manual change <strong>overrides</strong> the gradient color for that spectrum.</li>
-                        <li>Colors are saved to <code>cached_spectra_data['spectra_data']</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📊</span>
-                    <span class="step-title">Top-of-page metric cards</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Spectra Loaded</strong> — number of selected spectra.</li>
-                        <li><strong>X-axis Ranges</strong> — number of custom ranges or "Full".</li>
-                        <li><strong>Normalization</strong> — abbreviated norm method.</li>
-                        <li><strong>Peak Analysis</strong> — ✓ if enabled in Peak tab, ✗ otherwise.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 4 ==================== -->
-        <section class="section" id="section-pipeline">
-            <div class="section-header">
-                <span class="icon">🔁</span>
-                <h2>4. Data Pipeline &amp; Caching</h2>
-                <span class="section-badge section-badge-info">Info</span>
-            </div>
-            <p class="section-description">
-                Understanding the order of operations helps predict what changes when. This section also explains why some tabs are fast and some slow.
-            </p>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Order of operations</span>
-                    <span class="step-badge step-badge-info">Info</span>
+                    <span class="step-title">Рабочий цикл вёрстки (8 шагов)</span>
+                    <span class="step-badge badge-required">Маршрут</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <div class="pipeline-flow">
-                        <div class="pipeline-step"><span class="stage">Upload</span><span class="arrow">→</span><span class="desc">load_spectrum (cached)</span></div>
-                        <div class="pipeline-step"><span class="stage">Align</span><span class="arrow">→</span><span class="desc">align_x_ranges (if common_x_range enabled)</span></div>
-                        <div class="pipeline-step"><span class="stage">Preprocessing</span><span class="arrow">→</span><span class="desc">despike → denoise → baseline (cached per x,y,params)</span></div>
-                        <div class="pipeline-step"><span class="stage">Normalize</span><span class="arrow">→</span><span class="desc">normalize_spectrum (cached per x,y,method,range)</span></div>
-                        <div class="pipeline-step"><span class="stage">Visualize / Analyze</span><span class="arrow">→</span><span class="desc">per-tab render functions</span></div>
+                        <div class="pipeline-step"><span class="stage">1. Тема и ZIP</span><span class="arrow">→</span><span>Выберите год, 3 цвета темы и режим колонок (1 или 2), либо восстановите прошлый <code>.zip</code>-проект.</span></div>
+                        <div class="pipeline-step"><span class="stage">2. Парсер .docx</span><span class="arrow">→</span><span>Загрузите рукопись, проверьте роли абзацев и подтвердите ссылки References (Crossref DOI).</span></div>
+                        <div class="pipeline-step"><span class="stage">3. Метаданные</span><span class="arrow">→</span><span>Проверьте тип статьи, том, номер, даты, SDG, аффилиации (ROR/CoLab) и карточки авторов (ORCID, CRediT).</span></div>
+                        <div class="pipeline-step"><span class="stage">4. Front Matter</span><span class="arrow">→</span><span>Отредактируйте Abstract, Keywords (до 6), Funding и 3–5 пунктов Key findings.</span></div>
+                        <div class="pipeline-step"><span class="stage">5. Медиа и формулы</span><span class="arrow">→</span><span>Загрузите оригиналы рисунков/схем, настройте таблицы и проверьте выключные/строчные уравнения.</span></div>
+                        <div class="pipeline-step"><span class="stage">6. Дисклеймеры</span><span class="arrow">→</span><span>Проверьте автособранный CRediT и разделы Supplementary / Data availability / Acknowledgments / COI.</span></div>
+                        <div class="pipeline-step"><span class="stage">7. Proof View</span><span class="arrow">→</span><span>Проведите сквозную корректуру текста, подписей и ячеек таблиц, затем нажмите «Применить».</span></div>
+                        <div class="pipeline-step"><span class="stage">8. Диагностика и PDF</span><span class="arrow">→</span><span>Запустите сборку, при необходимости перенумеруйте ссылки, скачайте PDF и Authors' print.</span></div>
                     </div>
                 </div>
             </div>
 
             <div class="step-card info">
                 <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Caching — what gets cached</span>
-                    <span class="step-badge step-badge-info">Info</span>
+                    <span class="step-number">📌</span>
+                    <span class="step-title">Боковая панель (Sidebar): индикаторы и быстрые действия</span>
+                    <span class="step-badge badge-info">Навигация</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><code>load_spectrum</code> — per uploaded file.</li>
-                        <li><code>preprocess_spectra_cached</code> — per (x bytes, y bytes, params).</li>
-                        <li><code>normalize_spectrum</code> — per (x, y, method, range).</li>
-                        <li><code>align_x_ranges</code> — per spectra_dict.</li>
-                        <li><code>prepare_heatmap_data_cached</code>, <code>prepare_marker_spectra</code>, <code>prepare_3d_data</code> — per relevant inputs.</li>
+                        <li><strong>💾 Сохранить проект (.zip)</strong> — упаковывает все вкладки 1–6, рисунки, схемы, картинки уравнений, обложку выпуска, QR-коды и исходный <code>.docx</code> в один архив <code>CTA_YYYY_NNNNN_project.zip</code>.</li>
+                        <li><strong>Готовность статьи</strong> — в реальном времени показывает статус рукописи, наличие нераспознанных формул, рисунков/схем без файлов, ошибок диагностики и неприменённых правок в Proof View.</li>
+                        <li><strong>🚀 Проверить и собрать PDF</strong> — запускает полную диагностику и компиляцию Typst из любой вкладки.</li>
+                        <li><strong>📄 Скачать PDF</strong> — становится доступной сразу после успешной сборки. Имя файла формируется автоматически из названия статьи.</li>
+                    </ul>
+                    <div class="tip">
+                        <strong>💡 Совет:</strong> Сохраняйте <code>.zip</code>-проект перед крупными операциями (например, перед автоматической перенумерацией ссылок), чтобы всегда можно было откатиться к исходному состоянию.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 2 ==================== -->
+        <section class="section" id="sec-tab1">
+            <div class="section-header">
+                <span class="icon">🎨</span>
+                <h2>2. Вкладка 1: Тема, цвета и ZIP-проект</h2>
+                <span class="section-badge badge-required">Этап 1</span>
+            </div>
+            <p class="section-description">
+                Настройка визуального стиля номера журнала, режима колонок и восстановление ранее сохранённых проектов.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Три цвета темы и их назначение</span>
+                    <span class="step-badge badge-required">Оформление</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <div class="swatch-row">
+                        <div class="swatch"><span class="swatch-dot" style="background: var(--primary);"></span><strong>1. Тёмный (Primary):</strong> <code>{primary_color}</code></div>
+                        <div class="swatch"><span class="swatch-dot" style="background: var(--accent);"></span><strong>2. Средний (Header/Links):</strong> <code>{header_text_color}</code></div>
+                        <div class="swatch"><span class="swatch-dot" style="background: var(--bg-tint);"></span><strong>3. Светлый (Bg Tint):</strong> <code>{bg_tint_color}</code></div>
+                    </div>
+                    <ul>
+                        <li><strong>Тёмный (Primary):</strong> заголовок статьи, заголовки разделов H1–H3 и линии под ними, префиксы <code>Figure 1 •</code> / <code>Table 1 •</code> / <code>Scheme 1 •</code>, жирные перекрёстные ссылки и номера цитирований <code>[1–3]</code>, рамки таблиц, QR-код на обложке Authors' print.</li>
+                        <li><strong>Средний (Header/Links):</strong> верхние и нижние колонтитулы, внешние гиперссылки (DOI, ORCID, URL).</li>
+                        <li><strong>Светлый (Bg Tint):</strong> подложка блока Abstract + Key findings на 1-й странице, заливка шапок таблиц и «зебры» (через строку), нижний колонтитул Authors' print.</li>
+                    </ul>
+                    <div class="note">
+                        <strong>💡 Работа с JSON:</strong> Вы можете загрузить готовый <code>theme.json</code> (применяется сразу автоматически), выбрать тему из корня репозитория или скачать текущую конфигурацию кнопкой <strong>Скачать theme.json</strong>.
+                    </div>
+                </div>
+            </div>
+
+            <div class="step-card optional">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">2</span>
+                    <span class="step-title">Режим вёрстки и восстановление .zip</span>
+                    <span class="step-badge badge-optional">Настройка</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>2 колонки</strong> (стандарт журнала): автоматическая балансировка хвостов текста, дисклеймеров и References на последней странице.</li>
+                        <li><strong>1 колонка (14 см):</strong> одноколоночный набор по центру страницы A4 (удобно для статей с обилием длинных формул и широких таблиц).</li>
+                        <li><strong>Загрузка проекта (.zip):</strong> полностью перезаписывает текущее состояние всех вкладок и распаковывает все прикреплённые рисунки, схемы и формулы.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 3 ==================== -->
+        <section class="section" id="sec-tab2">
+            <div class="section-header">
+                <span class="icon">📄</span>
+                <h2>3. Вкладка 2: Парсер .docx, разметка и DOI</h2>
+                <span class="section-badge badge-required">Этап 2</span>
+            </div>
+            <p class="section-description">
+                Интеллектуальный разбор рукописи Word с извлечением формул, картинок, таблиц, сносок и автоматическим форматированием списка литературы через Crossref.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Загрузка .docx и автоконвертация MathType</span>
+                    <span class="step-badge badge-required">Парсинг</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li>Загрузите файл <code>.docx</code> и нажмите <strong>Распарсить .docx</strong>.</li>
+                        <li><strong>Автоконвертация MathType → OMML через LibreOffice:</strong> если на сервере установлен LibreOffice, включённая галочка предварительно переведёт бинарные формулы MathType в стандартный Word OMML. При отсутствии LibreOffice используется встроенный бинарный декодер MTEF + OCR (если доступен).</li>
+                        <li><strong>Что извлекается автоматически:</strong>
+                            <ul>
+                                <li>Заголовки <code>H1</code>, <code>H2</code>, <code>H3</code> (по стилям Word и нумерации <code>1.</code>, <code>1.1.</code>, <code>1.1.1.</code>).</li>
+                                <li>Спецразделы: <code>Abstract</code>, <code>Keywords</code>, <code>Funding</code>, <code>Supplementary materials</code>, <code>Data availability statement</code>, <code>Acknowledgments</code>, <code>Conflict of interest</code>, <code>Additional information</code> — переносятся сразу на вкладки 4 и 6.</li>
+                                <li>Подписи <code>Figure caption</code>, <code>Scheme caption</code>, <code>Table caption</code> вместе со встроенными картинками (передаются на вкладку 5).</li>
+                                <li>Выключные и строчные формулы, схемы DrawCad/ChemDraw с номером <code>(1)</code>, однострочные текстовые уравнения, таблицы с учётом объединённых ячеек (<code>gridSpan</code>/<code>vMerge</code>) и подстрочные сноски (<code>footnotes.xml</code>).</li>
+                            </ul>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">2</span>
+                    <span class="step-title">Назначение ролей, правка текста и Undo</span>
+                    <span class="step-badge badge-required">Разметка</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Назначение диапазону (слева):</strong> укажите номера абзацев «С №» и «По №», выберите роль (например, <code>Title</code>, <code>Authors</code>, <code>Affiliations</code>, <code>Key findings</code>, <code>Ignore</code>) и нажмите <strong>Apply (Назначить)</strong>. Данные сразу синхронизируются с нужной вкладкой (3, 4, 5 или 6).</li>
+                        <li><strong>Таблица разметки (справа):</strong> позволяет фильтровать абзацы по роли, искать по тексту и менять роли прямо в выпадающих списках (подтверждается кнопкой <strong>Применить изменения ролей из таблицы</strong>).</li>
+                        <li><strong>✏️ Редактировать текст абзаца:</strong> быстрая правка конкретного абзаца по его номеру <code>#</code>.</li>
+                        <li><strong>↩️ Отменить последнее действие (Undo):</strong> откатывает последнее изменение ролей или текста.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card advanced">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">3</span>
+                    <span class="step-title">Проверка списка литературы (DOI → формат CTA)</span>
+                    <span class="step-badge badge-advanced">Crossref</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <p>После парсинга (или назначения роли <code>References</code>) программа автоматически запрашивает метаданные в Crossref и форматирует ссылки по стандарту <em>Chimica Techno Acta</em>.</p>
+                    <ul>
+                        <li><strong>На проверке (библ. поиск):</strong> если в исходной ссылке не было DOI, но Crossref нашёл совпадение по тексту, отображается карточка сравнения «Исходная ссылка / Предложенный формат CTA» с кнопками <strong>✅ Принять</strong> и <strong>❌ Отклонить (вернуть оригинал)</strong>.</li>
+                        <li><strong>Не найден DOI / неполные метаданные:</strong> ссылка остаётся в исходном виде, а в раскрывающемся блоке «Проблемные ссылки» можно вручную вставить DOI (в любом формате: <code>10.xxx/yyy</code>, <code>doi:...</code> или <code>https://doi.org/...</code>) и нажать <strong>🔄 Подтянуть из Crossref</strong>.</li>
+                        <li><strong>Дубликаты:</strong> автоматически выявляются повторяющиеся ссылки с указанием номера оригинала.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 4 ==================== -->
+        <section class="section" id="sec-tab3">
+            <div class="section-header">
+                <span class="icon">👤</span>
+                <h2>4. Вкладка 3: Метаданные, авторы и CRediT</h2>
+                <span class="section-badge badge-required">Этап 3</span>
+            </div>
+            <p class="section-description">
+                Управление библиографической шапкой статьи, датами публикации, аффилиациями и карточками соавторов.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Библиографические метаданные и даты</span>
+                    <span class="step-badge badge-required">Шапка</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Тип статьи:</strong> <code>ARTICLE</code>, <code>FOCUS REVIEW</code> или <code>REVIEW</code>.</li>
+                        <li><strong>DOI и CrossMark:</strong> DOI формируется автоматически как <code>10.15826/chimtech.{Номер}</code>; дата <strong>Available online</strong> одновременно задаёт <code>date_stamp</code> для ссылки CrossMark и год копирайта (<code>© YYYY, the Authors</code>).</li>
+                        <li><strong>Валидация дат:</strong> при нажатии <strong>Apply</strong> проверяется хронология <code>Received ≤ Revised ≤ Accepted ≤ Available online</code>.</li>
+                        <li><strong>Опции:</strong> чек-боксы для показа кнопок <code>READ</code> (<em>Supplementary materials</em>, <em>Transparent peer-review</em>), выбора иконки <strong>SDG (1–17)</strong> и включения оглавления <strong>0. Contents</strong>.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">2</span>
+                    <span class="step-title">Аффилиации и карточки авторов</span>
+                    <span class="step-badge badge-required">Авторы</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Аффилиации:</strong> интерактивная таблица с колонками <code>letter</code> (<code>a, b, c...</code>), <code>text</code> и <code>colab_url</code> (ссылка на ROR или CoLab — отображается кликабельной иконкой в PDF). Справа показан исходный спарсенный текст для сверки.</li>
+                        <li><strong>Авторы:</strong> для каждого автора задаются <em>First Name</em>, <em>Second Initial</em>, <em>Family Name</em>, <em>ORCID</em> (кликабельная иконка iD), привязка к буквам аффилиаций, роли <strong>CRediT</strong>, флаг <em>Corresponding</em> и до двух адресов <em>Email</em>.</li>
+                        <li>Порядок авторов легко менять кнопками <strong>⬆️ / ⬇️</strong>, а ненужных удалять через <strong>🗑️</strong>.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 5 ==================== -->
+        <section class="section" id="sec-tab4">
+            <div class="section-header">
+                <span class="icon">📝</span>
+                <h2>5. Вкладка 4: Abstract, Keywords и Key findings</h2>
+                <span class="section-badge badge-required">Этап 4</span>
+            </div>
+            <p class="section-description">
+                Заполнение левой и правой колонок блока первой страницы.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Поля первой страницы</span>
+                    <span class="step-badge badge-required">Контент</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Abstract:</strong> основной текст аннотации (сохраняет индексы и формулы, если перенесён из <code>.docx</code>).</li>
+                        <li><strong>Keywords:</strong> ключевые слова через точку с запятой <code>;</code> (рекомендуется не более 6).</li>
+                        <li><strong>Funding:</strong> информация о грантах (если грантов нет, оставьте <code>None.</code>).</li>
+                        <li><strong>Key findings:</strong> 3–5 кратких тезисов (пустые поля в PDF не выводятся).</li>
+                    </ul>
+                    <div class="tip">
+                        <strong>💡 Совет:</strong> Если вы отредактировали текст на вкладке 4, обязательно нажмите <strong>Apply</strong>. Форматирование (индексы, курсив) для этих полей также можно тонко править на вкладке 7 (Proof View).
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 6 ==================== -->
+        <section class="section" id="sec-tab5">
+            <div class="section-header">
+                <span class="icon">🖼️</span>
+                <h2>6. Вкладка 5: Рисунки, схемы, таблицы и формулы</h2>
+                <span class="section-badge badge-advanced">Медиа</span>
+            </div>
+            <p class="section-description">
+                Центральная панель управления всей графикой, таблицами, уравнениями и локальным 3-страничным предпросмотром.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Рисунки (Figures) и Схемы (Schemes)</span>
+                    <span class="step-badge badge-required">Графика</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Пакетная загрузка:</strong> выберите сразу все файлы (<code>PNG/JPG/SVG</code>) — они отсортируются в естественном порядке (<code>Fig1, Fig2, ..., Fig10</code>) и автоматически привяжутся к подписям с вкладки 2, заменив автоизвлечённые из <code>.docx</code> превью.</li>
+                        <li><strong>Автооптимизация под 300 DPI:</strong> растровые изображения шире 2125 px аккуратно сжимаются без потери резкости (диаграммы — в компактный PNG, фотографии — в JPEG quality 88). Если DPI ниже 300, выводится предупреждение.</li>
+                        <li><strong>Размещение:</strong> задайте ширину (в 2-колоночном режиме ширина <code>&gt; 8.6 см</code> автоматически растягивает рисунок на обе колонки) и позицию (<code>top</code> / <code>bottom</code>).</li>
+                        <li><strong>Альбомный формат (отдельная стр.):</strong> разворачивает широкий рисунок или схему на 90° на отдельный лист A4 с автоматическим подбором размера и поворотом самой страницы PDF в PyMuPDF.</li>
+                        <li><strong>Блок Схем (Schemes):</strong> появляется автоматически, если в тексте статьи встречаются упоминания <code>Scheme</code> / <code>Схема</code>.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card optional">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">2</span>
+                    <span class="step-title">Таблицы (Tables)</span>
+                    <span class="step-badge badge-optional">Данные</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Настройки макета:</strong> ширина (1 или 2 колонки), позиция (<code>top</code>/<code>bottom</code>), ручной выбор кегля шрифта (<code>Авто</code> или от <code>6.0 pt</code> до <code>8.5 pt</code>) и опция <strong>«Заливка через строку»</strong> (появляется для таблиц от 7 строк).</li>
+                        <li><strong>Длинные и альбомные таблицы:</strong> таблицы выше одного листа автоматически переносятся на следующие страницы с повторением шапки и заголовком <code>Table N (continued)</code>. Для очень широких таблиц включите <strong>«Альбомный формат (отдельная стр.)»</strong> — таблица развернётся на 25 см ширины и при необходимости разобьётся на несколько альбомных листов.</li>
+                        <li><strong>Редактор ячеек:</strong> в раскрывающемся блоке <em>✏️ Редактировать ячейки</em> можно править данные напрямую, а кнопка <strong>🧪 Автоиндексы (хим. формулы)</strong> одним кликом расставит верхние/нижние индексы в формулах вроде <code>Fe3O4</code>, <code>Li+</code>, <code>mAh·g-1</code>.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card advanced">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">3</span>
+                    <span class="step-title">Редактор уравнений (MathLive, LaTeX, DrawCad, строчные)</span>
+                    <span class="step-badge badge-advanced">Формулы</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li><strong>Визуальный редактор MathLive:</strong> встроенная панель с кнопками дробей, индексов, стрелок реакций (<code>→</code>, <code>⇌</code>) и греческих букв. Сгенерированный LaTeX копируется одной кнопкой.</li>
+                        <li><strong>Три режима выключных уравнений:</strong>
+                            <ol>
+                                <li><code>LaTeX</code> — компилируется через MiTeX (с автоматическим масштабированием, если формула не влезает в колонку).</li>
+                                <li><code>Изображение (DrawCad / ChemDraw)</code> — вывод картинки с настраиваемой шириной (см) и чек-боксом <em>«Номер уже внутри рисунка»</em>. Кнопка <strong>🖼️</strong> позволяет перенести ошибочно попавшую сюда картинку в раздел Рисунков.</li>
+                                <li><code>Текст</code> — для простых текстовых уравнений реакций.</li>
+                            </ol>
+                        </li>
+                        <li><strong>Номера уравнений:</strong> поддерживаются сложные номера (<code>1</code>, <code>5a</code>, <code>5.1</code>, <code>5'</code>) и опция <strong>«На всю ширину (2 кол.)»</strong>.</li>
+                        <li><strong>Строчные формулы:</strong> в отдельном блоке можно проверить и дозаполнить все строчные формулы из абзацев (с показом оригинальной картинки из <code>.docx</code>, если формула не распозналась).</li>
                     </ul>
                 </div>
             </div>
 
             <div class="step-card info">
                 <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Cache invalidation</span>
-                    <span class="step-badge step-badge-info">Info</span>
+                    <span class="step-number">👁️</span>
+                    <span class="step-title">Контекстный предпросмотр (3 страницы)</span>
+                    <span class="step-badge badge-info">Превью</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <p>В нижней части вкладки 5 выберите любой <code>Figure</code>, <code>Scheme</code> или <code>Table</code> и нажмите <strong>Обновить превью PDF</strong> — программа покажет 3 страницы PDF вокруг выбранного элемента (предыдущую, текущую и следующую), чтобы сразу оценить посадку и ширину.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 7 ==================== -->
+        <section class="section" id="sec-tab6">
+            <div class="section-header">
+                <span class="icon">⚖️</span>
+                <h2>7. Вкладка 6: Дисклеймеры и CRediT</h2>
+                <span class="section-badge badge-optional">Этап 6</span>
+            </div>
+            <p class="section-description">
+                Финальные редакционные блоки перед списком литературы.
+            </p>
+
+            <div class="step-card optional">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Автосборка CRediT и редактирование разделов</span>
+                    <span class="step-badge badge-optional">Дисклеймеры</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li>Changing preprocessing params invalidates only preprocessing cache.</li>
-                        <li>Changing normalization method invalidates normalization cache.</li>
-                        <li>Changing colors does <strong>not</strong> invalidate any numeric cache.</li>
-                        <li>Adding/removing spectra invalidates everything downstream.</li>
+                        <li><strong>Author contributions (CRediT):</strong> собирается автоматически из ролей, выбранных в карточках авторов на вкладке 3.</li>
+                        <li><strong>Редактируемые поля:</strong> <em>Supplementary materials</em>, <em>Data availability statement</em>, <em>Acknowledgments</em>, <em>Conflict of interest</em> и <em>Additional information</em> (в последнем сохраняются переносы строк и отступы — удобно для списков Scopus ID).</li>
+                        <li>Пустые разделы в PDF автоматически скрываются. Все непустые разделы попадают в боковую панель закладок PDF.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 8 ==================== -->
+        <section class="section" id="sec-tab7">
+            <div class="section-header">
+                <span class="icon">✏️</span>
+                <h2>8. Вкладка 7: Сквозная корректура (Proof View)</h2>
+                <span class="section-badge badge-new">Корректура</span>
+            </div>
+            <p class="section-description">
+                Быстрая вычитка всей статьи в одном потоке без тяжёлой пересборки PDF на каждую опечатку.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Редактирование в диалоговом окне и панель инструментов</span>
+                    <span class="step-badge badge-required">Редактор</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <p>Нажмите <strong>✏️</strong> справа от любого блока (заголовок, Abstract, абзац, подпись, ячейка таблицы, уравнение, дисклеймер или ссылка). Выделите фрагмент текста и используйте кнопки панели:</p>
+                    <table class="param-table">
+                        <thead>
+                            <tr><th>Кнопка</th><th>Синтаксис</th><th>Результат в PDF</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td><strong>B / I / U / S</strong></td><td><code>**жирный**</code>, <code>*курсив*</code>, <code>__подч__</code>, <code>~~зач~~</code></td><td>Соответствующее начертание</td></tr>
+                            <tr><td><strong>X₂ / X²</strong></td><td><code>_{2}</code>, <code>^{2+}</code></td><td>Нативный нижний / верхний индекс Typst</td></tr>
+                            <tr><td><strong>⛓️ Связать</strong></td><td><code>{{100 mA/g}}</code></td><td>Неразрывная связка (запрет переноса внутри фрагмента)</td></tr>
+                            <tr><td><strong>🔗 Ссылка</strong></td><td><code>[текст](https://...)</code></td><td>Кликабельная гиперссылка (для DOI URL подставляется сам)</td></tr>
+                            <tr><td><strong>Списки</strong></td><td><code>•</code>, <code>–</code>, <code>1.</code>, <code>1)</code>, <code>(a)</code></td><td>Аккуратный список с висячим отступом</td></tr>
+                            <tr><td><strong>🧪 Хим. индексы</strong></td><td>Кнопка под полем ввода</td><td>Автоматически расставляет <code>_{...}</code> и <code>^{...}</code> в химических формулах и ионах</td></tr>
+                        </tbody>
+                    </table>
+                    <div class="warning">
+                        <strong>⚠️ Важно:</strong> Правки сначала попадают в правую панель <strong>«История правок»</strong> (черновик) и подсвечиваются оранжевой полосой. Чтобы они вошли в финальный PDF, нажмите <strong>✅ Применить</strong> в правой панели (или в сайдбаре). Кнопка <strong>↩️ Вернуть</strong> отменяет все неприменённые правки.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== РАЗДЕЛ 9 ==================== -->
+        <section class="section" id="sec-tab8">
+            <div class="section-header">
+                <span class="icon">🚀</span>
+                <h2>9. Вкладка 8: Диагностика, перенумерация и PDF</h2>
+                <span class="section-badge badge-required">Экспорт</span>
+            </div>
+            <p class="section-description">
+                Финальная проверка согласованности статьи, автоматическая перенумерация ссылок, сборка PDF и генерация Authors' print.
+            </p>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">1</span>
+                    <span class="step-title">Автоматическая диагностика статьи</span>
+                    <span class="step-badge badge-required">Контроль</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <p>При нажатии <strong>Проверить статью и собрать PDF</strong> проверяются:</p>
+                    <ul>
+                        <li>Загруженность файлов всех рисунков, схем и картинок уравнений; заполненность LaTeX-формул.</li>
+                        <li>Парность упоминаний и объектов (<code>Figure</code>, <code>Scheme</code>, <code>Table</code>, <code>Equation</code>, <code>Section</code>), включая наличие буквенных панелей <code>(a), (b), (c)</code> в подписях и последовательность <code>S</code>-материалов (<code>Figure S1</code>, <code>Table S1</code>).</li>
+                        <li>Парность субиндексов уравнений (<code>5a/5b</code>, <code>5.1/5.2</code>, <code>5'/5''</code>) и пропуски базовых номеров.</li>
+                        <li>Статус ссылок Crossref (неподтверждённые библиографические совпадения, неполные метаданные, дубликаты).</li>
+                        <li>Последовательность первого упоминания ссылок <code>[1]</code>, <code>[2]</code>, … (с учётом ссылок внутри подписей рисунков/схем и ячеек таблиц в точке их первого упоминания) и наличие непроцитированных источников.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card required">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">2</span>
+                    <span class="step-title">Автоматическая перенумерация ссылок</span>
+                    <span class="step-badge badge-new">Новая функция</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <p>Если диагностика нашла скачок нумерации или непроцитированные источники, под списком предупреждений появляется чек-бокс <strong>«Автоматическая перенумерация ссылок по порядку упоминания»</strong>:</p>
+                    <ul>
+                        <li>Ссылки в тексте, подписях, сносках и таблицах пересчитываются в строгом порядке первого появления, диапазоны автоматически сжимаются (<code>[1–3]</code>).</li>
+                        <li>Список <code>References</code> перестраивается в новом порядке, блоки в проекте перезаписываются (с сохранением копии в Undo).</li>
+                        <li><strong>Непроцитированные ссылки</strong> не удаляются: они бронируют свой текущий номер и выделяются в PDF <strong>жёлтой подсветкой</strong>, чтобы при согласовании с авторами сразу было видно, куда их нужно вставить.</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="step-card optional">
+                <div class="step-header" onclick="toggleStep(this)">
+                    <span class="step-number">3</span>
+                    <span class="step-title">Authors' print (версия с обложкой выпуска)</span>
+                    <span class="step-badge badge-optional">Обложка</span>
+                    <span class="step-toggle">▼</span>
+                </div>
+                <div class="step-body">
+                    <ul>
+                        <li>Включите чек-бокс <strong>«Сделать Authors' print (добавить Cover-страницу выпуска)»</strong>.</li>
+                        <li>Загрузите изображение обложки выпуска (<code>PNG/JPG</code>) и укажите URL страницы выпуска (клик по обложке в PDF откроет выпуск).</li>
+                        <li>Нажмите <strong>✨ Собрать Authors' print (PDF)</strong> — программа сгенерирует титульную страницу в цветах темы с блоком <em>How to cite</em>, цветным QR-кодом, ссылками на Scopus / SJR / CoLab и приклеит её нулевой страницей к основному PDF.</li>
                     </ul>
                 </div>
             </div>
@@ -1299,1299 +1147,117 @@
             <div class="step-card info">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">4</span>
-                    <span class="step-title">Fragment isolation</span>
-                    <span class="step-badge step-badge-info">Info</span>
+                    <span class="step-title">Встроенный просмотр PDF и код Typst</span>
+                    <span class="step-badge badge-info">Просмотр</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li>Each tab is wrapped in <code>@st.fragment</code> — slider changes within a tab re‑render only that tab.</li>
-                        <li>Global sidebar changes still re‑render everything (they affect all data).</li>
-                        <li>This is why Marker, Derivative, and Publication Maps editing feels snappy while global preprocessing is heavier.</li>
+                        <li><strong>Режим просмотра:</strong> «Постранично» (со слайдером) или «Сетка всех страниц» (2 или 3 колонки).</li>
+                        <li><strong>Показать сгенерированный код Typst:</strong> открывает исходный код для технической проверки. При синтаксической ошибке Typst выводится точный номер строки и фрагмент контекста.</li>
                     </ul>
                 </div>
             </div>
         </section>
 
-        <!-- ==================== SECTION 5 ==================== -->
-        <section class="section" id="section-visualization">
+        <!-- ==================== РАЗДЕЛ 10 ==================== -->
+        <section class="section" id="sec-typography">
             <div class="section-header">
-                <span class="icon">📊</span>
-                <h2>5. Spectra Visualization</h2>
-                <span class="section-badge section-badge-required">Required</span>
+                <span class="icon">✨</span>
+                <h2>10. Автоматическая типографика и закладки PDF</h2>
+                <span class="section-badge badge-info">Typst</span>
             </div>
             <p class="section-description">
-                SpectrAnalys offers four complementary visualization modes to examine your data from different perspectives.
+                Что программа делает автоматически «под капотом» при каждой сборке PDF.
             </p>
 
             <div class="feature-grid">
                 <div class="feature-item">
-                    <div class="icon">📈</div>
-                    <h4>Raw Spectra</h4>
-                    <p>Original intensity values (after preprocessing, if enabled). Best for checking raw data quality.</p>
+                    <div class="icon">🔗</div>
+                    <h4>Кликабельные ссылки</h4>
+                    <p>Все <code>Figure N</code>, <code>Table N</code>, <code>Scheme N</code>, <code>Equation (N)</code>, <code>Section N</code> и <code>[1–5]</code> автоматически связываются с объектами.</p>
                 </div>
                 <div class="feature-item">
-                    <div class="icon">📊</div>
-                    <h4>Normalized Spectra</h4>
-                    <p>Intensity values normalized using the selected method. Facilitates direct comparison.</p>
+                    <div class="icon">📏</div>
+                    <h4>Неразрывные единицы</h4>
+                    <p>Числа автоматически привязываются к единицам измерения (<code>°C</code>, <code>mA·g⁻¹</code>, <code>MPa</code>, <code>%</code>), исключая отрыв на конце строки.</p>
                 </div>
                 <div class="feature-item">
-                    <div class="icon">📉</div>
-                    <h4>Raw + Offset</h4>
-                    <p>Raw spectra stacked vertically with cumulative offsets. Clears overlapping.</p>
+                    <div class="icon">⚖️</div>
+                    <h4>Балансировка колонок</h4>
+                    <p>В 2-колоночном режиме хвосты текста, дисклеймеров и References автоматически выравниваются по высоте.</p>
                 </div>
                 <div class="feature-item">
-                    <div class="icon">📊</div>
-                    <h4>Normalized + Offset</h4>
-                    <p>Normalized spectra stacked with offsets. Best for detailed comparison.</p>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📥</span>
-                    <span class="step-title">Download buttons (one per plot)</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Each of the 4 plots has its own <strong>📥 Download Plot N (PNG, 600 dpi)</strong> button below it.</li>
-                        <li>Downloads a publication‑ready PNG with the current figure (including Broken Axis or Zoom-in Inset if enabled).</li>
-                        <li>File name includes a timestamp: <code>spectra_plot_N_YYYYMMDD_HHMMSS.png</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📐</span>
-                    <span class="step-title">Plot Size &amp; Legend Settings</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Plot size:</strong> 3×3, 3×4, 3×5, 3×6, 3×7, 3×9 inches.</li>
-                        <li><strong>Legend font size:</strong> 4–16 pt.</li>
-                        <li><strong>Legend position:</strong> right, best, upper right, upper left, lower left, lower right.</li>
-                        <li><strong>Legend offset:</strong> 0.5–2.0 — distance from plot for right position.</li>
-                        <li><strong>Grid:</strong> on/off.</li>
-                        <li><strong>Line thickness:</strong> 0.5–3.0 pt.</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> If the legend overlaps curves with offset mode, increase <strong>Legend offset</strong> or set the position to <strong>right</strong>.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🎨</span>
-                    <span class="step-title">Gradient Color Assignment</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Select a palette (Reds_r, RdBu_r, turbo, twilight_shifted, Spectral, viridis, plasma, inferno, magma, BrBG).</li>
-                        <li>Click <strong>🎨 Apply gradient colors</strong>.</li>
-                        <li>Colors are assigned sequentially by the order of selected spectra.</li>
-                        <li>Manual overrides in the Color Assignment block still apply after this.</li>
-                    </ul>
+                    <div class="icon">📑</div>
+                    <h4>Закладки PDF (Outlines)</h4>
+                    <p>Разделы H1–H3, все непустые дисклеймеры и References автоматически формируют оглавление в боковой панели PDF.</p>
                 </div>
             </div>
         </section>
 
-        <!-- ==================== SECTION 6 ==================== -->
-        <section class="section" id="section-normalization">
-            <div class="section-header">
-                <span class="icon">📐</span>
-                <h2>6. Normalization</h2>
-                <span class="section-badge section-badge-optional">Optional</span>
-            </div>
-            <p class="section-description">
-                Normalization corrects intensity variations and enables meaningful comparison between spectra.
-            </p>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Maximum Intensity</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Scales each spectrum so its maximum intensity = 1.0.</li>
-                        <li><strong>Use case:</strong> general comparison where the highest peak is consistent.</li>
-                        <li><strong>Limitation:</strong> can be affected by noise or outliers.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Peak Intensity (Range)</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Scales by the max intensity within a user‑specified X‑range.</li>
-                        <li><strong>Example:</strong> <code>800-1000</code> for a carbon peak.</li>
-                        <li>Enter range as <code>start-end</code> in the <strong>Peak range for normalization</strong> field.</li>
-                        <li>If the range is invalid or empty, falls back to global maximum.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Maximum Rest Intensity</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Normalizes using the max intensity in specified rest ranges (regions without peaks).</li>
-                        <li>Only available when <strong>Custom ranges (multiple)</strong> is selected.</li>
-                        <li>Uses the same ranges as the display crop.</li>
-                    </ul>
-                    <div class="warning">
-                        <strong>⚠️ Important:</strong> If rest ranges are empty or contain no data, normalization falls back to global maximum.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 7 (UPDATED) ==================== -->
-        <section class="section" id="section-xranges">
-            <div class="section-header">
-                <span class="icon">✂️</span>
-                <h2>7. True Broken Axis &amp; Inset / Zoom-in</h2>
-                <span class="section-badge section-badge-new">Updated</span>
-            </div>
-            <p class="section-description">
-                Display multiple X‑axis ranges with true publication-grade axis breaks (<code>//</code>) or magnify weak spectral features with an Inset / Zoom-in window.
-            </p>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">True Broken Axis (Multiple X-Ranges)</span>
-                    <span class="step-badge step-badge-new">Updated</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Full range:</strong> displays the entire spectrum.</li>
-                        <li><strong>Custom ranges (multiple):</strong> enter comma-separated intervals such as <code>150-300, 350-500, 700-1000</code>.</li>
-                        <li><strong>Proportional panels:</strong> When 2 or more ranges are entered, SpectrAnalys creates separate subplots sharing the Y-axis with widths proportional to each range span.</li>
-                        <li><strong>Diagonal break marks (<code>//</code>):</strong> Inner spines are hidden and crisp diagonal break slashes are drawn on top and bottom axes.</li>
-                        <li><strong>Non-overlapping ticks:</strong> The 1st range displays ticks from its exact start to exact end (e.g., <code>150, 225, 300</code>). Subsequent ranges automatically step in from the left boundary so numbers never collide at the break, while still ending on the exact upper bound (e.g., <code>425, 500</code> and <code>800, 900, 1000</code>).</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Ranges affect display cropping in Combined, Derivative, Peak, Markers, 3D, Heatmaps, Publication Maps, Compare, and can be reused as the fit range in Voigt Fitting (checkbox "Use global x_ranges").
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Inset / Zoom-in Window</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Expand <strong>"🔍 Inset / Zoom-in Settings"</strong> in the sidebar to magnify a weak or crowded spectral region directly inside the main plot.</p>
-                    <ul>
-                        <li><strong>Zoom X min / Zoom X max:</strong> Exact spectral window to magnify.</li>
-                        <li><strong>Inset position:</strong> Upper right, Upper left, Lower right, or Lower left.</li>
-                        <li><strong>Inset width / height:</strong> Relative size of the inset box (0.20–0.55).</li>
-                        <li><strong>Show connector lines:</strong> Draws dashed zoom indicator lines (<code>indicate_inset_zoom</code>) linking the zoomed region to the inset box.</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Inset / Zoom-in is active in <em>Full range</em> or <em>single custom range</em> mode. It is automatically disabled when True Broken Axis (2+ X-ranges) is active.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 8 ==================== -->
-        <section class="section" id="section-preprocessing">
-            <div class="section-header">
-                <span class="icon">🧹</span>
-                <h2>8. Preprocessing</h2>
-                <span class="section-badge section-badge-optional">Optional</span>
-            </div>
-            <p class="section-description">
-                Preprocessing is a global layer applied to all spectra <strong>before normalization</strong> and before any visualization or analysis. All changes are applied automatically as you adjust parameters — no Apply button is required.
-            </p>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Where to find it</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>In the sidebar, under <strong>"⚙️ Processing Options"</strong>, expand the <strong>🧹 Preprocessing</strong> section. It contains three independent blocks: Despike, Denoise, and Baseline correction.</p>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Each block has its own enable checkbox. If all are disabled, spectra pass through unchanged.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Despike (Whitaker–Hayes)</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Kernel size</strong> — 1–15, neighborhood for local median.</li>
-                        <li><strong>Threshold</strong> — 1.0–30.0, modified z‑score threshold.</li>
-                        <li>Function: <code>despike_whitaker_hayes</code>.</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> defaults (kernel 3, threshold 8) work well for most Raman data. Increase threshold to 10–12 if real peaks are altered.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Denoise</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>SavGol</strong> — <code>window_length</code> 3–51 odd, <code>polyorder</code> 1–7. Default: 9 / 3.</li>
-                        <li><strong>Gaussian</strong> — <code>sigma</code> 0.1–10. Default: 1.0.</li>
-                        <li><strong>Whittaker</strong> — <code>lambda</code> 1–1e10. Default: 1e3.</li>
-                        <li><strong>Kernel</strong> — <code>kernel_type</code> flat/hanning/hamming/bartlett/blackman, <code>kernel_size</code> 3–51 odd. Default: hanning / 11.</li>
-                    </ul>
-                    <div class="warning">
-                        <strong>⚠️ Warning:</strong> too large a window or sigma will broaden and flatten real peaks.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Baseline Correction (14 methods)</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p><strong>Penalized least‑squares family (recommended for Raman):</strong> AsLS, IAsLS, airPLS, arPLS, drPLS, IarPLS, asPLS.</p>
-                    <p><strong>Polynomial family:</strong> Poly, ModPoly, IModPoly, Goldindec.</p>
-                    <p><strong>Spline / classification:</strong> IRSQR, CornerCutting, FABC.</p>
-                    <p><strong>Presets:</strong></p>
-                    <ul>
-                        <li><strong>Raman</strong> — lam=1e5, p=1e-2, diff_order=2 (default).</li>
-                        <li><strong>Fluorescence</strong> — lam=1e6, p=1e-3, diff_order=2.</li>
-                        <li><strong>Polynomial</strong> — poly_order=3.</li>
-                        <li><strong>Aggressive</strong> — lam=1e7, p=1e-4, diff_order=3.</li>
-                    </ul>
-                    <p><strong>Manual parameters:</strong> <code>lambda</code>, <code>p</code>, <code>diff_order</code>, <code>poly_order</code>, <code>max_iter</code>, <code>tol</code>.</p>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> start with Raman preset + asPLS. If residual background remains, increase lambda ×10 and/or decrease p ÷10.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">5</span>
-                    <span class="step-title">Show removed baseline (diagnostics)</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Enable <strong>"Show removed baseline on plots"</strong> to overlay the subtracted baseline on the Combined tab.</li>
-                        <li>Drawn as dotted line in the spectrum's color, only on raw plots.</li>
-                        <li>Purely diagnostic — does not affect computations.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">6</span>
-                    <span class="step-title">Pipeline order and dependencies</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ol>
-                        <li>Raw data loaded</li>
-                        <li>Align X ranges (if enabled)</li>
-                        <li>Despike (if enabled)</li>
-                        <li>Denoise (if enabled)</li>
-                        <li>Baseline correction (if enabled)</li>
-                        <li>Normalization</li>
-                        <li>Visualization / analysis</li>
-                    </ol>
-                    <div class="warning">
-                        <strong>⚠️ Requires:</strong> <code>pybaselines</code> (<code>pip install pybaselines</code>). Despike and denoise use only <code>scipy</code>.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 9 (NEW) ==================== -->
-        <section class="section" id="section-derivative">
-            <div class="section-header">
-                <span class="icon">📉</span>
-                <h2>9. Derivative Spectroscopy (1st &amp; 2nd Derivatives)</h2>
-                <span class="section-badge section-badge-new">New</span>
-            </div>
-            <p class="section-description">
-                Resolve overlapping bands, detect hidden shoulders, and objectively justify the number of Voigt components before peak fitting using Savitzky–Golay differentiation.
-            </p>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Thermal Color-Mapped Derivative Curves</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>The <strong>Derivative Spectroscopy</strong> tab computes 1st (<code>dI/dx</code>) and 2nd (<code>d²I/dx²</code>) derivatives for a selected spectrum and renders them as a synchronized multi-panel scientific figure:</p>
-                    <ul>
-                        <li><strong>Top panel:</strong> Original (or normalized) spectrum with subtle shading, red peak-center dots, and automatically staggered wavenumber labels (prevents text overlap on closely spaced peaks).</li>
-                        <li><strong>Middle &amp; bottom panels:</strong> Each derivative curve is drawn as a continuous color-mapped <code>LineCollection</code> using a diverging thermal palette (<code>coolwarm</code>, <code>RdBu_r</code>, <code>seismic</code>, <code>bwr</code>, <code>PiYG</code>, <code>Spectral_r</code>) centered strictly at zero, paired with an aligned colorbar and a summary badge showing <code>Max |dI/dx|</code> or <code>Max |-d²I/dx²|</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">How to Read 1st &amp; 2nd Derivative Plots</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>1st Derivative (<code>dI/dx</code>):</strong> Crosses zero (neutral/white) at every peak maximum or minimum. Red (positive) = rising slope; blue (negative) = falling slope. Inflection points (shoulders) appear as local extrema.</li>
-                        <li><strong>Inverted 2nd Derivative (<code>-d²I/dx²</code>, recommended):</strong> Every true peak — including hidden shoulders buried inside a broad envelope — appears as a sharp <strong>upward (red) peak</strong> at the exact band center. Because the 2nd derivative has a narrower FWHM than the raw spectrum, overlapping peaks separate cleanly.</li>
-                        <li><strong>Hidden peak sensitivity (%):</strong> Sets the minimum prominence of <code>-d²I/dx²</code> peaks (as a % of maximum) required to draw a vertical marker and list the peak center.</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Why do Raw and Normalized look identical?</strong> Differentiation is a linear operator, and peak detection uses a relative percentage threshold. Therefore, the curve shapes and detected peak centers are mathematically identical; only the Y-axis scale changes.
-                    </div>
-                    <div class="warning">
-                        <strong>⚠️ Noise sensitivity:</strong> Higher derivatives amplify noise. If the 2nd derivative looks noisy, increase <strong>Window length</strong> (e.g., 15–25) while keeping <strong>Polynomial order</strong> at 3.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Export</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>📥 Download Derivative Plot (PNG, 600 dpi)</strong> — publication-ready multi-panel figure.</li>
-                        <li><strong>📥 Export Derivatives Data (CSV)</strong> — columns: <code>x</code>, <code>y</code>, <code>d1_dy_dx</code>, <code>d2_d2y_dx2</code>.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 10 ==================== -->
-        <section class="section" id="section-voigt">
-            <div class="section-header">
-                <span class="icon">🧪</span>
-                <h2>10. Voigt Fitting</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Decompose a single spectrum into individual peak components using Voigt, PseudoVoigt, Gaussian, or Lorentzian profiles. Each spectrum is fit individually, not in batch.
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Select spectrum and data mode</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Select spectrum to fit</strong> — dropdown with all loaded spectra.</li>
-                        <li><strong>Data mode</strong> — Raw (after preprocessing) / Normalized (global norm_method).</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> Preprocessing is always applied. The mode only controls whether normalization is applied on top.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Configure fit parameters (draft state)</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>Changing any parameter <strong>does not</strong> trigger computation — values are stored in <code>voigt_fit_draft</code>.</p>
-                    <ul>
-                        <li><strong>Profile type</strong> — Voigt / PseudoVoigt / Gaussian / Lorentzian.</li>
-                        <li><strong>Peak detection threshold</strong> — minimum peak height for initial detection.</li>
-                        <li><strong>Minimum peak height</strong> — peaks below this are removed after each iteration.</li>
-                        <li><strong>Min distance between peaks</strong> — points.</li>
-                        <li><strong>Prominence</strong> — 0 = auto; increase to skip broad shoulders.</li>
-                        <li><strong>Center variation (±)</strong> — how much a peak center may shift during fit.</li>
-                        <li><strong>Max residual-add iterations</strong> — 0–20.</li>
-                        <li><strong>Reduce data points factor</strong> — 0 = no reduction; &gt;1 speeds up fitting.</li>
-                        <li><strong>Fit method</strong> — <code>leastsq</code> (fast, default) / <code>least_squares</code> (robust) / <code>nelder</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Fit range and baseline component</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Use global x_ranges from sidebar</strong> — reuses the sidebar ranges.</li>
-                        <li>Otherwise local sliders: <strong>Fit range: left</strong> and <strong>Fit range: right</strong>.</li>
-                        <li><strong>Add baseline component to model</strong> — Constant / Linear / Polynomial (order 1–10).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Apply Fit / Clear Result</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>🚀 Apply Fit</strong> — runs the fit for the selected spectrum; a progress bar shows residual iterations.</li>
-                        <li><strong>🗑️ Clear Result</strong> — removes stored result without changing parameters.</li>
-                        <li>Result stored in <code>voigt_fit_result</code> and tagged with <code>voigt_fit_result_for = (spectrum_name, mode)</code>.</li>
-                    </ul>
-                    <div class="warning">
-                        <strong>⚠️ Note:</strong> Changing the spectrum or mode after fitting keeps the old result visible with a notice. Press Apply Fit again to recompute, or Clear Result to reset.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">5</span>
-                    <span class="step-title">Interpret results</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Plot:</strong> data, total fit (dashed red), components, baseline (dotted gray), residuals.</li>
-                        <li><strong>Component table:</strong> Center (± error), Height (± error), FWHM (± error), Area (± error), Sigma, Gamma, Lorentz_frac.</li>
-                        <li><strong>Quality metrics:</strong> reduced χ², χ², R², AIC, BIC, N points, varying parameters, DOF, fit range.</li>
-                        <li><strong>Fit log expander:</strong> full <code>lmfit</code> report (if Verbose enabled).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">6</span>
-                    <span class="step-title">Export</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>📥 Download Components (CSV)</strong> — full table with parameters and errors.</li>
-                        <li><strong>📥 Download Fit Plot (PNG, 600 dpi)</strong> — publication‑ready figure.</li>
-                    </ul>
-                    <div class="warning">
-                        <strong>⚠️ Requires:</strong> <code>lmfit</code> (<code>pip install lmfit</code>).
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 11 ==================== -->
-        <section class="section" id="section-peakanalysis">
-            <div class="section-header">
-                <span class="icon">🔍</span>
-                <h2>11. Advanced Peak Analysis</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Automatically detect and characterize peaks within a user‑selected X‑range across all selected spectra.
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Enable Peak Analysis</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Checkbox: <strong>Enable advanced peak analysis</strong>.</li>
-                        <li><strong>Peak width for area calculation</strong> — slider 5–100 points (default 20).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Select Analysis Range</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Left boundary</strong> and <strong>Right boundary</strong> sliders.</li>
-                        <li>Preview plot shows shaded analysis region.</li>
-                        <li><strong>🚀 Analyze</strong> — runs <code>analyze_peaks_manual_range</code> on all selected spectra within the range.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Review Results</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Table columns: Spectrum, Peak position, Intensity, Area, FWHM, <strong>Include</strong> (checkbox).</li>
-                        <li>4 metric cards: total peaks, unique spectra, average intensity, average FWHM.</li>
-                        <li>Edit the <strong>Include</strong> column to exclude peaks from visualization and correlation.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Export</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>📥 Download peak analysis as CSV</strong> — full table respecting Include state.</li>
-                        <li><strong>📥 Download Peak Visualization (PNG)</strong> — plot of spectra with annotated peaks.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 12 ==================== -->
-        <section class="section" id="section-correlation">
-            <div class="section-header">
-                <span class="icon">📈</span>
-                <h2>12. Parameter Correlation</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Correlate spectral features (Intensity, Area, Position, FWHM) with experimental parameters.
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Enable Correlation</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Checkbox: <strong>Enable correlation analysis</strong>.</li>
-                        <li>One <strong>number_input</strong> per spectrum (parameter value).</li>
-                        <li><strong>Parameter label</strong> text input (e.g., "Temperature (°C)").</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Run Peak Analysis First</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Requires <code>correlation_ready</code> and <code>correlation_peaks_df</code> — produced by Peak Analysis.</li>
-                        <li>Uses the most intense included peak per spectrum.</li>
-                        <li>Requires ≥3 spectra for meaningful statistics.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Interpret Results</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>4 metric cards: Pearson r for Intensity, Area, Position, FWHM.</li>
-                        <li>4 scatter plots with title showing r value.</li>
-                        <li>Correlation data table + <strong>📥 Download correlation data as CSV</strong>.</li>
-                        <li>Interpretation: |r| &gt; 0.7 strong, 0.4–0.7 moderate, &lt; 0.4 weak.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 13 ==================== -->
-        <section class="section" id="section-comparison">
-            <div class="section-header">
-                <span class="icon">🔀</span>
-                <h2>13. Compare Two Spectra</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Compare two spectra side‑by‑side with difference analysis and heatmap visualization.
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Select Spectra</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Reference Spectrum</strong> — baseline for comparison.</li>
-                        <li><strong>Sample Spectrum</strong> — spectrum to compare.</li>
-                        <li><strong>Swap direction</strong> — toggles Sample−Reference / Reference−Sample.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Configure Difference Plot</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Color palette</strong> — RdBu_r, coolwarm, seismic, PiYG, BrBG, RdYlBu, Spectral, viridis, plasma, magma.</li>
-                        <li><strong>Apply smoothing</strong> + <strong>Smoothing sigma</strong> (0.5–5.0).</li>
-                        <li><strong>Symmetric color scale</strong> checkbox.</li>
-                        <li><strong>Significance threshold</strong> (0–1).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Results &amp; Export</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>4 metric cards: Mean Difference, Max |Difference|, RMS Difference, Spectral Correlation.</li>
-                        <li>Two‑panel plot: overlaid spectra + color‑coded difference profile.</li>
-                        <li><strong>📥 Download Comparison Plot (PNG)</strong>.</li>
-                        <li><strong>📥 Export Difference Data (CSV)</strong> — columns: x, {name_a}_normalized, {name_b}_normalized, difference.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 14 ==================== -->
-        <section class="section" id="section-heatmap">
-            <div class="section-header">
-                <span class="icon">🔥</span>
-                <h2>14. Heatmap Generation</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Visualize spectral evolution as a function of a parameter (temperature, concentration, time, etc.).
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Assign Parameter Values</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Parameter type</strong> — Temperature (°C) / Concentration (x) / Custom.</li>
-                        <li><strong>Custom parameter label</strong> — shown when Custom is selected.</li>
-                        <li><strong>Assign as file name</strong> — auto extract numbers from filenames.</li>
-                        <li>One number input per spectrum.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Configure Heatmap Settings</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Interpolation</strong> — none, bilinear, bicubic, spline16, spline36, gaussian, lanczos.</li>
-                        <li><strong>Color palette</strong> — viridis, plasma, inferno, magma, cividis, Spectral_r, coolwarm, RdYlBu_r, jet, turbo.</li>
-                        <li><strong>🔄 Apply for heatmaps</strong> — prepares data and renders heatmaps.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">View Heatmaps</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Intensity Heatmap</strong> — auto log‑scale when range &gt; 100×.</li>
-                        <li><strong>Normalized Heatmap</strong> — always log‑scaled.</li>
-                        <li>Two download buttons: <strong>📥 Download Heatmap (Intensity)</strong> and <strong>📥 Download Heatmap (Normalized)</strong>.</li>
-                        <li>Parameter table below + caption with settings used.</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> Values assigned here can be reused automatically in the <strong>Publication Maps &amp; 2D-COS</strong> tab (Section 16).
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 15 ==================== -->
-        <section class="section" id="section-markers">
-            <div class="section-header">
-                <span class="icon">📏</span>
-                <h2>15. Spectral Markers</h2>
-                <span class="section-badge section-badge-optional">Optional</span>
-            </div>
-            <p class="section-description">
-                Add vertical lines and regions to mark specific spectral features.
-            </p>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Select plot for marker placement</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Radio: 1. Raw (No Offset), 2. Normalized (No Offset), 3. Raw (With Offset), 4. Normalized (With Offset).</li>
-                        <li>Selection is stored in <code>spectral_markers_selected_plot</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Add a Line Marker</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Line position</strong> slider (preview updates live).</li>
-                        <li><strong>Marker color</strong> — color picker.</li>
-                        <li><strong>Marker name</strong> — optional text.</li>
-                        <li><strong>➕ Add Line</strong> — adds a pending marker.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Expand to a Region</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Region half-width</strong> slider.</li>
-                        <li><strong>✅ Confirm Region</strong> — converts pending line to a region.</li>
-                        <li><strong>❌ Cancel Region</strong> — keeps it as a line.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Manage Markers</span>
-                    <span class="step-badge step-badge-optional">Optional</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Show X values on plot</strong> and <strong>Show preview line/region</strong> checkboxes.</li>
-                        <li>Table of confirmed markers with color swatch.</li>
-                        <li><strong>🗑️</strong> per marker — delete single.</li>
-                        <li><strong>🗑️ Clear All Markers</strong> — remove all.</li>
-                        <li><strong>📥 Download Plot with Markers (PNG, 600 dpi)</strong> — current plot.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 16 (NEW) ==================== -->
-        <section class="section" id="section-pubmaps">
-            <div class="section-header">
-                <span class="icon">🗺️</span>
-                <h2>16. Publication Maps, Ridgeline &amp; 2D-COS</h2>
-                <span class="section-badge section-badge-new">New</span>
-            </div>
-            <p class="section-description">
-                Journal-ready multi-panel visualizations for spectral series (temperature, concentration, pressure, time) with both <strong>PNG (600 dpi)</strong> and <strong>Vector SVG</strong> export.
-            </p>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Mode 1: Contour / ΔI-Map + Marginal Plots</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>A synchronized 3-panel composition labeled <strong>(a)</strong>, <strong>(b)</strong>, and <strong>(c)</strong>:</p>
-                    <ul>
-                        <li><strong>Panel (a) — Top Reference Spectra:</strong> Plots the first (blue) and last (red) spectra of the series so readers can immediately map contour features to actual peak shapes.</li>
-                        <li><strong>Panel (b) — Contour Map or Difference Map (ΔI):</strong> Uses filled contours (<code>contourf</code>) + optional isolines (<code>contour</code>) that scale crisply in vector SVG. Enable <strong>Difference map (ΔI = I − I₀)</strong> with a diverging colormap (<code>RdBu_r</code> / <code>coolwarm</code>) to subtract the initial spectrum:
-                            <ul>
-                                <li><strong>Red bands:</strong> growing peaks.</li>
-                                <li><strong>Blue bands:</strong> disappearing peaks.</li>
-                                <li><strong>Adjacent Blue–Red dipole pair:</strong> a peak shifting in wavenumber!</li>
-                            </ul>
-                        </li>
-                        <li><strong>Panel (c) — Right Parameter Slice:</strong> Extracts the vertical intensity profile I(parameter) at the wavenumber chosen by the <em>Vertical slice position</em> slider (marked by a dashed line across panels a and b).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Mode 2: Ridgeline (Joyplot) &amp; Color-Mapped Waterfall</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Ridgeline (Joyplot):</strong> Stacks spectra from back to front with an opaque occlusion fill, creating a clean 3D-like relief without perspective distortion or unreadable axes. Adjust <strong>Overlap factor</strong> (0.0–0.85) to control compactness.</li>
-                        <li><strong>Color-mapped Waterfall:</strong> Each spectrum in the stack is drawn as a gradient <code>LineCollection</code> where the line color itself encodes local intensity (combining the clarity of line plots with the visual impact of a heatmap).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card new">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Mode 3: 2D-COS (Synchronous Φ &amp; Asynchronous Ψ Maps)</span>
-                    <span class="step-badge step-badge-new">New</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p><strong>Two-Dimensional Correlation Spectroscopy (2D-COS, Noda's method)</strong> analyzes the <strong>entire selected series</strong> (requires ≥ 3 spectra sorted by perturbation parameter) to reveal which peaks change together and in what exact sequence.</p>
-                    <ul>
-                        <li><strong>What are ν₁ and ν₂?</strong> Both axes represent the same wavenumber scale (e.g., Raman shift, cm⁻¹). Every point (ν₁, ν₂) on the map compares the intensity variation at wavenumber ν₁ against wavenumber ν₂ across the entire series.</li>
-                        <li><strong>Top &amp; Left gray spectra:</strong> The <strong>mean spectrum</strong> of the series (subtracted from each spectrum to compute dynamic variations).</li>
-                        <li><strong>Synchronous Map (Φ, left):</strong>
-                            <ul>
-                                <li><em>Autopeaks (on the diagonal, ν₁ = ν₂):</em> Always positive (red); show which peaks change most strongly overall.</li>
-                                <li><em>Cross-peaks (off-diagonal, ν₁ ≠ ν₂):</em> <strong>Red (positive)</strong> = both peaks increase (or both decrease) together. <strong>Blue (negative)</strong> = one peak increases while the other decreases.</li>
-                            </ul>
-                        </li>
-                        <li><strong>Asynchronous Map (Ψ, right):</strong> Antisymmetric across the diagonal. Cross-peaks appear <strong>only</strong> when two bands change out of phase (at different rates or different stages of the perturbation).</li>
-                    </ul>
-
-                    <p><strong>📖 How to Read the Sequence of Events (Noda's Rules):</strong><br>
-                    Pick a cross-peak at coordinates (ν₁, ν₂) and compare its sign (color) in the Synchronous (Φ) and Asynchronous (Ψ) maps:</p>
-                    <div class="noda-box">
-                        <div class="noda-card same">
-                            <h5>🔴/🔴 or 🔵/🔵 Same Sign (Φ · Ψ &gt; 0)</h5>
-                            <p>The spectral change at <strong>ν₁</strong> occurs <strong>predominantly BEFORE</strong> the change at <strong>ν₂</strong>.</p>
-                        </div>
-                        <div class="noda-card diff">
-                            <h5>🔴/🔵 or 🔵/🔴 Opposite Sign (Φ · Ψ &lt; 0)</h5>
-                            <p>The spectral change at <strong>ν₂</strong> occurs <strong>predominantly BEFORE</strong> the change at <strong>ν₁</strong>.</p>
-                        </div>
-                    </div>
-
-                    <div class="warning">
-                        <strong>⚠️ Order is critical for 2D-COS:</strong> Spectra must be ordered strictly along the perturbation variable (e.g., 25 → 50 → 100 → 150). If filenames do not contain numbers, assign exact values in the <strong>Heatmaps</strong> tab first and uncheck <em>Extract parameter from filenames</em>.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 17 ==================== -->
-        <section class="section" id="section-3d">
-            <div class="section-header">
-                <span class="icon">🎲</span>
-                <h2>17. 3D Graphs</h2>
-                <span class="section-badge section-badge-advanced">Advanced</span>
-            </div>
-            <p class="section-description">
-                Three‑dimensional representation of spectral evolution as a function of a parameter. Both surface and line plots are available for raw and normalized data.
-            </p>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Enable 3D Graphs</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Checkbox: <strong>3D Graphs - Create 3D graphs</strong>.</li>
-                        <li>When disabled, the tab shows only an info banner.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Axis labels and parameter values</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>3 text inputs for X / Y / Z axis labels.</li>
-                        <li><strong>Extract numbers from filenames for Y-axis</strong> — auto assigns numeric Y values from file names.</li>
-                        <li>One number input per spectrum for Y value.</li>
-                        <li>Table of extracted values (if auto‑extract enabled).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Viewing angle</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Azimuth</strong> slider (-180 to 180).</li>
-                        <li><strong>Elevation</strong> slider (0–90).</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card advanced">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">4</span>
-                    <span class="step-title">Create Graphs and export</span>
-                    <span class="step-badge step-badge-advanced">Advanced</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>🚀 Create Graphs</strong> — prepares data, sorts by Y value, stores in session state.</li>
-                        <li>Four plots generated:</li>
-                        <ul>
-                            <li>3D Surface Plot (Original Intensity) + <strong>📥 Download</strong>.</li>
-                            <li>3D Surface Plot (Normalized Intensity) + <strong>📥 Download</strong>.</li>
-                            <li>3D Line Plot (Original Intensity) + <strong>📥 Download</strong>.</li>
-                            <li>3D Line Plot (Normalized Intensity) + <strong>📥 Download</strong>.</li>
-                        </ul>
-                        <li>Parameter table and caption with angle / colormap.</li>
-                    </ul>
-                    <div class="note">
-                        <strong>💡 Note:</strong> the colormap used by 3D surface plots is the last selected heatmap colormap.
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 18 ==================== -->
-        <section class="section" id="section-dataexport">
-            <div class="section-header">
-                <span class="icon">📤</span>
-                <h2>18. Data &amp; Vector Export</h2>
-                <span class="section-badge section-badge-required">Required</span>
-            </div>
-            <p class="section-description">
-                Export processed data for external analysis or publication. All exports include timestamps.
-            </p>
-
-            <div class="feature-grid">
-                <div class="feature-item">
-                    <div class="icon">📊</div>
-                    <h4>Raw Data (CSV)</h4>
-                    <p>Preprocessed X‑Y data for all spectra.</p>
-                </div>
-                <div class="feature-item">
-                    <div class="icon">📈</div>
-                    <h4>Normalized Data (CSV)</h4>
-                    <p>Normalized intensity values.</p>
-                </div>
-                <div class="feature-item">
-                    <div class="icon">📐</div>
-                    <h4>Vector SVG</h4>
-                    <p>Infinitely scalable vector graphics in Publication Maps &amp; 2D-COS.</p>
-                </div>
-                <div class="feature-item">
-                    <div class="icon">🖼️</div>
-                    <h4>Plots (PNG)</h4>
-                    <p>Publication‑ready raster images at 600 dpi.</p>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📤</span>
-                    <span class="step-title">Global export buttons</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>📥 Export Raw Data (CSV)</strong> — preprocessed x/y for all spectra, side by side.</li>
-                        <li><strong>📥 Export Normalized Data (CSV)</strong> — normalized x/y for all spectra.</li>
-                        <li><strong>📄 Export Session Info</strong> — TXT with: date, spectra list, normalization, x_ranges, offsets, fill, subtract_min, grid, line width, peak/correlation states, marker count, 3D state, gradient state, preprocessing summary, Voigt fit presence.</li>
-                    </ul>
-                    <div class="tip">
-                        <strong>💡 Tip:</strong> use Session Info for reproducibility — it fully describes the state that produced your plots.
-                    </div>
-                </div>
-            </div>
-
-            <div class="step-card required">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">📦</span>
-                    <span class="step-title">Per-tab exports</span>
-                    <span class="step-badge step-badge-required">Required</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Combined: 4 PNG (600 dpi, one per plot).</li>
-                        <li>Derivative Spectroscopy: PNG (600 dpi) + CSV (x, y, d1, d2).</li>
-                        <li>Peak Analysis: CSV + PNG.</li>
-                        <li>Voigt Fitting: CSV components + PNG fit plot (600 dpi).</li>
-                        <li>Correlation: CSV.</li>
-                        <li>Compare: PNG (600 dpi) + CSV difference data.</li>
-                        <li>Markers: PNG (600 dpi).</li>
-                        <li>3D: 4 PNG (600 dpi).</li>
-                        <li>Heatmaps: 2 PNG (600 dpi).</li>
-                        <li>Publication Maps &amp; 2D-COS: PNG (600 dpi) + Vector SVG for every mode.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 19 ==================== -->
-        <section class="section" id="section-requirements">
-            <div class="section-header">
-                <span class="icon">📦</span>
-                <h2>19. Requirements &amp; Installation</h2>
-                <span class="section-badge section-badge-info">Info</span>
-            </div>
-            <p class="section-description">
-                What the app needs to run, and what happens if some pieces are missing.
-            </p>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">1</span>
-                    <span class="step-title">Python dependencies</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Core:</strong> <code>streamlit</code>, <code>pandas</code>, <code>numpy</code>, <code>matplotlib</code>, <code>scipy</code>, <code>Pillow</code>.</li>
-                        <li><strong>Preprocessing:</strong> <code>pybaselines</code>.</li>
-                        <li><strong>Voigt Fitting:</strong> <code>lmfit</code>.</li>
-                        <li>Install missing: <code>pip install pybaselines lmfit</code>.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">2</span>
-                    <span class="step-title">Project files</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>logo.png</strong> — optional. If present, shown in header and embedded in this guide. If absent, replaced by 🔬 emoji.</li>
-                        <li><strong>instruction.html</strong> — optional. If present, downloadable via sidebar button. If absent, sidebar shows a warning.</li>
-                        <li><strong>{logo_base64}</strong> — placeholder replaced at runtime when instruction is served; do not remove.</li>
-                    </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">3</span>
-                    <span class="step-title">Runtime requirements</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li>Streamlit with <code>st.fragment</code>, <code>st.pills</code>, <code>st.data_editor</code> support (recent versions).</li>
-                        <li>Modern browser (Chrome/Edge/Firefox/Safari).</li>
-                        <li>RAM: ~200 MB for 10 spectra with 10k points each. Increases with preprocessing, 2D-COS, and heatmap series.</li>
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <!-- ==================== SECTION 20 ==================== -->
-        <section class="section" id="section-troubleshooting">
+        <!-- ==================== РАЗДЕЛ 11 ==================== -->
+        <section class="section" id="sec-trouble">
             <div class="section-header">
                 <span class="icon">🔧</span>
-                <h2>20. Session State &amp; Troubleshooting</h2>
-                <span class="section-badge section-badge-optional">Help</span>
-            </div>
-            <p class="section-description">
-                What survives a rerun, what resets, and how to solve common issues.
-            </p>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">🔄</span>
-                    <span class="step-title">Session state — what is preserved</span>
-                    <span class="step-badge step-badge-info">Info</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Preserved across reruns:</strong> uploaded file references, selected spectra, colors, preprocessing params, normalization, offsets, inset settings, plot settings, peak results, correlation params, compare selections, markers, 3D params, heatmap params, Voigt draft and result.</li>
-                        <li><strong>Reset by "🗑️ Remove all spectra":</strong> everything except <code>uploader_key</code>.</li>
-                        <li><strong>Reset by page refresh:</strong> only UI widget state that Streamlit does not persist by default; all <code>st.session_state</code> entries persist within the browser session.</li>
-                    </ul>
-                </div>
+                <h2>11. Частые проблемы и решения</h2>
+                <span class="section-badge badge-optional">Помощь</span>
             </div>
 
             <div class="step-card info">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">🧾</span>
-                    <span class="step-title">Common issues</span>
-                    <span class="step-badge step-badge-info">Info</span>
+                    <span class="step-title">Таблица типовых ситуаций</span>
+                    <span class="step-badge badge-info">FAQ</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <table class="troubleshoot-table">
                         <thead>
-                            <tr><th>Issue</th><th>Possible Cause</th><th>Solution</th></tr>
+                            <tr><th>Ситуация</th><th>Причина</th><th>Решение</th></tr>
                         </thead>
                         <tbody>
-                            <tr><td><strong>No spectra appear</strong></td><td>Files not selected or incorrectly formatted</td><td>Check 2‑column whitespace‑separated format. Ensure spectra are selected in sidebar.</td></tr>
-                            <tr><td><strong>Inset / Zoom-in is disabled</strong></td><td>2 or more custom X-ranges are active (True Broken Axis mode)</td><td>Switch to <em>Full range</em> or enter only 1 custom range to use Inset.</td></tr>
-                            <tr><td><strong>Derivative Raw &amp; Normalized look identical</strong></td><td>Linearity of differentiation + relative % peak threshold</td><td>Expected behavior; only the Y-axis scale differs.</td></tr>
-                            <tr><td><strong>2nd Derivative is very noisy</strong></td><td>SavGol window is too small</td><td>Increase <strong>Window length</strong> (15–25) or enable Denoise in Preprocessing.</td></tr>
-                            <tr><td><strong>2D-COS shows warning (&lt; 3 spectra)</strong></td><td>Fewer than 3 spectra selected</td><td>Select at least 3 spectra in the sidebar.</td></tr>
-                            <tr><td><strong>2D-COS Asynchronous map looks inverted/random</strong></td><td>Spectra are not ordered by perturbation value</td><td>Ensure filenames have numeric values or assign them in the <strong>Heatmaps</strong> tab and uncheck auto-extract.</td></tr>
-                            <tr><td><strong>Peak analysis finds no peaks</strong></td><td>Range too narrow or peaks below threshold</td><td>Widen the range or adjust peak width.</td></tr>
-                            <tr><td><strong>Heatmap shows no data</strong></td><td>Values not assigned or Apply not clicked</td><td>Assign parameter values and click <strong>Apply for heatmaps</strong>.</td></tr>
-                            <tr><td><strong>Normalized spectra look identical</strong></td><td>All spectra have same maximum</td><td>Use "Peak intensity (range)" or "Maximum rest intensity".</td></tr>
-                            <tr><td><strong>File uploader not clearing</strong></td><td>Session state not fully reset</td><td>Click <strong>🗑️ Remove all spectra</strong>.</td></tr>
-                            <tr><td><strong>Correlation shows NaN</strong></td><td>Insufficient points or no peaks included</td><td>Need ≥3 spectra with included peaks.</td></tr>
-                            <tr><td><strong>Markers not showing</strong></td><td>Show X values / Show preview disabled</td><td>Enable both in the Markers tab.</td></tr>
-                            <tr><td><strong>Plots not updating</strong></td><td>Browser cache</td><td>Refresh page (F5). Session state is preserved.</td></tr>
-                            <tr><td><strong>Baseline removes real peaks</strong></td><td>lambda too high or p too low</td><td>Lower lambda ×10 and/or increase p (try 1e-1). Use Raman preset. Enable "Show removed baseline".</td></tr>
-                            <tr><td><strong>Baseline leaves residual background</strong></td><td>lambda too low or p too high</td><td>Increase lambda ×10 and/or lower p (try 1e-3). Try Aggressive preset.</td></tr>
-                            <tr><td><strong>Denoise distorts peak shapes</strong></td><td>Window/sigma too large</td><td>Reduce window_length or sigma. Prefer SavGol polyorder 2–3, window 7–11.</td></tr>
-                            <tr><td><strong>Voigt fit finds too many components</strong></td><td>Min height too low or iterations too high</td><td>Increase Minimum peak height, reduce Max residual‑add iterations, or enable a baseline component.</td></tr>
-                            <tr><td><strong>Voigt fit finds too few components</strong></td><td>Threshold too high</td><td>Lower Peak detection threshold / Minimum peak height, increase Max iterations.</td></tr>
-                            <tr><td><strong>Voigt fit does not converge / very slow</strong></td><td>Too many peaks, noisy data, or too many points</td><td>Set Reduce data points factor (2–5), use <code>least_squares</code>, reduce Max iterations, or narrow the fit range.</td></tr>
-                            <tr><td><strong>ModuleNotFoundError: pybaselines / lmfit</strong></td><td>Dependencies not installed</td><td><code>pip install pybaselines lmfit</code> and restart Streamlit.</td></tr>
-                            <tr><td><strong>Voigt Fitting shows old result</strong></td><td>Result belongs to a different spectrum/mode</td><td>Click <strong>Clear Result</strong> or press <strong>Apply Fit</strong> again.</td></tr>
-                            <tr><td><strong>Sidebar parameter change is slow</strong></td><td>Baseline correction is heavy</td><td>Disable baseline temporarily, or switch to a lighter method (AsLS, airPLS).</td></tr>
-                            <tr><td><strong>Legend overlaps curves</strong></td><td>Small plot + many spectra</td><td>Increase <strong>Legend offset</strong> or reduce <strong>Legend font size</strong>.</td></tr>
-                            <tr><td><strong>Export CSV empty</strong></td><td>No spectra selected</td><td>Select at least one spectrum in the sidebar.</td></tr>
-                            <tr><td><strong>Logo/instruction missing</strong></td><td>Files not in root folder</td><td>Place <code>logo.png</code> and <code>instruction.html</code> next to the script.</td></tr>
+                            <tr>
+                                <td><strong>Правки из Proof View не попали в PDF</strong></td>
+                                <td>Правки остались в черновике</td>
+                                <td>Нажмите <strong>✅ Применить</strong> в правой панели вкладки 7 (или в сайдбаре) и пересоберите PDF.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Формулы MathType не распознались</strong></td>
+                                <td>Сложный бинарный объект или нет LibreOffice</td>
+                                <td>Откройте вкладку 5 — рядом с полем ввода показан оригинал-картинка из <code>.docx</code>. Введите LaTeX вручную или через MathLive.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Ссылка в References осталась без форматирования</strong></td>
+                                <td>Нет DOI или неполные метаданные в Crossref</td>
+                                <td>На вкладке 2 откройте «Проблемные ссылки», вставьте DOI вручную и нажмите <strong>🔄 Подтянуть из Crossref</strong>.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Ссылка в PDF выделена жёлтым</strong></td>
+                                <td>Источник ни разу не процитирован в тексте</td>
+                                <td>После согласования с авторами вставьте ссылку в нужный абзац (вкладка 7) и пересоберите PDF.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Таблица не помещается по ширине</strong></td>
+                                <td>Слишком много столбцов для книжной страницы</td>
+                                <td>На вкладке 5 уменьшите шрифт таблицы (<code>7.0 pt</code> / <code>6.5 pt</code>) или включите <strong>Альбомный формат</strong>.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Ошибка компиляции Typst (скобки/символы)</strong></td>
+                                <td>Неэкранированный спецсимвол в ручной правке</td>
+                                <td>Посмотрите блок «Диагностика ошибки компиляции Typst» на вкладке 8 — там указана точная строка и проблемный фрагмент.</td>
+                            </tr>
                         </tbody>
                     </table>
-                </div>
-            </div>
-
-            <div class="step-card optional">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">💡</span>
-                    <span class="step-title">General Tips</span>
-                    <span class="step-badge step-badge-optional">Help</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <ul>
-                        <li><strong>Start simple:</strong> 2–3 spectra to understand the workflow.</li>
-                        <li><strong>Preprocessing first:</strong> baseline correction before Derivative Spectroscopy, 2D-COS, and Voigt fitting.</li>
-                        <li><strong>Use 2nd Derivative before Voigt:</strong> identify hidden shoulders first, then fit Voigt components.</li>
-                        <li><strong>Naming conventions:</strong> numeric filenames enable auto‑extraction for Heatmaps, 3D, and Publication Maps / 2D-COS.</li>
-                        <li><strong>Save frequently:</strong> export CSV + Session Info + PNG/SVG.</li>
-                        <li><strong>Reset if stuck:</strong> <strong>🗑️ Remove all spectra</strong>.</li>
-                        <li><strong>Diagnose baseline:</strong> enable "Show removed baseline".</li>
-                        <li><strong>Use tooltips:</strong> hover sliders/inputs for inline help.</li>
-                        <li><strong>Keyboard:</strong> <span class="keyboard">Esc</span> collapses all open sections.</li>
-                    </ul>
+                    <div class="tip">
+                        <strong>⌨️ Горячая клавиша:</strong> нажмите <span class="keyboard">Esc</span>, чтобы быстро свернуть все открытые карточки инструкции.
+                    </div>
                 </div>
             </div>
         </section>
 
         <footer class="footer">
-            <p>
-                <span class="version">SpectrAnalys v2.2 · Complete Publication &amp; 2D-COS Edition</span>
-                &nbsp;·&nbsp; Advanced Spectroscopic Data Analysis Platform
-            </p>
-            <p class="copyright">
-                © 2026 SpectrAnalys | © developed by daM | All Rights Reserved
-            </p>
+            <p><span class="version">CTA Typesetter</span> · Chimica Techno Acta · Ural Federal University</p>
+            <p style="margin-top: 4px; font-size: 12px;">Интерактивное руководство пользователя · Автоматическая адаптация под цветовую тему номера</p>
         </footer>
 
     </div>
@@ -2601,7 +1267,6 @@
             const card = headerElement.closest('.step-card');
             const body = card.querySelector('.step-body');
             const toggle = card.querySelector('.step-toggle');
-
             if (body.classList.contains('open')) {
                 body.classList.remove('open');
                 toggle.classList.remove('open');
@@ -2613,19 +1278,6 @@
             }
         }
 
-        function toggleNested(nestedToggle) {
-            const body = nestedToggle.nextElementSibling;
-            const arrow = nestedToggle.querySelector('.nested-arrow');
-            if (!body) return;
-            if (body.classList.contains('open')) {
-                body.classList.remove('open');
-                if (arrow) { arrow.classList.remove('open'); arrow.textContent = '▼'; }
-            } else {
-                body.classList.add('open');
-                if (arrow) { arrow.classList.add('open'); arrow.textContent = '▲'; }
-            }
-        }
-
         function expandAll() {
             document.querySelectorAll('.step-card:not(.hidden-by-search)').forEach(card => {
                 const body = card.querySelector('.step-body');
@@ -2633,23 +1285,13 @@
                 if (body) body.classList.add('open');
                 if (toggle) { toggle.classList.add('open'); toggle.textContent = '▲'; }
             });
-            document.querySelectorAll('.nested-body').forEach(nb => nb.classList.add('open'));
         }
 
         function collapseAll() {
             document.querySelectorAll('.step-body.open').forEach(body => {
                 body.classList.remove('open');
-                const card = body.closest('.step-card');
-                const toggle = card.querySelector('.step-toggle');
+                const toggle = body.closest('.step-card')?.querySelector('.step-toggle');
                 if (toggle) { toggle.classList.remove('open'); toggle.textContent = '▼'; }
-            });
-            document.querySelectorAll('.nested-body.open').forEach(body => {
-                body.classList.remove('open');
-                const prev = body.previousElementSibling;
-                if (prev) {
-                    const arrow = prev.querySelector('.nested-arrow');
-                    if (arrow) { arrow.classList.remove('open'); arrow.textContent = '▼'; }
-                }
             });
         }
 
@@ -2685,48 +1327,34 @@
                     }
                 });
 
-                if (sectionHasMatch) {
-                    section.classList.remove('hidden-by-search');
-                } else {
-                    section.classList.add('hidden-by-search');
-                }
+                section.classList.toggle('hidden-by-search', !sectionHasMatch);
             });
 
-            countEl.textContent = query ? `${matchCount} found` : '';
+            countEl.textContent = query ? `Найдено: ${matchCount}` : '';
         }
 
         const backToTopBtn = document.getElementById('backToTop');
-
-        window.addEventListener('scroll', function() {
-            if (window.scrollY > 300) {
-                backToTopBtn.classList.add('visible');
-            } else {
-                backToTopBtn.classList.remove('visible');
-            }
+        window.addEventListener('scroll', () => {
+            backToTopBtn.classList.toggle('visible', window.scrollY > 300);
         });
-
-        backToTopBtn.addEventListener('click', function() {
+        backToTopBtn.addEventListener('click', () => {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         });
 
         document.querySelectorAll('a[href^="#"]').forEach(anchor => {
             anchor.addEventListener('click', function(e) {
                 e.preventDefault();
-                const targetId = this.getAttribute('href');
-                const targetElement = document.querySelector(targetId);
-                if (targetElement) {
-                    targetElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
             });
         });
 
-        document.addEventListener('DOMContentLoaded', function() {
-            const sections = document.querySelectorAll('.section');
-            sections.forEach(section => {
-                const firstStep = section.querySelector('.step-card');
-                if (firstStep) {
-                    const body = firstStep.querySelector('.step-body');
-                    const toggle = firstStep.querySelector('.step-toggle');
+        document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('.section').forEach(section => {
+                const firstCard = section.querySelector('.step-card');
+                if (firstCard) {
+                    const body = firstCard.querySelector('.step-body');
+                    const toggle = firstCard.querySelector('.step-toggle');
                     if (body && toggle) {
                         body.classList.add('open');
                         toggle.classList.add('open');
@@ -2736,10 +1364,8 @@
             });
         });
 
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                collapseAll();
-            }
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') collapseAll();
         });
     </script>
 
