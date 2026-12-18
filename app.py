@@ -2744,6 +2744,291 @@ def process_text_crossrefs(
     txt = re.sub(r"([ \t]*)\\\[((?:(?!\\\[|\\\]).)+)\\\]", repl_cit, txt)
     return txt
 
+def _parse_caption_panels_cta(caption_text: str) -> dict[str, str]:
+    panels: dict[str, str] = {"_all": caption_text}
+    matches = list(re.finditer(r"(?:(?<=^)|(?<=[\s:;.,–—]))\(([a-z])\)(?=\s)", caption_text))
+    if not matches:
+        return panels
+    panels["_pre"] = caption_text[: matches[0].start()]
+    for i, m in enumerate(matches):
+        letter = m.group(1)
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(caption_text)
+        panels[letter] = caption_text[start:end]
+    return panels
+
+
+def compute_cta_reference_renumber_plan(
+    blocks: list[dict],
+    figures: list[dict],
+    tables: list[dict],
+    schemes: list[dict] | None = None,
+) -> dict:
+    """
+    Строит карту перенумерации old_num -> new_num по порядку первого упоминания
+    (с учётом панелей Figure/Scheme и содержимого Table в точке первого упоминания).
+    Непроцитированные ссылки сохраняют свои текущие номера.
+    """
+    schemes = schemes or []
+    ref_blocks = [b for b in blocks if b.get("role") == "References"]
+    ref_count = len(ref_blocks)
+
+    fig_panels = {i + 1: _parse_caption_panels_cta(f.get("caption", "")) for i, f in enumerate(figures)}
+    sch_panels = {i + 1: _parse_caption_panels_cta(s.get("caption", "")) for i, s in enumerate(schemes)}
+
+    seen_order: list[int] = []
+    seen_set: set[int] = set()
+    scanned_panels: set[tuple[str, int, str]] = set()
+    scanned_tables: set[int] = set()
+
+    def register_text(text_str: str):
+        for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", str(text_str or "")):
+            for n in expand_num_list(m.group(1)):
+                if 1 <= n <= ref_count and n not in seen_set:
+                    seen_set.add(n)
+                    seen_order.append(n)
+
+    def scan_media_caption(kind: str, num: int, panel_letters: list[str]):
+        p_map = fig_panels if kind == "fig" else sch_panels
+        if num not in p_map:
+            return
+        pdict = p_map[num]
+        if not panel_letters:
+            if (kind, num, "_all") not in scanned_panels:
+                scanned_panels.add((kind, num, "_all"))
+                register_text(pdict["_all"])
+        else:
+            if "_pre" in pdict and (kind, num, "_pre") not in scanned_panels:
+                scanned_panels.add((kind, num, "_pre"))
+                register_text(pdict["_pre"])
+            for ltr in panel_letters:
+                if ltr in pdict and (kind, num, ltr) not in scanned_panels:
+                    scanned_panels.add((kind, num, ltr))
+                    register_text(pdict[ltr])
+
+    def scan_table(tn: int):
+        if tn in scanned_tables or not (1 <= tn <= len(tables)):
+            return
+        scanned_tables.add(tn)
+        tbl = tables[tn - 1]
+        register_text(tbl.get("caption", ""))
+        for row in (tbl.get("raw_rows") or tbl.get("rows") or []):
+            for cell in row:
+                register_text(str(cell))
+        register_text(tbl.get("footnote", ""))
+
+    fig_pat = re.compile(
+        r"\b(?:Figures?|Figs?\.)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?",
+        re.IGNORECASE,
+    )
+    sch_pat = re.compile(
+        r"\b(?:Schemes?|Схем[аы]?)\s+(\d+)(?:\s*\(([a-z](?:\s*[-–,]\s*[a-z])*)\)|([a-z](?:\s*[-–,]\s*[a-z])*))?",
+        re.IGNORECASE,
+    )
+    tbl_pat = re.compile(
+        r"\bTables?\s+(\d+(?:\s*(?:[-–—,]|\band\b)\s*\d+)*)\b",
+        re.IGNORECASE,
+    )
+
+    for b in blocks:
+        if b.get("role") not in ("Body text", "H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            continue
+        raw = b.get("raw_text", "")
+        events: list[tuple[int, str, object]] = []
+
+        for m in re.finditer(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", raw):
+            events.append((m.start(), "cit", m.group(1)))
+
+        for m in fig_pat.finditer(raw):
+            fn = int(m.group(1))
+            panel_spec = m.group(2) or m.group(3) or ""
+            events.append((m.start(), "fig", (fn, expand_letter_range(panel_spec))))
+
+        for m in sch_pat.finditer(raw):
+            sn = int(m.group(1))
+            panel_spec = m.group(2) or m.group(3) or ""
+            events.append((m.start(), "sch", (sn, expand_letter_range(panel_spec))))
+
+        for m in tbl_pat.finditer(raw):
+            spec = re.sub(r"\band\b", ",", m.group(1), flags=re.IGNORECASE)
+            events.append((m.start(), "tbl", expand_num_list(spec)))
+
+        events.sort(key=lambda x: x[0])
+        for _, etype, payload in events:
+            if etype == "cit":
+                for n in expand_num_list(str(payload)):
+                    if 1 <= n <= ref_count and n not in seen_set:
+                        seen_set.add(n)
+                        seen_order.append(n)
+            elif etype in ("fig", "sch"):
+                num, panels = payload
+                scan_media_caption(etype, num, panels)
+            elif etype == "tbl":
+                for tn in payload:
+                    scan_table(tn)
+
+        for fn_obj in b.get("footnotes", []):
+            register_text(fn_obj.get("typst_text", "").replace(r"\[", "[").replace(r"\]", "]"))
+
+    # Добираем не упомянутые в тексте рисунки, схемы и таблицы
+    for fn in sorted(fig_panels.keys()):
+        scan_media_caption("fig", fn, [])
+    for sn in sorted(sch_panels.keys()):
+        scan_media_caption("sch", sn, [])
+    for tn in range(1, len(tables) + 1):
+        scan_table(tn)
+
+    uncited = [i for i in range(1, ref_count + 1) if i not in seen_set]
+    uncited_set = set(uncited)
+    free_slots = [i for i in range(1, ref_count + 1) if i not in uncited_set]
+
+    old_to_new: dict[int, int] = {}
+    for u in uncited:
+        old_to_new[u] = u
+    for old_n, new_slot in zip(seen_order, free_slots):
+        old_to_new[old_n] = new_slot
+
+    moved_count = sum(1 for k, v in old_to_new.items() if k != v)
+    return {
+        "ref_count": ref_count,
+        "seen_order": seen_order,
+        "uncited": uncited,
+        "old_to_new": old_to_new,
+        "moved_count": moved_count,
+    }
+
+
+def _format_compressed_bracket_nums(nums: list[int]) -> str:
+    groups = compress_citations(nums)
+    parts = []
+    for a, b in groups:
+        if b - a >= 2:
+            parts.append(f"{a}–{b}")
+        elif b == a + 1:
+            parts.append(f"{a}, {b}")
+        else:
+            parts.append(str(a))
+    return ", ".join(parts)
+
+
+def _rewrite_citations_in_text(text: str, old_to_new: dict[int, int], is_typst: bool = False) -> str:
+    if not text or not old_to_new:
+        return text
+
+    def _map_nums(inner_nums_str: str) -> str | None:
+        old_nums = expand_num_list(inner_nums_str)
+        if not old_nums:
+            return None
+        mapped = [old_to_new.get(n, n) for n in old_nums]
+        return _format_compressed_bracket_nums(mapped)
+
+    if not is_typst:
+        def _repl_raw(m):
+            res = _map_nums(m.group(1))
+            return f"[{res}]" if res else m.group(0)
+
+        return re.sub(r"\[(\d+(?:\s*[-–—,]\s*\d+)*)\]", _repl_raw, text)
+
+    def _repl_typ(m):
+        inner = m.group(1)
+        if len(inner) > 400:
+            return m.group(0)
+        cleaned = inner
+        for _ in range(3):
+            cleaned = re.sub(r'#link\("[^"]*"\)\[([^\[\]]*)\]', r"\1", cleaned)
+            cleaned = re.sub(r"#(?:strong|emph)\[([^\[\]]*)\]", r"\1", cleaned)
+        cleaned = cleaned.strip()
+        if not re.fullmatch(r"\d+(?:\s*[-–—,]\s*\d+)*", cleaned):
+            return m.group(0)
+        res = _map_nums(cleaned)
+        return rf"\[{res}\]" if res else m.group(0)
+
+    return re.sub(r"\\\[((?:(?!\\\[|\\\]).)+)\\\]", _repl_typ, text)
+
+
+def apply_cta_reference_renumbering(
+    blocks: list[dict],
+    figures: list[dict],
+    tables: list[dict],
+    schemes: list[dict] | None = None,
+) -> dict:
+    """
+    Перезаписывает цитирования в parsed_blocks, рисунках, схемах и таблицах,
+    перестраивает блоки References и помечает непроцитированные флагом ref_uncited.
+    """
+    schemes = schemes or []
+    plan = compute_cta_reference_renumber_plan(blocks, figures, tables, schemes)
+    old_to_new = plan["old_to_new"]
+    uncited_set = set(plan["uncited"])
+
+    # 1. Перезапись цитирований в основном тексте, заголовках и сносках
+    for b in blocks:
+        if b.get("role") in ("Body text", "H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            b["raw_text"] = _rewrite_citations_in_text(b.get("raw_text", ""), old_to_new, is_typst=False)
+            b["typst_text"] = _rewrite_citations_in_text(b.get("typst_text", ""), old_to_new, is_typst=True)
+            for fn_obj in b.get("footnotes", []):
+                fn_obj["typst_text"] = _rewrite_citations_in_text(fn_obj.get("typst_text", ""), old_to_new, is_typst=True)
+
+    # 2. Перезапись цитирований в подписях рисунков и схем
+    for media_list in (figures, schemes):
+        for item in media_list:
+            if item.get("caption"):
+                new_cap = _rewrite_citations_in_text(item["caption"], old_to_new, is_typst=False)
+                item["caption"] = new_cap
+                if "_caption_raw_ref" in item:
+                    item["_caption_raw_ref"] = new_cap
+            if item.get("caption_typst"):
+                item["caption_typst"] = _rewrite_citations_in_text(item["caption_typst"], old_to_new, is_typst=True)
+
+    # 3. Перезапись цитирований в таблицах (подпись, ячейки, сноска)
+    for tbl in tables:
+        if tbl.get("caption"):
+            new_cap = _rewrite_citations_in_text(tbl["caption"], old_to_new, is_typst=False)
+            tbl["caption"] = new_cap
+            if "_caption_raw_ref" in tbl:
+                tbl["_caption_raw_ref"] = new_cap
+        if tbl.get("caption_typst"):
+            tbl["caption_typst"] = _rewrite_citations_in_text(tbl["caption_typst"], old_to_new, is_typst=True)
+        if tbl.get("footnote"):
+            new_fn = _rewrite_citations_in_text(tbl["footnote"], old_to_new, is_typst=False)
+            tbl["footnote"] = new_fn
+            if "_footnote_raw_ref" in tbl:
+                tbl["_footnote_raw_ref"] = new_fn
+        if tbl.get("footnote_typst"):
+            tbl["footnote_typst"] = _rewrite_citations_in_text(tbl["footnote_typst"], old_to_new, is_typst=True)
+        if tbl.get("raw_rows"):
+            tbl["raw_rows"] = [
+                [_rewrite_citations_in_text(str(c), old_to_new, is_typst=False) for c in row]
+                for row in tbl["raw_rows"]
+            ]
+        if tbl.get("rows"):
+            tbl["rows"] = [
+                [_rewrite_citations_in_text(str(c), old_to_new, is_typst=True) for c in row]
+                for row in tbl["rows"]
+            ]
+
+    # 4. Перестановка блоков References на новые места + пометка непроцитированных
+    ref_indices = [i for i, b in enumerate(blocks) if b.get("role") == "References"]
+    if ref_indices:
+        old_ref_blocks = [blocks[i] for i in ref_indices]
+        new_ref_blocks: list[dict | None] = [None] * len(old_ref_blocks)
+
+        for old_i, blk in enumerate(old_ref_blocks, start=1):
+            new_i = old_to_new.get(old_i, old_i)
+            blk_copy = copy.deepcopy(blk)
+            blk_copy["raw_text"] = re.sub(r"^\[\d+\]\s*", f"[{new_i}] ", blk_copy.get("raw_text", "").strip())
+            blk_copy["typst_text"] = re.sub(r"^\\\[\d+\\\]\s*", rf"\[{new_i}\] ", blk_copy.get("typst_text", "").strip())
+            blk_copy["ref_uncited"] = new_i in uncited_set
+            new_ref_blocks[new_i - 1] = blk_copy
+
+        for pos, new_blk in zip(ref_indices, new_ref_blocks):
+            if new_blk is not None:
+                new_blk["id"] = blocks[pos]["id"]
+                blocks[pos] = new_blk
+
+    return plan
+
+
 def run_document_diagnostics(
     blocks: list[dict],
     figures: list[dict],
@@ -2975,15 +3260,11 @@ def run_document_diagnostics(
         out_of_bounds = [n for n in seen_refs_set if n > ref_count]
         if out_of_bounds:
             issues.append(("error", f"Ссылки в тексте выходят за пределы списка References ({ref_count}): {sorted(out_of_bounds)}."))
-        max_seen = 0
-        out_of_order = []
-        for n in seen_refs_order:
-            if n > max_seen + 1:
-                out_of_order.append(n)
-            if n > max_seen:
-                max_seen = n
+        cited_sorted = sorted(seen_refs_order)
+        out_of_order = [n for n, exp in zip(seen_refs_order, cited_sorted) if n != exp]
         if out_of_order:
             issues.append(("warning", f"Нарушен последовательный порядок первого упоминания ссылок (скачок на): {out_of_order}."))
+
 
     ref_blocks_diag = [b for b in blocks if b.get("role") == "References"]
     for ref_i, b in enumerate(ref_blocks_diag, start=1):
@@ -4674,9 +4955,10 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
 
 def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     primary = theme["primary_color"]
-    refs = [b["typst_text"] for b in blocks if b["role"] == "References"]
-    if not refs:
+    ref_blocks = [b for b in blocks if b["role"] == "References"]
+    if not ref_blocks:
         return ""
+    refs = [b["typst_text"] for b in ref_blocks]
 
     ref_items_typst = []
     doi_tail_pattern = re.compile(
@@ -4705,8 +4987,10 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
             body = cleaned.rstrip(" .,;")
             formatted_ref = body if body.endswith(")") else f"{body}."
 
+        is_uncited = bool(ref_blocks[idx - 1].get("ref_uncited", False))
+        uncited_style = ', fill: rgb("#FEF08A"), inset: 3pt, radius: 2pt' if is_uncited else ""
         ref_items_typst.append(
-            f'[#block(width: 100%, above: 4.5pt, below: 4.5pt)[#grid(columns: (num_w, 1fr), column-gutter: 4pt, align: (right + top, left + top), [\\[{idx}\\]], [#par(justify: true, leading: 0.48em)[{formatted_ref}]])] <ref-{idx}>]'
+            f'[#block(width: 100%, above: 4.5pt, below: 4.5pt{uncited_style})[#grid(columns: (num_w, 1fr), column-gutter: 4pt, align: (right + top, left + top), [\\[{idx}\\]], [#par(justify: true, leading: 0.48em)[{formatted_ref}]])] <ref-{idx}>]'
         )
 
     items_array = ",\n    ".join(ref_items_typst)
@@ -7303,13 +7587,55 @@ def render_tab_preview_and_export():
 
     if st.session_state.diagnostics:
         st.subheader("Диагностика ссылок, рисунков, схем, таблиц и уравнений")
+        has_ref_order_issue = False
         for level, msg in st.session_state.diagnostics:
             if level == "error":
                 st.error(msg)
             elif level == "warning":
                 st.warning(msg)
+                if ("Нарушен последовательный порядок" in msg) or ("Не процитированы источники" in msg):
+                    has_ref_order_issue = True
             else:
                 st.success(msg)
+
+        if has_ref_order_issue:
+            auto_renum = st.checkbox(
+                "Автоматическая перенумерация ссылок по порядку упоминания (перезапишет блоки; непроцитированные останутся на местах с жёлтой подсветкой)",
+                key="tab8_auto_renum_refs",
+            )
+            if auto_renum:
+                preview_plan = compute_cta_reference_renumber_plan(
+                    st.session_state.parsed_blocks,
+                    st.session_state.figures,
+                    st.session_state.tables,
+                    schemes=st.session_state.schemes,
+                )
+                st.info(
+                    f"Будет перенумеровано ссылок: **{preview_plan['moved_count']}**. "
+                    + (
+                        f"Непроцитированные (останутся на своих номерах с подсветкой в PDF): **{preview_plan['uncited']}**."
+                        if preview_plan["uncited"]
+                        else "Непроцитированных ссылок нет."
+                    )
+                )
+                if st.button("🔄 Применить перенумерацию и пересобрать PDF", type="primary", key="tab8_apply_renum_btn"):
+                    st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                    apply_cta_reference_renumbering(
+                        st.session_state.parsed_blocks,
+                        st.session_state.figures,
+                        st.session_state.tables,
+                        schemes=st.session_state.schemes,
+                    )
+                    _bump_ui_generations(media=True)
+                    st.session_state.proof_changes = {}
+                    ok, msg = run_build_and_diagnostics()
+                    st.session_state.tab8_auto_renum_refs = False
+                    if ok:
+                        st.success("Ссылки перенумерованы, PDF пересобран.")
+                    else:
+                        st.error(msg)
+                    st.rerun()
+
 
     if st.session_state.get("typst_compile_error"):
         st.subheader("Диагностика ошибки компиляции Typst")
