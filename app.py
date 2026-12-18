@@ -4891,10 +4891,12 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         atoms.append(
             f'''block(width: 100%, above: 2pt, below: 10pt)[
   #set par(spacing: 5pt)
-  #align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[{title}]]
+  #show heading.where(level: 1): it => align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]]
+  #heading(level: 1, outlined: false, bookmarked: true)[{title}]
   #align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]
 ]'''
         )
+
 
     if not atoms:
         return ""
@@ -4995,11 +4997,10 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 
     items_array = ",\n    ".join(ref_items_typst)
     return f'''
-#v(0.3cm)
-#text(size: 11pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[References]
-#v(-0.2cm)
-#line(length: 100%, stroke: 1.4pt + rgb("{primary}"))
-#v(0.15cm)
+#v(0.1cm)
+#heading(level: 1, outlined: true, bookmarked: true)[References]
+#v(0.1cm)
+
 #context {{
   set text(size: 8pt, hyphenate: false)
   set par(justify: true, leading: 0.48em)
