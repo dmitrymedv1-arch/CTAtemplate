@@ -3377,15 +3377,16 @@ def render_typst_page_setup(
 
     bg_tint = theme.get("bg_tint_color", "#F7EFEF")
     if proof_mode:
-        aq_def = f'''#let aq_mark(body, comment) = body
-#let aq_mark_num(n, body) = {{
-  box(fill: rgb("{bg_tint}"), stroke: (bottom: 1.2pt + rgb("{primary}")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
-  super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("{bg_tint}"), stroke: 0.5pt + rgb("{primary}"), inset: (x: 2pt, y: 0.5pt), radius: 2pt)[#text(size: 6pt, fill: rgb("{primary}"), weight: "bold")[AQ#n]]]]
+        aq_def = '''#let aq_mark(body, comment) = body
+#let aq_mark_num(n, body) = {
+  box(fill: rgb("#FEF08A"), stroke: (bottom: 1.2pt + rgb("#DC2626")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
+  super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 2.5pt, y: 0.8pt), radius: 2pt)[#text(size: 6.5pt, fill: rgb("#DC2626"), weight: "bold")[AQ#n]]]]
   [#metadata(n) #label("aq-in-" + str(n))]
-}}
-#let aq_auto_badge(n) = super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("{bg_tint}"), stroke: 0.5pt + rgb("{primary}"), inset: (x: 2pt, y: 0.5pt), radius: 2pt)[#text(size: 6pt, fill: rgb("{primary}"), weight: "bold")[AQ#n]]]]
+}
+#let aq_auto_badge(n) = super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 2.5pt, y: 0.8pt), radius: 2pt)[#text(size: 6.5pt, fill: rgb("#DC2626"), weight: "bold")[AQ#n]]]]
 #let aq_authors_badge = [ #aq_auto_badge(1)]
 '''
+
         proof_hdr_tag = '  •  AUTHOR PROOF'
     else:
         aq_def = '#let aq_mark(body, comment) = body\n#let aq_mark_num(n, body) = body\n#let aq_auto_badge(n) = none\n#let aq_authors_badge = none\n'
