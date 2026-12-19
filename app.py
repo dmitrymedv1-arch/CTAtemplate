@@ -2444,7 +2444,14 @@ def format_citation_typst(nums: list[int], primary_color: str, valid_ref_count: 
 
 
 def extract_panels_from_caption(caption: str) -> set[str]:
-    return set(re.findall(r"\(([a-z])\)", caption))
+    panels: set[str] = set()
+    for m in re.finditer(
+        r"\(([a-z](?:\s*(?:[-–—,&]|\band\b)\s*[a-z])*)\)",
+        str(caption or ""),
+    ):
+        spec = re.sub(r"\band\b", ",", m.group(1))
+        panels.update(expand_letter_range(spec))
+    return panels
 
 
 def style_bold_primary(text: str, primary_color: str, label: str = "") -> str:
