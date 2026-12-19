@@ -4569,6 +4569,17 @@ def render_typst_body_and_headings(
         elif blk.get("role") in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)", "Equation"):
             prev_body_raw = ""
 
+    fig_item_pat = (
+        r"\d+(?:"
+        r"\s*\([a-zA-Z](?:\s*(?:[-–—,&]|\band\b)\s*[a-zA-Z])*\)"
+        r"|[a-zA-Z]\b(?:\s*[-–—]\s*[a-zA-Z]\b)?(?:\s*,\s*[a-zA-Z]\b(?:\s*[-–—]\s*[a-zA-Z]\b)?)*"
+        r")?"
+    )
+    fig_mention_re = re.compile(
+        rf"\b(?:Figures?|Figs?\.)\s+({fig_item_pat}(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*[-–—]\s*){fig_item_pat})*)",
+        re.IGNORECASE,
+    )
+
     if include_toc:
         toc_block = '''
 #heading(level: 1, outlined: false)[0. Contents]
@@ -4675,24 +4686,15 @@ def render_typst_body_and_headings(
                         else:
                             short_tbls_now.append(tn)
 
-            for m in re.finditer(
-                r"\b(?:Figures?|Figs?\.)\s+(\d+(?:\s*(?:[-–—,]|\band\b)\s*\d+)*)\b",
-                raw,
-                re.IGNORECASE,
-            ):
-                spec = re.sub(r"\band\b", ",", m.group(1), flags=re.IGNORECASE)
+            for m in fig_mention_re.finditer(raw):
+                spec = re.sub(r"\([^)]*\)", "", m.group(1))
+                spec = re.sub(
+                    r"(?<=\d)[a-zA-Z]+(?:\s*[-–—]\s*[a-zA-Z]+)?(?:\s*,\s*[a-zA-Z]+(?:\s*[-–—]\s*[a-zA-Z]+)?)*",
+                    "",
+                    spec,
+                )
+                spec = re.sub(r"\band\b", ",", spec, flags=re.IGNORECASE)
                 for fn in expand_num_list(spec):
-                    if fn in valid_figs and fn not in placed_figs:
-                        placed_figs.add(fn)
-                        figs_now.append(fn)
-
-            for m in re.finditer(
-                r"\b(?:Figures?|Figs?\.)\s+(\d+)\s*\(?[a-z](?:\s*[-–,]\s*[a-z])*\)?\s+and\s+(\d+)",
-                raw,
-                re.IGNORECASE,
-            ):
-                for grp in (m.group(1), m.group(2)):
-                    fn = int(grp)
                     if fn in valid_figs and fn not in placed_figs:
                         placed_figs.add(fn)
                         figs_now.append(fn)
