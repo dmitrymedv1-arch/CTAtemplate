@@ -17,6 +17,7 @@ import tempfile
 import qrcode
 import doi as cta_doi
 import docx
+import html_exporter
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 import typst
@@ -345,6 +346,8 @@ def init_session_state():
         st.session_state.pdf_bytes = None
     if "authors_print_pdf_bytes" not in st.session_state:
         st.session_state.authors_print_pdf_bytes = None
+    if "proof_pdf_bytes" not in st.session_state:
+        st.session_state.proof_pdf_bytes = None
     if "ap_cover_path" not in st.session_state:
         st.session_state.ap_cover_path = ""
     if "ap_issue_url" not in st.session_state:
@@ -3316,6 +3319,7 @@ def render_typst_page_setup(
     has_equations: bool = False,
     authors: list[dict] | None = None,
     front_matter: dict | None = None,
+    proof_mode: bool = False,
 ) -> str:
     primary = theme["primary_color"]
     hdr_col = theme.get("header_text_color", primary)
@@ -3364,15 +3368,35 @@ def render_typst_page_setup(
   #it
 ]'''
 
+    bg_tint = theme.get("bg_tint_color", "#F7EFEF")
+    if proof_mode:
+        aq_def = f'''#let aq_counter = counter("aq")
+#let aq_mark(body, comment) = {{
+  aq_counter.step()
+  context {{
+    let n = aq_counter.get().first()
+    box(fill: rgb("{bg_tint}"), stroke: (bottom: 1.2pt + rgb("{primary}")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
+    super[#link(label("aq-row-" + str(n)))[#text(size: 6.5pt, fill: rgb("{primary}"), weight: "bold")[[AQ#n]]]]
+    [#metadata(n) #label("aq-in-" + str(n))]
+  }}
+}}
+#set par.line(numbering: n => text(size: 6.5pt, fill: rgb("{hdr_col}"))[#n], number-clearance: 6pt)
+'''
+        proof_hdr_tag = f'  •  AUTHOR PROOF'
+    else:
+        aq_def = '#let aq_mark(body, comment) = body\n'
+        proof_hdr_tag = ''
+
     return f'''
-{mitex_import}{doc_meta_block}#show link: set text(fill: rgb("{hdr_col}"))
+{mitex_import}{doc_meta_block}{aq_def}#show link: set text(fill: rgb("{hdr_col}"))
+
 #set page(
   paper: "a4",
   margin: (top: 2.0cm, bottom: 1.9cm, left: 1.5cm, right: 1.5cm),
   header: context {{
     if counter(page).get().first() > 1 {{
       set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
-      grid(columns: (1fr, auto), align: (left, right), [{journal_line}], [{art_type}])
+      grid(columns: (1fr, auto), align: (left, right), [{journal_line}{proof_hdr_tag}], [{art_type}])
     }}
   }},
   footer: context {{
@@ -5059,8 +5083,192 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 }}
 '''
 
+def translate_diagnostic_to_en(msg: str) -> str:
+    """Переводит типовые сообщения run_document_diagnostics на академический английский для авторов."""
+    s = str(msg or "").strip()
 
-def build_typst_document(theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers, schemes=None) -> str:
+    m = re.match(r"^Не процитированы источники из списка References:\s*(.+)\.$", s)
+    if m:
+        return f"Reference(s) {m.group(1)} are listed in the References section but are not cited in the text. Please indicate where they should be cited or confirm their removal."
+
+    m = re.match(r"^Нарушен последовательный порядок первого упоминания ссылок \(скачок на\):\s*(.+)\.$", s)
+    if m:
+        return f"The sequential order of first citation is violated (jump at reference(s) {m.group(1)}). Please check the reference numbering."
+
+    m = re.match(r"^Ссылки в тексте выходят за пределы списка References \((\d+)\):\s*(.+)\.$", s)
+    if m:
+        return f"In-text citation(s) {m.group(2)} exceed the total number of references ({m.group(1)}). Please provide the missing reference(s) or correct the citation."
+
+    m = re.match(r"^(Figure|Scheme)\s+(\d+):\s+в тексте есть ссылка на панель \(([a-z])\), но в подписи она не найдена\.$", s)
+    if m:
+        return f"{m.group(1)} {m.group(2)}: panel ({m.group(3)}) is cited in the text, but its description is missing from the caption. Please update the caption."
+
+    m = re.match(r"^(Figure|Scheme|Table)\s+(\d+)\s+(?:добавлена?|есть в документе), но (?:ни разу )?не упомянут[ао]? в тексте\.$", s)
+    if m:
+        return f"{m.group(1)} {m.group(2)} is provided in the manuscript, but is not cited in the main text. Please indicate where it should be mentioned."
+
+    m = re.match(r"^В тексте есть ссылка на (Figure|Scheme|Table)\s+(\d+), но .+$", s)
+    if m:
+        return f"{m.group(1)} {m.group(2)} is cited in the text, but the corresponding file/table is missing. Please provide it."
+
+    m = re.match(r"^Упомянуто Equation \((.+)\), но уравнения с таким номером нет среди размеченных\.$", s)
+    if m:
+        return f"Equation ({m.group(1)}) is cited in the text, but no equation with this number was found. Please check equation numbering."
+
+    m = re.match(r"^Пропущены сопроводительные (рисунки|схемы|таблицы):\s*(.+)\.$", s)
+    if m:
+        return f"The sequential numbering of Supplementary items is interrupted (missing: {m.group(2)}). Please check the Supplementary citations."
+
+    m = re.match(r"^Reference \[(\d+)\]:\s+неполные метаданные \((.+)\), оставлен исходный текст.+$", s)
+    if m:
+        return f"Reference [{m.group(1)}]: incomplete bibliographic metadata ({m.group(2)}). Please provide full bibliographic details (or DOI)."
+
+    m = re.match(r"^Reference \[(\d+)\]:\s+DOI не найден.+$", s)
+    if m:
+        return f"Reference [{m.group(1)}]: DOI could not be verified automatically. Please check the bibliographic details and provide a valid DOI if available."
+
+    m = re.match(r"^Reference \[(\d+)\]:\s+дубликат ссылки \[(\d+)\]\.$", s)
+    if m:
+        return f"Reference [{m.group(1)}] appears to be a duplicate of Reference [{m.group(2)}]. Please check and confirm."
+
+    return s
+
+
+def extract_inline_aqs_from_typst(typst_source: str) -> list[dict]:
+    """Извлекает все ручные комментарии #aq_mark([фрагмент], "комментарий") в порядке их появления."""
+    found = []
+    pat = re.compile(r'#aq_mark\(\[([^\[\]]*)\],\s*"((?:\\.|[^"\\])*)"\);?')
+    for m in pat.finditer(typst_source):
+        snippet = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", m.group(1))
+        snippet = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snippet)
+        snippet = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snippet).strip()
+        comment = m.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
+        found.append({"snippet": snippet, "comment": comment})
+    return found
+
+
+def render_typst_proof_cover_sheet(
+    theme: dict,
+    meta: dict,
+    authors: list[dict],
+    inline_aqs: list[dict],
+    auto_queries: list[str],
+    general_notes: str = "",
+) -> str:
+    """Генерирует вводные страницы Author Proof с таблицей замечаний в 3 цветах темы."""
+    primary = theme["primary_color"]
+    hdr_col = theme.get("header_text_color", primary)
+    bg_tint = theme["bg_tint_color"]
+
+    logo_path = resolve_asset("assets/logo_cta.png", "assets/logo.png")
+    logo_el = (
+        f'#image("{logo_path}", height: 1.0cm)'
+        if logo_path
+        else f'#text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Chimica Techno Acta]'
+    )
+
+    title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
+    author_names = ", ".join(escape_typst(format_author_display_name(a)) for a in authors if format_author_display_name(a))
+    clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
+    today_str = escape_typst(format_display_date(datetime.date.today().isoformat()))
+
+    rows_typ = []
+    aq_idx = 1
+
+    # 1. Ручные замечания из текста (с динамической страницей и кликабельным переходом)
+    for item in inline_aqs:
+        snip_esc = escape_typst(item["snippet"][:110] + ("…" if len(item["snippet"]) > 110 else ""))
+        comm_esc = escape_typst(item["comment"])
+        rows_typ.append(
+            f'[#link(<aq-in-{aq_idx}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]] <aq-row-{aq_idx}>], '
+            f'[#context {{ let q = query(<aq-in-{aq_idx}>); if q.len() > 0 {{ "p. " + str(counter(page).at(q.first().location()).first()) }} else {{ "—" }} }}], '
+            f'[{comm_esc} \\ #text(size: 7.5pt, fill: rgb("#555555"))[#emph[Context: "{snip_esc}"]]], '
+            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Editor]]'
+        )
+        aq_idx += 1
+
+    # 2. Автоматические замечания из диагностики (на английском)
+    for q_txt in auto_queries:
+        if not str(q_txt).strip():
+            continue
+        rows_typ.append(
+            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]], '
+            f'[General], '
+            f'[{escape_typst(str(q_txt).strip())}], '
+            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Auto-check]]'
+        )
+        aq_idx += 1
+
+    # 3. Общие замечания редактора
+    for line in str(general_notes or "").splitlines():
+        if not line.strip():
+            continue
+        rows_typ.append(
+            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]], '
+            f'[General], '
+            f'[{escape_typst(line.strip())}], '
+            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Editor]]'
+        )
+        aq_idx += 1
+
+    if not rows_typ:
+        rows_typ.append(
+            '[—], [—], [No specific queries were raised. Please review the entire proof carefully for accuracy.], [Editor]'
+        )
+
+    table_rows_str = ",\n    ".join(rows_typ)
+
+    return f'''
+#page(
+  header: none,
+  footer: context {{
+    set text(size: 8pt, fill: rgb("{hdr_col}"))
+    align(center)[Author Proof Sheet — Page #counter(page).display("i")]
+  }},
+)[
+  #block(width: 100%, fill: rgb("{primary}"), inset: (x: 12pt, y: 8pt), radius: 4pt)[
+    #grid(
+      columns: (auto, 1fr),
+      align: (left + horizon, right + horizon),
+      [#box(fill: white, inset: 4pt, radius: 3pt)[{logo_el}]],
+      [#text(size: 13pt, weight: "bold", fill: white)[AUTHOR PROOF · FOR REVIEW ONLY] \\ #text(size: 8pt, fill: rgb("{bg_tint}"))[Please check all queries below and return your corrections with page and line numbers.]]
+    )
+  ]
+  #v(0.3cm)
+  #block(width: 100%, fill: rgb("{bg_tint}"), stroke: (left: 3pt + rgb("{primary}")), inset: 10pt, radius: (right: 4pt))[
+    #set par(justify: false, leading: 0.45em)
+    #text(size: 10.5pt, weight: "bold", fill: rgb("{primary}"))[{title_typ}] \\
+    #v(0.12cm)
+    #text(size: 8.5pt)[*Authors:* {author_names}] \\
+    #text(size: 8pt, fill: rgb("#444444"))[*DOI:* {escape_typst(clean_doi)}  •  *Proof generated:* {today_str}]
+  ]
+  #v(0.35cm)
+  #text(size: 11pt, weight: "bold", fill: rgb("{primary}"))[Author Queries (AQ)] <aq-table>
+  #v(-0.18cm)
+  #line(length: 100%, stroke: 1.2pt + rgb("{primary}"))
+  #v(0.15cm)
+  #set text(size: 8.5pt, hyphenate: false)
+  #set par(justify: false, leading: 0.45em)
+  #table(
+    columns: (1.4cm, 1.8cm, 1fr, 2.0cm),
+    align: left + top,
+    stroke: none,
+    fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else if calc.odd(y) {{ none }} else {{ rgb("#FAFAFA") }},
+    inset: (x: 5pt, y: 5pt),
+    table.hline(stroke: 1.2pt + rgb("{primary}")),
+    [*ID*], [*Location*], [*Query / Comment*], [*Source*],
+    table.hline(stroke: 0.8pt + rgb("{primary}")),
+    {table_rows_str},
+    table.hline(stroke: 1.2pt + rgb("{primary}")),
+  )
+]
+#counter(page).update(1)
+'''
+
+def build_typst_document(
+    theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers,
+    schemes=None, proof_mode: bool = False, proof_auto_queries: list[str] | None = None, proof_general_notes: str = "",
+) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
     os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
     qr_path = os.path.join(TEMP_ASSETS_DIR, "qr_current.png").replace("\\", "/")
@@ -5087,8 +5295,7 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
 
     affiliations_list = affiliations_df.to_dict(orient="records") if isinstance(affiliations_df, pd.DataFrame) else affiliations_df
 
-    parts = [
-        render_typst_page_setup(theme, meta, has_equations=has_eqs, authors=authors, front_matter=front_matter),
+    article_parts = [
         render_typst_page1_header(theme, meta),
         render_typst_badges_and_qr(meta, qr_path),
         render_typst_title_and_authors(theme, meta, authors, affiliations_list),
@@ -5104,6 +5311,20 @@ def build_typst_document(theme, meta, front_matter, authors, affiliations_df, bl
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
     ]
+
+    parts = [
+        render_typst_page_setup(
+            theme, meta, has_equations=has_eqs, authors=authors, front_matter=front_matter, proof_mode=proof_mode
+        )
+    ]
+    if proof_mode:
+        inline_aqs = extract_inline_aqs_from_typst("\n".join(article_parts))
+        parts.append(
+            render_typst_proof_cover_sheet(
+                theme, meta, authors, inline_aqs, proof_auto_queries or [], proof_general_notes
+            )
+        )
+    parts.extend(article_parts)
     raw_doc = "\n".join(parts)
     raw_doc = raw_doc.replace("\u200b", "").replace("\ufeff", "")
     return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
@@ -5659,6 +5880,11 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = str(typst_text)
     s = re.sub(r"@@INLINEMATH_(\d+)@@", lambda m: f"[[MATH_{int(m.group(1)) + 1}]]", s)
     s = re.sub(r"@@FOOTNOTE_(\d+)@@", lambda m: f"[[FN_{int(m.group(1)) + 1}]]", s)
+    s = re.sub(
+        r'#aq_mark\(\[([^\[\]]*)\],\s*"((?:\\.|[^"\\])*)"\);?',
+        lambda m: f"[[AQ: {typst_to_proof_markup(m.group(1))} | {m.group(2).replace(chr(92) + chr(34), chr(34))}]]",
+        s,
+    )
     s = re.sub(r'#sub\("([^"]*)"\);?', r"_{\1}", s)
     s = re.sub(r'#super\("([^"]*)"\);?', r"^{\1}", s)
     s = re.sub(r"#strong\[([^\[\]]*)\]", r"**\1**", s)
@@ -5718,6 +5944,14 @@ def proof_markup_to_typst(markup_text: str, _allow_lists: bool = True) -> str:
     s = str(markup_text)
     s = re.sub(r"\[\[MATH_(\d+)\]\]", lambda m: _stash(f"@@INLINEMATH_{int(m.group(1)) - 1}@@"), s)
     s = re.sub(r"\[\[FN_(\d+)\]\]", lambda m: _stash(f"@@FOOTNOTE_{int(m.group(1)) - 1}@@"), s)
+
+    def _repl_aq(m):
+        snip_typ = proof_markup_to_typst(m.group(1).strip(), _allow_lists=False)
+        comm_esc = m.group(2).strip().replace("\\", "\\\\").replace('"', '\\"')
+        return _stash(f'#aq_mark([{snip_typ}], "{comm_esc}");')
+
+    s = re.sub(r"\[\[AQ:\s*(.*?)\s*\|\s*(.*?)\s*\]\]", _repl_aq, s)
+
 
     def _repl_box(m):
         inner_typ = proof_markup_to_typst(m.group(1), _allow_lists=False)
@@ -5781,6 +6015,7 @@ def proof_markup_to_typst(markup_text: str, _allow_lists: bool = True) -> str:
 def proof_markup_to_raw(markup_text: str) -> str:
     """Очищает разметку корректора до обычного текста (для raw_text и диагностики)."""
     s = str(markup_text or "")
+    s = re.sub(r"\[\[AQ:\s*(.*?)\s*\|\s*.*?\s*\]\]", r"\1", s)
     s = re.sub(r"\[\[MATH_\d+\]\]|\[\[FN_\d+\]\]", "", s)
     s = re.sub(r"\{\{((?:[^{}]|\{[^{}]*\})+)\}\}", r"\1", s)
     s = re.sub(r"\[([^\[\]\n]+)\]\([^()\s\n]+\)", r"\1", s)
@@ -5799,6 +6034,11 @@ def proof_markup_to_html(markup_text: str) -> str:
     s = _html.escape(str(markup_text or ""))
     s = re.sub(r"\[\[MATH_(\d+)\]\]", r"<span style='background:#eef;padding:0 4px;border-radius:3px;font-family:monospace;font-size:0.85em;'>[Math \1]</span>", s)
     s = re.sub(r"\[\[FN_(\d+)\]\]", r"<sup style='color:#6B1D1D;'>[fn \1]</sup>", s)
+    s = re.sub(
+        r"\[\[AQ:\s*(.*?)\s*\|\s*(.*?)\s*\]\]",
+        r"<span style='background:#fef08a;padding:1px 4px;border-radius:3px;border-bottom:2px solid #b45309;' title='Author Query: \2'>\1<sup style='color:#9a3412;font-weight:700;margin-left:2px;'>[AQ]</sup></span>",
+        s,
+    )
     s = re.sub(
         r"\[([^\[\]\n]+)\]\(([^()\s\n]+)\)",
         r"<a href='\2' target='_blank' style='color:#8C4A4A;text-decoration:underline;'>\1</a>",
@@ -7305,6 +7545,7 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
               <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('^{{', '}}', '2')">X<sup>2</sup> Верхн.</button>
               <button class="pbtn" onmousedown="event.preventDefault(); wrapSel('{{{{', '}}}}', 'текст')">⛓️ Связать</button>
               <button class="pbtn" onmousedown="event.preventDefault(); wrapLink()">🔗 Ссылка</button>
+              <button class="pbtn" onmousedown="event.preventDefault(); wrapAQ()" style="border-color:#b45309;color:#9a3412;">💬 Комментарий (AQ)</button>
               <button class="pbtn" onmousedown="event.preventDefault(); formatList('bullet')">• Маркер</button>
               <button class="pbtn" onmousedown="event.preventDefault(); formatList('dash')">– Тире</button>
               <button class="pbtn" onmousedown="event.preventDefault(); formatList('num_plain')">1 Список</button>
@@ -7358,6 +7599,22 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
                 const newVal = val.substring(0, start) + inserted + val.substring(end);
                 const newPos = start + inserted.length;
                 _applyTaValue(ta, newVal, newPos);
+              }}
+
+              function wrapAQ() {{
+                const pDoc = window.parent.document;
+                const ta = pDoc.querySelector('textarea[aria-label="{aria_id}"]');
+                if (!ta) return;
+                const start = ta.selectionStart;
+                const end = ta.selectionEnd;
+                const val = ta.value;
+                const selected = val.substring(start, end) || 'selected text';
+                const comment = window.parent.prompt('Author Query (in English):', 'Please clarify this statement.');
+                if (!comment || !comment.trim()) return;
+                const cleanComment = comment.trim().replace(/\|/g, '/').replace(/\]\]/g, ')');
+                const inserted = '[[AQ: ' + selected + ' | ' + cleanComment + ']]';
+                const newVal = val.substring(0, start) + inserted + val.substring(end);
+                _applyTaValue(ta, newVal, start + inserted.length);
               }}
 
               function formatList(kind) {{
@@ -7700,14 +7957,108 @@ def render_tab_preview_and_export():
         st.code(st.session_state.typst_compile_error, language="text")
 
     if st.session_state.pdf_bytes:
-        st.download_button(
+        dl_col1, dl_col2 = st.columns(2)
+        dl_col1.download_button(
             f"📄 Скачать готовый PDF ({get_pdf_filename()})",
             data=st.session_state.pdf_bytes,
             file_name=get_pdf_filename(),
             mime="application/pdf",
             type="primary",
+            use_container_width=True,
             key="tab7_download_pdf",
         )
+        ojs_html_zip = html_exporter.build_ojs_html_zip(
+            st.session_state.theme,
+            st.session_state.meta,
+            st.session_state.front_matter,
+            st.session_state.authors,
+            st.session_state.affiliations_df,
+            st.session_state.parsed_blocks,
+            st.session_state.figures,
+            st.session_state.tables,
+            st.session_state.disclaimers,
+            schemes=st.session_state.schemes,
+        )
+        ojs_zip_name = f"CTA_{st.session_state.meta.get('year', '2026')}_{st.session_state.meta.get('issue', 'article')}_OJS_HTML.zip"
+        dl_col2.download_button(
+            f"🌐 Скачать HTML для OJS (.zip)",
+            data=ojs_html_zip,
+            file_name=ojs_zip_name,
+            mime="application/zip",
+            use_container_width=True,
+            key="tab7_download_ojs_html",
+        )
+
+        st.divider()
+        make_proof = st.checkbox(
+            "Собрать Author Proof PDF (гранка для авторов с листом замечаний AQ и нумерацией строк)",
+            value=False,
+            key="tab8_make_proof",
+        )
+        if make_proof:
+            auto_en_list = [
+                translate_diagnostic_to_en(m)
+                for lvl, m in st.session_state.diagnostics
+                if lvl in ("error", "warning")
+            ]
+            selected_auto_q = []
+            if auto_en_list:
+                st.caption("Автоматические замечания (переведены на английский — снимите галочку с лишних):")
+                for idx_q, q_en in enumerate(auto_en_list):
+                    c_chk, c_txt = st.columns([0.4, 9.6])
+                    use_q = c_chk.checkbox("", value=True, key=f"aq_auto_use_{idx_q}", label_visibility="collapsed")
+                    edited_q = c_txt.text_input(
+                        f"Auto AQ {idx_q + 1}",
+                        value=q_en,
+                        key=f"aq_auto_txt_{idx_q}",
+                        label_visibility="collapsed",
+                    )
+                    if use_q and edited_q.strip():
+                        selected_auto_q.append(edited_q.strip())
+
+            inline_cnt = len(extract_inline_aqs_from_typst(st.session_state.typst_source or ""))
+            st.caption(f"Ручных комментариев `[AQ]` из Proof View (вкладка 7): **{inline_cnt}**.")
+
+            general_aq = st.text_area(
+                "Общие замечания авторам (по одному на строку, на английском)",
+                value="Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.",
+                height=80,
+                key="tab8_general_aq",
+            )
+
+            if st.button("📋 Собрать Author Proof PDF", type="primary", key="tab8_build_proof_btn"):
+                try:
+                    proof_typ = build_typst_document(
+                        st.session_state.theme,
+                        st.session_state.meta,
+                        st.session_state.front_matter,
+                        st.session_state.authors,
+                        st.session_state.affiliations_df,
+                        st.session_state.parsed_blocks,
+                        st.session_state.figures,
+                        st.session_state.tables,
+                        st.session_state.disclaimers,
+                        schemes=st.session_state.schemes,
+                        proof_mode=True,
+                        proof_auto_queries=selected_auto_q,
+                        proof_general_notes=general_aq,
+                    )
+                    st.session_state.proof_pdf_bytes = compile_typst_to_pdf(proof_typ)
+                    st.success("Author Proof PDF успешно собран!")
+                except Exception as e:
+                    st.error(f"Ошибка сборки Author Proof PDF: {e}")
+
+            if st.session_state.get("proof_pdf_bytes"):
+                base_t = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
+                proof_fname = f"{base_t}_AUTHOR_PROOF.pdf"
+                st.download_button(
+                    f"📥 Скачать Author Proof PDF ({proof_fname})",
+                    data=st.session_state.proof_pdf_bytes,
+                    file_name=proof_fname,
+                    mime="application/pdf",
+                    key="tab8_download_proof",
+                )
+
 
         st.divider()
         make_ap = st.checkbox(
