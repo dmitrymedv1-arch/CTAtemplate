@@ -3377,22 +3377,20 @@ def render_typst_page_setup(
 
     bg_tint = theme.get("bg_tint_color", "#F7EFEF")
     if proof_mode:
-        aq_def = f'''#let aq_counter = counter("aq")
-#let aq_mark(body, comment) = {{
-  aq_counter.step()
-  context {{
-    let n = aq_counter.get().first()
-    box(fill: rgb("{bg_tint}"), stroke: (bottom: 1.2pt + rgb("{primary}")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
-    super[#link(label("aq-row-" + str(n)))[#text(size: 6.5pt, fill: rgb("{primary}"), weight: "bold")[#"["AQ#n#"]"]]]
-    [#metadata(n) #label("aq-in-" + str(n))]
-  }}
+        aq_def = f'''#let aq_mark(body, comment) = body
+#let aq_mark_num(n, body) = {{
+  box(fill: rgb("{bg_tint}"), stroke: (bottom: 1.2pt + rgb("{primary}")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
+  super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("{bg_tint}"), stroke: 0.5pt + rgb("{primary}"), inset: (x: 2pt, y: 0.5pt), radius: 2pt)[#text(size: 6pt, fill: rgb("{primary}"), weight: "bold")[AQ#n]]]]
+  [#metadata(n) #label("aq-in-" + str(n))]
 }}
 #let aq_auto_badge(n) = super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("{bg_tint}"), stroke: 0.5pt + rgb("{primary}"), inset: (x: 2pt, y: 0.5pt), radius: 2pt)[#text(size: 6pt, fill: rgb("{primary}"), weight: "bold")[AQ#n]]]]
+#let aq_authors_badge = [ #aq_auto_badge(1)]
 '''
-        proof_hdr_tag = f'  •  AUTHOR PROOF'
+        proof_hdr_tag = '  •  AUTHOR PROOF'
     else:
-        aq_def = '#let aq_mark(body, comment) = body\n#let aq_auto_badge(n) = none\n'
+        aq_def = '#let aq_mark(body, comment) = body\n#let aq_mark_num(n, body) = body\n#let aq_auto_badge(n) = none\n#let aq_authors_badge = none\n'
         proof_hdr_tag = ''
+
 
     return f'''
 {mitex_import}{doc_meta_block}{aq_def}#show link: set text(fill: rgb("{hdr_col}"))
@@ -3629,8 +3627,9 @@ def render_typst_title_and_authors(theme: dict, meta: dict, authors: list[dict],
     return f'''
 #par(justify: false)[#text(size: 17pt, weight: "bold", fill: rgb("{primary}"))[{title}]]
 #v(0.2cm)
-#par(justify: false)[#text(size: 10pt)[{" ".join(author_chunks)}]]
+#par(justify: false)[#text(size: 10pt)[{" ".join(author_chunks)}#aq_authors_badge]] <aq-authors>
 #v(0.15cm)
+
 #text(size: 8pt)[
 {" \\\n".join(aff_lines)}
 ]
@@ -5205,78 +5204,226 @@ def parse_diagnostic_for_aq(msg: str) -> dict:
     return {"text": s, "location": "General", "target_type": "general", "target_val": ""}
 
 
-def extract_inline_aqs_from_typst(typst_source: str) -> list[dict]:
-    """Извлекает все ручные комментарии #aq_mark([фрагмент], "комментарий") в порядке их появления."""
+_AQ_MARK_RE = re.compile(r'#aq_mark\(\[(.*?)\],\s*"((?:\\.|[^"\\])*)"\);?', re.DOTALL)
+
+
+def collect_manual_aqs_from_session() -> list[dict]:
+    """Собирает все ручные комментарии #aq_mark напрямую из session_state (сразу после 'Применить' на вкладке 7)."""
+    sources: list[tuple[str, str]] = []
+    m = st.session_state.meta
+    sources.append(("Title", str(m.get("title_typst", ""))))
+    fm = st.session_state.front_matter
+    for k, lbl in (("abstract", "Abstract"), ("keywords", "Keywords"), ("funding", "Funding")):
+        sources.append((lbl, str(fm.get(f"{k}_typst", ""))))
+    for i, t in enumerate(fm.get("key_findings_typst", [])):
+        sources.append((f"Key finding {i + 1}", str(t)))
+    for b in st.session_state.parsed_blocks:
+        sources.append((f"{b.get('role', 'Block')} #{b.get('id', '')}", str(b.get("typst_text", ""))))
+    for i, f in enumerate(st.session_state.figures):
+        sources.append((f"Fig. {i + 1}", str(f.get("caption_typst", ""))))
+    for i, s in enumerate(st.session_state.schemes):
+        sources.append((f"Scheme {i + 1}", str(s.get("caption_typst", ""))))
+    for i, t in enumerate(st.session_state.tables):
+        sources.append((f"Table {i + 1}", str(t.get("caption_typst", ""))))
+        sources.append((f"Table {i + 1} fn", str(t.get("footnote_typst", ""))))
+        for row in t.get("rows", []):
+            for cell in row:
+                sources.append((f"Table {i + 1}", str(cell)))
+    d = st.session_state.disclaimers
+    for k in ("supplementary", "data_availability", "acknowledgments", "conflict_of_interest", "additional_info"):
+        sources.append((k, str(d.get(f"{k}_typst", ""))))
+
     found = []
-    pat = re.compile(r'#aq_mark\(\[([^\[\]]*)\],\s*"((?:\\.|[^"\\])*)"\);?')
-    for m in pat.finditer(typst_source):
-        snippet = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", m.group(1))
-        snippet = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snippet)
-        snippet = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snippet).strip()
-        comment = m.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
-        found.append({"snippet": snippet, "comment": comment})
+    for loc_hint, txt in sources:
+        if "#aq_mark(" not in txt:
+            continue
+        for match in _AQ_MARK_RE.finditer(txt):
+            snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", match.group(1))
+            snip = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snip)
+            snip = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snip).strip()
+            comm = match.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
+            found.append({"location": loc_hint, "snippet": snip, "comment": comm})
     return found
 
-def inject_auto_aq_markers_in_article(article_typ: str, auto_queries: list[dict], start_aq_num: int) -> tuple[str, list[dict]]:
-    """
-    Вставляет видимые бейджи [AQ#] и якоря прямо в текст/подписи/ссылки статьи
-    для автоматических замечаний, чтобы из таблицы Author Queries работали кликабельные ссылки.
-    """
-    enriched = []
-    cur_typ = article_typ
 
-    for offset, q in enumerate(auto_queries):
-        aq_num = start_aq_num + offset
-        q_copy = dict(q)
-        q_copy["aq_num"] = aq_num
-        t_type = q_copy.get("target_type", "general")
-        t_val = str(q_copy.get("target_val", "")).strip()
+def build_unified_ordered_aqs(
+    article_typ: str,
+    auto_queries: list[dict],
+    general_notes: str = "",
+) -> tuple[str, list[dict]]:
+    """
+    Собирает все замечания в строгом порядке чтения статьи:
+    - AQ1: обязательная проверка авторов/аффилиаций/ORCID (у строки авторов на стр. 1);
+    - AQ2..AQN: ручные #aq_mark и автоматические проверки, отсортированные по позиции в статье;
+    - в конце: общие замечания без привязки к конкретному месту.
+    """
+    unified: list[dict] = []
+
+    # 1. Обязательное AQ1 — прикреплено к строке авторов на стр. 1
+    unified.append({
+        "aq_num": 1,
+        "kind": "mandatory_authors",
+        "location": "Authors (p. 1)",
+        "anchor": "aq-authors",
+        "text": "Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.",
+        "snippet": "",
+    })
+
+    # 2. Собираем события с их точными координатами в article_typ
+    events: list[dict] = []
+
+    for m in _AQ_MARK_RE.finditer(article_typ):
+        snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", m.group(1))
+        snip = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snip)
+        snip = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snip).strip()
+        comm = m.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
+        events.append({
+            "pos": m.start(),
+            "end": m.end(),
+            "kind": "manual",
+            "body_raw": m.group(1),
+            "snippet": snip,
+            "text": comm,
+        })
+
+    unlocated_auto: list[dict] = []
+    for q in auto_queries:
+        q_txt = str(q.get("text", "")).strip()
+        if not q_txt:
+            continue
+        t_type = q.get("target_type", "general")
+        t_val = str(q.get("target_val", "")).strip()
+        found_pos = None
+        insert_pos = None
         anchor = ""
 
         if t_type == "cit_jump" and t_val:
-            # Ищем первое упоминание проблемной ссылки в основном тексте (до References)
-            pat = re.compile(rf"(#link\(<ref-{re.escape(t_val)}>\)\[[^\]]*\])")
-            m = pat.search(cur_typ)
+            m = re.search(rf"(#link\(<ref-{re.escape(t_val)}>\)\[[^\]]*\])", article_typ)
             if m:
-                anchor = f"aq-auto-{aq_num}"
-                badge = f'#aq_auto_badge({aq_num});[#metadata({aq_num}) <{anchor}>]'
-                cur_typ = cur_typ[: m.end()] + badge + cur_typ[m.end() :]
+                found_pos = m.start()
+                insert_pos = m.end()
         elif t_type == "fig" and t_val:
-            anchor = f"fig-{t_val}"
             marker = f"[Figure {t_val} •]"
-            if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
+            idx = article_typ.find(marker)
+            if idx != -1:
+                found_pos = idx
+                insert_pos = idx + len(marker)
+                anchor = f"fig-{t_val}"
         elif t_type == "sch" and t_val:
-            anchor = f"sch-{t_val}"
             marker = f"[Scheme {t_val} •]"
-            if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
+            idx = article_typ.find(marker)
+            if idx != -1:
+                found_pos = idx
+                insert_pos = idx + len(marker)
+                anchor = f"sch-{t_val}"
         elif t_type == "tbl" and t_val:
-            anchor = f"tbl-{t_val}"
             marker = f"[Table {t_val} •]"
-            if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
+            idx = article_typ.find(marker)
+            if idx != -1:
+                found_pos = idx
+                insert_pos = idx + len(marker)
+                anchor = f"tbl-{t_val}"
         elif t_type == "ref" and t_val:
-            anchor = f"ref-{t_val}"
             marker = f"] <ref-{t_val}>"
-            if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f" #aq_auto_badge({aq_num})]{marker[1:]}", 1)
+            idx = article_typ.find(marker)
+            if idx != -1:
+                found_pos = idx
+                insert_pos = idx
+                anchor = f"ref-{t_val}"
 
-        q_copy["anchor"] = anchor
-        enriched.append(q_copy)
+        if found_pos is not None:
+            events.append({
+                "pos": found_pos,
+                "insert_pos": insert_pos,
+                "kind": "auto",
+                "target_type": t_type,
+                "location": q.get("location", "General"),
+                "anchor": anchor,
+                "text": q_txt,
+            })
+        else:
+            unlocated_auto.append(q)
 
-    return cur_typ, enriched
+    # 3. Сортируем все локализованные замечания строго по порядку чтения статьи
+    events.sort(key=lambda e: e["pos"])
 
+    # Присваиваем сквозные номера AQ2, AQ3, ...
+    for offset, ev in enumerate(events, start=2):
+        ev["aq_num"] = offset
+        if ev["kind"] == "manual":
+            ev["anchor"] = f"aq-in-{offset}"
+            unified.append({
+                "aq_num": offset,
+                "kind": "manual",
+                "location": "dynamic_page",
+                "anchor": f"aq-in-{offset}",
+                "text": ev["text"],
+                "snippet": ev["snippet"],
+            })
+        else:
+            if ev["target_type"] == "cit_jump":
+                ev["anchor"] = f"aq-auto-{offset}"
+            unified.append({
+                "aq_num": offset,
+                "kind": "auto",
+                "location": ev["location"],
+                "anchor": ev["anchor"],
+                "text": ev["text"],
+                "snippet": "",
+            })
+
+    # 4. Применяем вставки в article_typ с конца к началу (чтобы не сбить индексы)
+    cur_typ = article_typ
+    for ev in sorted(events, key=lambda e: e["pos"], reverse=True):
+        n = ev["aq_num"]
+        if ev["kind"] == "manual":
+            repl = f'#aq_mark_num({n}, [{ev["body_raw"]}]);'
+            cur_typ = cur_typ[: ev["pos"]] + repl + cur_typ[ev["end"] :]
+        else:
+            ins = ev["insert_pos"]
+            if ev["target_type"] == "cit_jump":
+                badge = f'#aq_auto_badge({n});[#metadata({n}) <aq-auto-{n}>]'
+            elif ev["target_type"] == "ref":
+                badge = f' #aq_auto_badge({n});'
+            else:
+                badge = f'#aq_auto_badge({n});'
+            cur_typ = cur_typ[:ins] + badge + cur_typ[ins:]
+
+    # 5. Добавляем нелокализованные авто-замечания и дополнительные общие заметки в конец
+    next_n = len(unified) + 1
+    for q in unlocated_auto:
+        unified.append({
+            "aq_num": next_n,
+            "kind": "auto",
+            "location": q.get("location", "General"),
+            "anchor": "",
+            "text": str(q.get("text", "")).strip(),
+            "snippet": "",
+        })
+        next_n += 1
+
+    for line in str(general_notes or "").splitlines():
+        if not line.strip():
+            continue
+        unified.append({
+            "aq_num": next_n,
+            "kind": "general",
+            "location": "General",
+            "anchor": "",
+            "text": line.strip(),
+            "snippet": "",
+        })
+        next_n += 1
+
+    return cur_typ, unified
 
 def render_typst_proof_cover_sheet(
     theme: dict,
     meta: dict,
     authors: list[dict],
-    inline_aqs: list[dict],
-    auto_queries: list[str],
-    general_notes: str = "",
+    unified_aqs: list[dict],
 ) -> str:
-    """Генерирует вводные страницы Author Proof с таблицей замечаний в 3 цветах темы."""
+    """Генерирует вводные страницы Author Proof с единой сквозной нумерацией AQ в порядке чтения."""
     primary = theme["primary_color"]
     hdr_col = theme.get("header_text_color", primary)
     bg_tint = theme["bg_tint_color"]
@@ -5289,59 +5436,48 @@ def render_typst_proof_cover_sheet(
     )
 
     title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
-    author_names = ", ".join(escape_typst(format_author_display_name(a)) for a in authors if format_author_display_name(a))
+    author_names = ", ".join(
+        escape_typst(format_author_display_name(a))
+        for a in authors
+        if format_author_display_name(a)
+    )
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
     today_str = escape_typst(format_display_date(datetime.date.today().isoformat()))
 
-    rows_typ = []
-    aq_idx = 1
-
     resp_box = (
-        f'#box(width: 100%, height: 1.35cm, stroke: 0.5pt + rgb("#CCCCCC"), radius: 3pt, inset: 4pt)['
-        f'#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))'
-        f'#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))]'
+        '#box(width: 100%, height: 1.35cm, stroke: 0.5pt + rgb("#CCCCCC"), radius: 3pt, inset: 4pt)['
+        '#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))'
+        '#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))]'
     )
 
-    # 1. Ручные замечания из текста (с динамической страницей и кликабельным переходом)
-    for item in inline_aqs:
-        snip_esc = escape_typst(item["snippet"][:110] + ("…" if len(item["snippet"]) > 110 else ""))
-        comm_esc = escape_typst(item["comment"])
-        loc_expr = f'#link(<aq-in-{aq_idx}>)[#context {{ let q = query(<aq-in-{aq_idx}>); if q.len() > 0 {{ "p. " + str(counter(page).at(q.first().location()).first()) }} else {{ "Text" }} }}]'
-        rows_typ.append(
-            f'[#link(<aq-in-{aq_idx}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]] <aq-row-{aq_idx}>], '
-            f'[{loc_expr}], '
-            f'[{comm_esc} \\ #text(size: 7.5pt, fill: rgb("#555555"))[#emph[Context: "{snip_esc}"]]], '
-            f'[{resp_box}]'
-        )
-        aq_idx += 1
-
-    # 2. Автоматические замечания (с конкретным Location и гиперссылкой в PDF)
-    for q in auto_queries:
-        q_txt = str(q.get("text", "")).strip()
-        if not q_txt:
-            continue
-        loc_txt = escape_typst(q.get("location", "General"))
-        anc = q.get("anchor", "")
-        if anc:
-            id_cell = f'[#link(<{anc}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]] <aq-row-{aq_idx}>]'
-            loc_cell = f'[#link(<{anc}>)[{loc_txt}]]'
+    rows_typ = []
+    for item in unified_aqs:
+        n = item["aq_num"]
+        anc = item.get("anchor", "")
+        txt_esc = escape_typst(item.get("text", ""))
+        snip = item.get("snippet", "")
+        if snip:
+            snip_esc = escape_typst(snip[:110] + ("…" if len(snip) > 110 else ""))
+            details_cell = f'[{txt_esc} \\ #text(size: 7.5pt, fill: rgb("#555555"))[#emph[Context: "{snip_esc}"]]]'
         else:
-            id_cell = f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}] <aq-row-{aq_idx}>]'
-            loc_cell = f'[{loc_txt}]'
-        rows_typ.append(f'{id_cell}, {loc_cell}, [{escape_typst(q_txt)}], [{resp_box}]')
-        aq_idx += 1
+            details_cell = f'[{txt_esc}]'
 
-    # 3. Общие замечания редактора
-    for line in str(general_notes or "").splitlines():
-        if not line.strip():
-            continue
-        rows_typ.append(
-            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}] <aq-row-{aq_idx}>], '
-            f'[General], '
-            f'[{escape_typst(line.strip())}], '
-            f'[{resp_box}]'
-        )
-        aq_idx += 1
+        if item.get("location") == "dynamic_page" and anc:
+            loc_cell = (
+                f'[#link(<{anc}>)[#context {{ let q = query(<{anc}>); '
+                f'if q.len() > 0 {{ "p. " + str(counter(page).at(q.first().location()).first()) }} else {{ "Text" }} }}]]'
+            )
+        elif anc:
+            loc_cell = f'[#link(<{anc}>)[{escape_typst(item.get("location", "General"))}]]'
+        else:
+            loc_cell = f'[{escape_typst(item.get("location", "General"))}]'
+
+        if anc:
+            id_cell = f'[#link(<{anc}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{n}]] <aq-row-{n}>]'
+        else:
+            id_cell = f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{n}] <aq-row-{n}>]'
+
+        rows_typ.append(f'{id_cell}, {loc_cell}, {details_cell}, [{resp_box}]')
 
     if not rows_typ:
         rows_typ.append(
@@ -5454,16 +5590,12 @@ def build_typst_document(
     ]
     article_joined = "\n".join(article_parts)
     if proof_mode:
-        inline_aqs = extract_inline_aqs_from_typst(article_joined)
-        article_joined, enriched_auto_q = inject_auto_aq_markers_in_article(
-            article_joined, proof_auto_queries or [], start_aq_num=len(inline_aqs) + 1
+        article_joined, unified_aqs = build_unified_ordered_aqs(
+            article_joined, proof_auto_queries or [], proof_general_notes
         )
-        parts.append(
-            render_typst_proof_cover_sheet(
-                theme, meta, authors, inline_aqs, enriched_auto_q, proof_general_notes
-            )
-        )
+        parts.append(render_typst_proof_cover_sheet(theme, meta, authors, unified_aqs))
     parts.append(article_joined)
+
     raw_doc = "\n".join(parts)
     raw_doc = raw_doc.replace("\u200b", "").replace("\ufeff", "")
     return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
@@ -8024,8 +8156,9 @@ def render_tab_preview_and_export():
         for lvl, m in st.session_state.diagnostics
         if lvl in ("error", "warning")
     ]
-    inline_aq_cnt = len(extract_inline_aqs_from_typst(st.session_state.typst_source or ""))
-    total_aq_cnt = len(auto_en_list) + inline_aq_cnt
+    manual_aqs_list = collect_manual_aqs_from_session()
+    inline_aq_cnt = len(manual_aqs_list)
+    total_aq_cnt = 1 + len(auto_en_list) + inline_aq_cnt
 
     # Стилизация верхних карточек пульта под 3 цвета текущей темы
     st.markdown(
@@ -8229,14 +8362,22 @@ def render_tab_preview_and_export():
                         q_out["text"] = edited_q.strip()
                         selected_auto_q.append(q_out)
 
-            st.caption(f"Ручных комментариев `[AQ]` из Proof View (вкладка 7): **{inline_aq_cnt}**.")
+            st.info("📌 **AQ1 (обязательно, у строки авторов на стр. 1):** Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.")
+
+            if manual_aqs_list:
+                st.caption(f"Ручные комментарии `[AQ]` из Proof View (вкладка 7) — найдено **{inline_aq_cnt}** (будут пронумерованы по порядку чтения статьи):")
+                for idx_m, maq in enumerate(manual_aqs_list, start=1):
+                    st.markdown(f"- **`{maq['location']}`**: {maq['comment']} *(«{maq['snippet'][:60]}»)*")
+            else:
+                st.caption("Ручных комментариев `[AQ]` из Proof View (вкладка 7): **0**.")
 
             general_aq = st.text_area(
-                "Общие замечания авторам (по одному на строку, на английском)",
-                value="Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.",
-                height=80,
+                "Дополнительные общие замечания авторам (опционально, по одному на строку, на английском)",
+                value="",
+                height=70,
                 key="tab8_general_aq",
             )
+
 
             c_pb1, c_pb2 = st.columns([2, 1])
             if c_pb1.button("📋 Собрать Author Proof PDF", type="primary", use_container_width=True, key="tab8_build_proof_btn"):
