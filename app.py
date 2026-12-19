@@ -5232,23 +5232,23 @@ def inject_auto_aq_markers_in_article(article_typ: str, auto_queries: list[dict]
             m = pat.search(cur_typ)
             if m:
                 anchor = f"aq-auto-{aq_num}"
-                badge = f'#aq_auto_badge({aq_num})[#metadata({aq_num}) <{anchor}>]'
+                badge = f'#aq_auto_badge({aq_num});[#metadata({aq_num}) <{anchor}>]'
                 cur_typ = cur_typ[: m.end()] + badge + cur_typ[m.end() :]
         elif t_type == "fig" and t_val:
             anchor = f"fig-{t_val}"
             marker = f"[Figure {t_val} •]"
             if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
         elif t_type == "sch" and t_val:
             anchor = f"sch-{t_val}"
             marker = f"[Scheme {t_val} •]"
             if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
         elif t_type == "tbl" and t_val:
             anchor = f"tbl-{t_val}"
             marker = f"[Table {t_val} •]"
             if marker in cur_typ:
-                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num});", 1)
         elif t_type == "ref" and t_val:
             anchor = f"ref-{t_val}"
             marker = f"] <ref-{t_val}>"
