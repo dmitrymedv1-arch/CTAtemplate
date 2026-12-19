@@ -575,7 +575,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.schemes = schemes_restored
     st.session_state.tables = data.get("tables", [])
     st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
-    st.session_state.proof_aq_state = payload.get(
+    st.session_state.proof_aq_state = data.get(
         "proof_aq_state", {"general_notes": "", "auto_overrides": {}}
     )
     st.session_state.pop("tab8_general_aq", None)
@@ -1355,10 +1355,10 @@ def _run_xml_to_typst(r_el) -> str:
         if va is not None:
             val = va.get(qn("w:val"))
             if val == "subscript":
-                norm_raw = raw.translate(UNICODE_SUB_MAP).replace("-", "−").replace('"', '\\"')
+                norm_raw = raw.translate(UNICODE_SUB_MAP).replace("-", "−").replace("\\", "\\\\").replace('"', '\\"')
                 txt = f'#sub("{norm_raw}");'
             elif val == "superscript":
-                norm_raw = raw.translate(UNICODE_SUP_MAP).replace("-", "−").replace('"', '\\"')
+                norm_raw = raw.translate(UNICODE_SUP_MAP).replace("-", "−").replace("\\", "\\\\").replace('"', '\\"')
                 txt = f'#super("{norm_raw}");'
         if rPr.find(qn("w:b")) is not None:
             b_val = rPr.find(qn("w:b")).get(qn("w:val"))
@@ -2191,9 +2191,15 @@ def _bump_ui_generations(
         st.session_state.disc_gen = st.session_state.get("disc_gen", 0) + 1
     if media:
         st.session_state.media_gen = st.session_state.get("media_gen", 0) + 1
+        media_prefixes = (
+            "fc_", "fw_", "fp_", "fl_",
+            "sc_", "sw_", "sp_", "sl_",
+            "tc_", "tf_", "ts_", "tp_", "tfs_", "tz_", "tl_",
+        )
         for k in list(st.session_state.keys()):
-            if k.startswith(("fc_", "sc_", "tc_", "tf_")):
+            if k.startswith(media_prefixes):
                 del st.session_state[k]
+
 
 def _render_rich_field_typst(container: dict, key: str, apply_nbsp: bool = False) -> str:
     raw_val = str(container.get(key, ""))
@@ -2706,7 +2712,6 @@ def process_text_crossrefs(
         flags=re.IGNORECASE,
     )
 
-    
     def repl_sec_range(m):
         s1, s2 = m.group(2), m.group(3)
         p1 = style_bold_primary(f"Sections~{s1}", primary_color, f"sec-{s1}" if s1 in valid_secs else "")
@@ -2740,6 +2745,18 @@ def process_text_crossrefs(
     txt = re.sub(
         r"\b(Sections?)\s+(\d+(?:\.\d+)*(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+)\d+(?:\.\d+)*)+)\b",
         repl_sec_list,
+        txt,
+        flags=re.IGNORECASE,
+    )
+
+    def repl_sec_single(m):
+        sec_n = m.group(2)
+        lbl = f"sec-{sec_n}" if sec_n in valid_secs else ""
+        return style_bold_primary(f"Section~{sec_n}", primary_color, lbl)
+
+    txt = re.sub(
+        r"\b(Section)\s+(\d+(?:\.\d+)*)\b",
+        repl_sec_single,
         txt,
         flags=re.IGNORECASE,
     )
@@ -4645,20 +4662,37 @@ def render_typst_body_and_headings(
             figs_now = []
             schs_now = []
 
-            for m in re.finditer(r"\bTables?\s+(\d+)\b", raw, re.IGNORECASE):
-                tn = int(m.group(1))
-                if tn in valid_tbls and tn not in placed_tbls:
-                    placed_tbls.add(tn)
-                    if _is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False):
-                        long_tbls_now.append(tn)
-                    else:
-                        short_tbls_now.append(tn)
+            for m in re.finditer(r"\bTables?\s+(\d+(?:\s*(?:[-–—,]|\band\b)\s*\d+)*)\b", raw, re.IGNORECASE):
+                spec = re.sub(r"\band\b", ",", m.group(1), flags=re.IGNORECASE)
+                for tn in expand_num_list(spec):
+                    if tn in valid_tbls and tn not in placed_tbls:
+                        placed_tbls.add(tn)
+                        if _is_long_table(tables[tn - 1]) or tables[tn - 1].get("landscape", False):
+                            long_tbls_now.append(tn)
+                        else:
+                            short_tbls_now.append(tn)
 
-            for m in re.finditer(r"\b(?:Figures?|Figs?\.)\s+(\d+)", raw, re.IGNORECASE):
-                fn = int(m.group(1))
-                if fn in valid_figs and fn not in placed_figs:
-                    placed_figs.add(fn)
-                    figs_now.append(fn)
+            for m in re.finditer(
+                r"\b(?:Figures?|Figs?\.)\s+(\d+(?:\s*(?:[-–—,]|\band\b)\s*\d+)*)\b",
+                raw,
+                re.IGNORECASE,
+            ):
+                spec = re.sub(r"\band\b", ",", m.group(1), flags=re.IGNORECASE)
+                for fn in expand_num_list(spec):
+                    if fn in valid_figs and fn not in placed_figs:
+                        placed_figs.add(fn)
+                        figs_now.append(fn)
+
+            for m in re.finditer(
+                r"\b(?:Figures?|Figs?\.)\s+(\d+)\s*\(?[a-z](?:\s*[-–,]\s*[a-z])*\)?\s+and\s+(\d+)",
+                raw,
+                re.IGNORECASE,
+            ):
+                for grp in (m.group(1), m.group(2)):
+                    fn = int(grp)
+                    if fn in valid_figs and fn not in placed_figs:
+                        placed_figs.add(fn)
+                        figs_now.append(fn)
 
             for m in re.finditer(r"\b(?:Schemes?|Схем[аы]?)\s+(\d+(?:\s*(?:[-–—,]|\b(?:and|и)\b)\s*\d+)*)\b", raw, re.IGNORECASE):
                 spec = re.sub(r"\b(?:and|и)\b", ",", m.group(1), flags=re.IGNORECASE)
@@ -5832,9 +5866,9 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
         h = primary_hex.lstrip("#")
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
         tint_rgb = (
-            int(r * 0.50 + 255 * 0.75),
-            int(g * 0.50 + 255 * 0.75),
-            int(b * 0.50 + 255 * 0.75),
+            min(255, int(r * 0.25 + 255 * 0.75)),
+            min(255, int(g * 0.25 + 255 * 0.75)),
+            min(255, int(b * 0.25 + 255 * 0.75)),
         )
         with Image.open(abs_bg) as im:
             gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
@@ -5846,7 +5880,6 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
             return os.path.join(TEMP_ASSETS_DIR, "cover_bg_tinted.png").replace("\\", "/")
     except Exception:
         return bg_path.replace("\\", "/")
-
 
 def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
     """Формирует строку How to cite в стиле CTA."""
@@ -7204,6 +7237,7 @@ def render_tab_media_and_tables():
     is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
     span_opts = ["1 колонка", "2 колонки (вся ширина)"] if is_two_col else ["14 см", "18 см (широкий)"]
     default_fig_w = 8.5 if is_two_col else 14.0
+    m_gen = st.session_state.get("media_gen", 0)
 
     with st.form("form_add_figure"):
         st.subheader("Добавить рисунки (поддерживается пакетная загрузка)")
@@ -7242,27 +7276,27 @@ def render_tab_media_and_tables():
                     repl_up = st.file_uploader(
                         f"Заменить Fig {idx + 1}",
                         type=["png", "jpg", "jpeg", "svg"],
-                        key=f"repl_fig_up_{idx}",
+                        key=f"repl_fig_up_{m_gen}_{idx}",
                         label_visibility="collapsed",
                     )
-                    if repl_up is not None and st.session_state.get(f"last_repl_fig_{idx}") != repl_up.file_id:
+                    if repl_up is not None and st.session_state.get(f"last_repl_fig_{m_gen}_{idx}") != repl_up.file_id:
                         fig["path"] = save_uploaded_asset(repl_up)
                         fig["auto_extracted"] = False
-                        st.session_state[f"last_repl_fig_{idx}"] = repl_up.file_id
+                        st.session_state[f"last_repl_fig_{m_gen}_{idx}"] = repl_up.file_id
                         st.rerun()
                 else:
                     st.warning(f"Fig {idx + 1}: нет файла")
-                    single_up = st.file_uploader(f"Загрузить Fig {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_fig_up_{idx}", label_visibility="collapsed")
+                    single_up = st.file_uploader(f"Загрузить Fig {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_fig_up_{m_gen}_{idx}", label_visibility="collapsed")
                     if single_up is not None:
                         fig["path"] = save_uploaded_asset(single_up)
                         fig["auto_extracted"] = False
                         st.rerun()
 
-            fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig.get("caption", ""), key=f"fc_{idx}")
+            fig["caption"] = c1.text_input(f"Подпись Figure {idx + 1}", value=fig.get("caption", ""), key=f"fc_{m_gen}_{idx}")
             fig["landscape"] = c1.checkbox(
                 "Альбомный формат (отдельная стр.)",
                 value=bool(fig.get("landscape", False)),
-                key=f"fl_{idx}",
+                key=f"fl_{m_gen}_{idx}",
                 help="Эта опция должна быть активна только для больших и широких рисунков. Размер подбирается автоматически на весь лист.",
             )
             max_fig_w = 26.0 if fig["landscape"] else 18.0
@@ -7274,35 +7308,38 @@ def render_tab_media_and_tables():
                 value=curr_w,
                 step=0.1,
                 format="%.1f",
-                key=f"fw_{idx}",
+                key=f"fw_{m_gen}_{idx}",
                 disabled=fig["landscape"],
             )), 1)
             fig["position"] = c3.selectbox(
                 f"Позиция Fig {idx + 1}",
                 ["top", "bottom"],
                 index=0 if fig.get("position", "top") == "top" else 1,
-                key=f"fp_{idx}",
+                key=f"fp_{m_gen}_{idx}",
                 disabled=fig["landscape"],
             )
 
             with c_act:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 ba, bb, bc = st.columns(3)
-                if ba.button("⬆️", key=f"up_fig_{idx}", disabled=(idx == 0), help="Выше"):
+                if ba.button("⬆️", key=f"up_fig_{m_gen}_{idx}", disabled=(idx == 0), help="Выше"):
                     up_idx = idx
-                if bb.button("⬇️", key=f"dn_fig_{idx}", disabled=(idx == n_figs - 1), help="Ниже"):
+                if bb.button("⬇️", key=f"dn_fig_{m_gen}_{idx}", disabled=(idx == n_figs - 1), help="Ниже"):
                     dn_idx = idx
-                if bc.button("🗑️", key=f"del_fig_{idx}", help=f"Удалить Figure {idx + 1}"):
+                if bc.button("🗑️", key=f"del_fig_{m_gen}_{idx}", help=f"Удалить Figure {idx + 1}"):
                     del_idx = idx
 
         if up_idx is not None:
             st.session_state.figures[up_idx - 1], st.session_state.figures[up_idx] = st.session_state.figures[up_idx], st.session_state.figures[up_idx - 1]
+            _bump_ui_generations(media=True)
             st.rerun()
         if dn_idx is not None:
             st.session_state.figures[dn_idx + 1], st.session_state.figures[dn_idx] = st.session_state.figures[dn_idx], st.session_state.figures[dn_idx + 1]
+            _bump_ui_generations(media=True)
             st.rerun()
         if del_idx is not None:
             st.session_state.figures.pop(del_idx)
+            _bump_ui_generations(media=True)
             st.rerun()
 
     if has_scheme_mentions(st.session_state.parsed_blocks, st.session_state.schemes):
@@ -7344,27 +7381,27 @@ def render_tab_media_and_tables():
                         repl_s_up = st.file_uploader(
                             f"Заменить Sch {idx + 1}",
                             type=["png", "jpg", "jpeg", "svg"],
-                            key=f"repl_sch_up_{idx}",
+                            key=f"repl_sch_up_{m_gen}_{idx}",
                             label_visibility="collapsed",
                         )
-                        if repl_s_up is not None and st.session_state.get(f"last_repl_sch_{idx}") != repl_s_up.file_id:
+                        if repl_s_up is not None and st.session_state.get(f"last_repl_sch_{m_gen}_{idx}") != repl_s_up.file_id:
                             sch["path"] = save_uploaded_asset(repl_s_up)
                             sch["auto_extracted"] = False
-                            st.session_state[f"last_repl_sch_{idx}"] = repl_s_up.file_id
+                            st.session_state[f"last_repl_sch_{m_gen}_{idx}"] = repl_s_up.file_id
                             st.rerun()
                     else:
                         st.warning(f"Sch {idx + 1}: нет файла")
-                        single_s_up = st.file_uploader(f"Загрузить Sch {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_sch_up_{idx}", label_visibility="collapsed")
+                        single_s_up = st.file_uploader(f"Загрузить Sch {idx + 1}", type=["png", "jpg", "jpeg", "svg"], key=f"single_sch_up_{m_gen}_{idx}", label_visibility="collapsed")
                         if single_s_up is not None:
                             sch["path"] = save_uploaded_asset(single_s_up)
                             sch["auto_extracted"] = False
                             st.rerun()
 
-                sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch.get("caption", ""), key=f"sc_{idx}")
+                sch["caption"] = c1.text_input(f"Подпись Scheme {idx + 1}", value=sch.get("caption", ""), key=f"sc_{m_gen}_{idx}")
                 sch["landscape"] = c1.checkbox(
                     "Альбомный формат (отдельная стр.)",
                     value=bool(sch.get("landscape", False)),
-                    key=f"sl_{idx}",
+                    key=f"sl_{m_gen}_{idx}",
                     help="Эта опция должна быть активна только для больших и широких схем. Размер подбирается автоматически на весь лист.",
                 )
                 max_sch_w = 26.0 if sch["landscape"] else 18.0
@@ -7376,35 +7413,38 @@ def render_tab_media_and_tables():
                     value=curr_w,
                     step=0.1,
                     format="%.1f",
-                    key=f"sw_{idx}",
+                    key=f"sw_{m_gen}_{idx}",
                     disabled=sch["landscape"],
                 )), 1)
                 sch["position"] = c3.selectbox(
                     f"Позиция Scheme {idx + 1}",
                     ["top", "bottom"],
                     index=0 if sch.get("position", "top") == "top" else 1,
-                    key=f"sp_{idx}",
+                    key=f"sp_{m_gen}_{idx}",
                     disabled=sch["landscape"],
                 )
 
                 with c_act:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                     ba, bb, bc = st.columns(3)
-                    if ba.button("⬆️", key=f"up_sch_{idx}", disabled=(idx == 0), help="Выше"):
+                    if ba.button("⬆️", key=f"up_sch_{m_gen}_{idx}", disabled=(idx == 0), help="Выше"):
                         up_s_idx = idx
-                    if bb.button("⬇️", key=f"dn_sch_{idx}", disabled=(idx == n_schs - 1), help="Ниже"):
+                    if bb.button("⬇️", key=f"dn_sch_{m_gen}_{idx}", disabled=(idx == n_schs - 1), help="Ниже"):
                         dn_s_idx = idx
-                    if bc.button("🗑️", key=f"del_sch_{idx}", help=f"Удалить Scheme {idx + 1}"):
+                    if bc.button("🗑️", key=f"del_sch_{m_gen}_{idx}", help=f"Удалить Scheme {idx + 1}"):
                         del_s_idx = idx
 
             if up_s_idx is not None:
                 st.session_state.schemes[up_s_idx - 1], st.session_state.schemes[up_s_idx] = st.session_state.schemes[up_s_idx], st.session_state.schemes[up_s_idx - 1]
+                _bump_ui_generations(media=True)
                 st.rerun()
             if dn_s_idx is not None:
                 st.session_state.schemes[dn_s_idx + 1], st.session_state.schemes[dn_s_idx] = st.session_state.schemes[dn_s_idx], st.session_state.schemes[dn_s_idx + 1]
+                _bump_ui_generations(media=True)
                 st.rerun()
             if del_s_idx is not None:
                 st.session_state.schemes.pop(del_s_idx)
+                _bump_ui_generations(media=True)
                 st.rerun()
 
     if st.session_state.tables:
@@ -7414,7 +7454,7 @@ def render_tab_media_and_tables():
         for idx, tbl in enumerate(st.session_state.tables):
             tc_hdr, tc_del = st.columns([6, 1])
             tc_hdr.markdown(f"**Table {idx + 1}**")
-            if tc_del.button("🗑️ Удалить", key=f"del_tbl_{idx}", help=f"Удалить Table {idx + 1}"):
+            if tc_del.button("🗑️ Удалить", key=f"del_tbl_{m_gen}_{idx}", help=f"Удалить Table {idx + 1}"):
                 del_tbl_idx = idx
 
             tbl_rows = tbl.get("raw_rows") or tbl.get("rows") or []
@@ -7430,7 +7470,7 @@ def render_tab_media_and_tables():
                 f"Ширина Table {idx + 1}",
                 span_opts,
                 index=s_idx,
-                key=f"ts_{idx}",
+                key=f"ts_{m_gen}_{idx}",
                 disabled=is_land_tbl,
             )
             tbl["span"] = "2 колонки (вся ширина)" if ("2 колонки" in t_span or "18 см" in t_span) else "1 колонка"
@@ -7438,7 +7478,7 @@ def render_tab_media_and_tables():
                 f"Позиция Table {idx + 1}",
                 ["top", "bottom"],
                 index=0 if tbl.get("position", "top") == "top" else 1,
-                key=f"tp_{idx}",
+                key=f"tp_{m_gen}_{idx}",
                 disabled=is_land_tbl,
             )
             curr_fs = tbl.get("font_size", "Авто")
@@ -7446,7 +7486,7 @@ def render_tab_media_and_tables():
                 f"Шрифт Table {idx + 1}",
                 fs_opts,
                 index=fs_opts.index(curr_fs) if curr_fs in fs_opts else 0,
-                key=f"tfs_{idx}",
+                key=f"tfs_{m_gen}_{idx}",
             )
             if has_many_rows:
                 with c4:
@@ -7454,16 +7494,15 @@ def render_tab_media_and_tables():
                     tbl["zebra"] = st.checkbox(
                         "Заливка через строку",
                         value=bool(tbl.get("zebra", False)),
-                        key=f"tz_{idx}",
+                        key=f"tz_{m_gen}_{idx}",
                     )
             else:
                 tbl["zebra"] = False
-            m_gen = st.session_state.get("media_gen", 0)
             tbl["caption"] = st.text_input(f"Подпись Table {idx + 1}", value=tbl.get("caption", ""), key=f"tc_{m_gen}_{idx}")
             tbl["landscape"] = st.checkbox(
                 "Альбомный формат (отдельная стр.)",
                 value=is_land_tbl,
-                key=f"tl_{idx}",
+                key=f"tl_{m_gen}_{idx}",
                 help="Для широких таблиц с большим числом колонок. Таблица разворачивается на всю ширину альбомного листа и при необходимости переносится на следующую альбомную страницу.",
             )
             tbl["footnote"] = st.text_input(f"Сноска Table {idx + 1}", value=tbl.get("footnote", ""), key=f"tf_{m_gen}_{idx}")
@@ -7474,9 +7513,9 @@ def render_tab_media_and_tables():
                     ncols = max(len(r) for r in raw_rows)
                     padded = [list(r) + [""] * (ncols - len(r)) for r in raw_rows]
                     df_tbl = pd.DataFrame(padded, columns=[f"Col {c + 1}" for c in range(ncols)])
-                    ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{idx}")
+                    ed_tbl = st.data_editor(df_tbl, num_rows="dynamic", use_container_width=True, key=f"tbl_cells_ed_{m_gen}_{idx}")
                     bc1, bc2 = st.columns([1.2, 1.4])
-                    if bc1.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{idx}"):
+                    if bc1.button(f"Сохранить ячейки Table {idx + 1}", key=f"save_tbl_cells_{m_gen}_{idx}"):
                         old_raw = tbl.get("raw_rows") or []
                         old_typ = tbl.get("rows") or []
                         new_raw = [["" if pd.isna(v) else str(v).strip() for v in row] for row in ed_tbl.values.tolist()]
@@ -7500,7 +7539,7 @@ def render_tab_media_and_tables():
                         tbl["raw_rows"] = new_raw
                         tbl["rows"] = new_typ
                         st.success(f"Ячейки Table {idx + 1} обновлены.")
-                    if bc2.button(f"🧪 Автоиндексы (хим. формулы) в Table {idx + 1}", key=f"chem_tbl_cells_{idx}"):
+                    if bc2.button(f"🧪 Автоиндексы (хим. формулы) в Table {idx + 1}", key=f"chem_tbl_cells_{m_gen}_{idx}"):
                         cur_rows = tbl.get("rows") or []
                         for r_i, row in enumerate(cur_rows):
                             for c_i, cell_typ in enumerate(row):
@@ -7509,9 +7548,9 @@ def render_tab_media_and_tables():
                         st.success(f"Химические индексы в Table {idx + 1} оформлены.")
                         st.rerun()
 
-
         if del_tbl_idx is not None:
             st.session_state.tables.pop(del_tbl_idx)
+            _bump_ui_generations(media=True)
             st.rerun()
 
     st.divider()
@@ -7697,6 +7736,7 @@ def render_tab_media_and_tables():
                             "auto_extracted": True,
                         })
                 target_b["role"] = "Ignore"
+            _bump_ui_generations(media=True)
             st.rerun()
 
         if eq_to_delete_id is not None:
@@ -8158,6 +8198,17 @@ def render_tab_preview_and_export():
     if "tab8_active_panel" not in st.session_state:
         st.session_state.tab8_active_panel = None
 
+    pending_proof = len(st.session_state.get("proof_changes", {}))
+    if pending_proof > 0:
+        c_warn, c_apply = st.columns([3.5, 1.2])
+        c_warn.warning(
+            f"⚠️ В Proof View (вкладка 7) есть **{pending_proof}** неприменённых правок — "
+            "они не попадут в PDF, пока вы их не примените."
+        )
+        if c_apply.button("✅ Применить правки", type="primary", use_container_width=True, key="tab8_apply_proof"):
+            _commit_proof_changes_to_session()
+            st.rerun()
+
     has_pdf = bool(st.session_state.get("pdf_bytes"))
     has_proof = bool(st.session_state.get("proof_pdf_bytes"))
     has_ap = bool(st.session_state.get("authors_print_pdf_bytes"))
@@ -8384,7 +8435,6 @@ def render_tab_preview_and_export():
                         q_out["text"] = edited_q.strip()
                         selected_auto_q.append(q_out)
 
-
             st.info("📌 **AQ1 (обязательно, у строки авторов на стр. 1):** Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.")
 
             if manual_aqs_list:
@@ -8401,8 +8451,6 @@ def render_tab_preview_and_export():
                 key="tab8_general_aq",
             )
             aq_state["general_notes"] = general_aq
-
-
 
             c_pb1, c_pb2 = st.columns([2, 1])
             if c_pb1.button("📋 Собрать Author Proof PDF", type="primary", use_container_width=True, key="tab8_build_proof_btn"):
