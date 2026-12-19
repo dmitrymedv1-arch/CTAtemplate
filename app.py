@@ -475,6 +475,7 @@ def export_project_zip() -> bytes:
             "schemes": schemes_copy,
             "tables": st.session_state.tables,
             "disclaimers": st.session_state.disclaimers,
+            "proof_changes": st.session_state.get("proof_changes", {}),
             "source_docx_arc": source_arc_name,
             "proof_aq_state": st.session_state.get("proof_aq_state", {"general_notes": "", "auto_overrides": {}}),
             "source_docx_name": st.session_state.get("source_docx_name", ""),
@@ -558,7 +559,9 @@ def load_project_zip(uploaded_file) -> None:
             st.session_state.ap_cover_path = ""
         st.session_state.ap_issue_url = data.get("ap_issue_url", "https://chimicatechnoacta.ru")
         st.session_state.authors_print_pdf_bytes = None
+        st.session_state.proof_pdf_bytes = None
         st.session_state.pop("tab7_ap_issue_url", None)
+        st.session_state.pop("tab8_ap_issue_url", None)
 
     _clear_author_widget_keys()
     _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
@@ -586,7 +589,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.pdf_bytes = None
     st.session_state.typst_source = ""
     st.session_state.diagnostics = []
-    st.session_state.proof_changes = {}
+    st.session_state.proof_changes = data.get("proof_changes", {})
     st.session_state.proof_editing_id = None
 
 
