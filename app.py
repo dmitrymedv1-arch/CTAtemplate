@@ -348,6 +348,8 @@ def init_session_state():
         st.session_state.authors_print_pdf_bytes = None
     if "proof_pdf_bytes" not in st.session_state:
         st.session_state.proof_pdf_bytes = None
+    if "proof_aq_state" not in st.session_state:
+        st.session_state.proof_aq_state = {"general_notes": "", "auto_overrides": {}}
     if "ap_cover_path" not in st.session_state:
         st.session_state.ap_cover_path = ""
     if "ap_issue_url" not in st.session_state:
@@ -474,6 +476,7 @@ def export_project_zip() -> bytes:
             "tables": st.session_state.tables,
             "disclaimers": st.session_state.disclaimers,
             "source_docx_arc": source_arc_name,
+            "proof_aq_state": st.session_state.get("proof_aq_state", {"general_notes": "", "auto_overrides": {}}),
             "source_docx_name": st.session_state.get("source_docx_name", ""),
             "ap_cover_arc": ap_cover_arc,
             "ap_issue_url": st.session_state.get("ap_issue_url", "https://chimicatechnoacta.ru"),
@@ -572,6 +575,13 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.schemes = schemes_restored
     st.session_state.tables = data.get("tables", [])
     st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
+    st.session_state.proof_aq_state = payload.get(
+        "proof_aq_state", {"general_notes": "", "auto_overrides": {}}
+    )
+    st.session_state.pop("tab8_general_aq", None)
+    for k in list(st.session_state.keys()):
+        if k.startswith(("aq_auto_use_", "aq_auto_txt_")):
+            st.session_state.pop(k, None)
     st.session_state.undo_stack = []
     st.session_state.pdf_bytes = None
     st.session_state.typst_source = ""
@@ -8153,7 +8163,7 @@ def render_tab_preview_and_export():
     has_ap = bool(st.session_state.get("authors_print_pdf_bytes"))
 
     auto_en_list = [
-        parse_diagnostic_for_aq(m)
+        {**parse_diagnostic_for_aq(m), "raw_msg": m}
         for lvl, m in st.session_state.diagnostics
         if lvl in ("error", "warning")
     ]
@@ -8345,23 +8355,35 @@ def render_tab_preview_and_export():
     if st.session_state.tab8_active_panel == "proof" and has_pdf:
         with st.container(border=True):
             st.subheader("📋 Настройки Author Proof PDF")
+            aq_state = st.session_state.setdefault("proof_aq_state", {"general_notes": "", "auto_overrides": {}})
+            overrides = aq_state.setdefault("auto_overrides", {})
+
             selected_auto_q = []
             if auto_en_list:
                 st.caption("Автоматические замечания (переведены на английский — снимите галочку с лишних):")
                 for idx_q, q_obj in enumerate(auto_en_list):
+                    raw_key = q_obj["raw_msg"]
+                    saved = overrides.get(raw_key, {})
                     c_chk, c_loc, c_txt = st.columns([0.4, 1.3, 8.3])
-                    use_q = c_chk.checkbox("", value=True, key=f"aq_auto_use_{idx_q}", label_visibility="collapsed")
+                    use_q = c_chk.checkbox(
+                        "",
+                        value=saved.get("use", True),
+                        key=f"aq_auto_use_{idx_q}",
+                        label_visibility="collapsed",
+                    )
                     c_loc.markdown(f"`{q_obj['location']}`")
                     edited_q = c_txt.text_input(
                         f"Auto AQ {idx_q + 1}",
-                        value=q_obj["text"],
+                        value=saved.get("text", q_obj["text"]),
                         key=f"aq_auto_txt_{idx_q}",
                         label_visibility="collapsed",
                     )
+                    overrides[raw_key] = {"use": use_q, "text": edited_q}
                     if use_q and edited_q.strip():
                         q_out = dict(q_obj)
                         q_out["text"] = edited_q.strip()
                         selected_auto_q.append(q_out)
+
 
             st.info("📌 **AQ1 (обязательно, у строки авторов на стр. 1):** Please carefully verify the spelling of all author names, affiliations, and ORCID iDs.")
 
@@ -8374,10 +8396,12 @@ def render_tab_preview_and_export():
 
             general_aq = st.text_area(
                 "Дополнительные общие замечания авторам (опционально, по одному на строку, на английском)",
-                value="",
+                value=aq_state.get("general_notes", ""),
                 height=70,
                 key="tab8_general_aq",
             )
+            aq_state["general_notes"] = general_aq
+
 
 
             c_pb1, c_pb2 = st.columns([2, 1])
