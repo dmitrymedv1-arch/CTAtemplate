@@ -3376,15 +3376,15 @@ def render_typst_page_setup(
   context {{
     let n = aq_counter.get().first()
     box(fill: rgb("{bg_tint}"), stroke: (bottom: 1.2pt + rgb("{primary}")), inset: (x: 2pt, y: 1pt), radius: 2pt)[#body]
-    super[#link(label("aq-row-" + str(n)))[#text(size: 6.5pt, fill: rgb("{primary}"), weight: "bold")[[AQ#n]]]]
+    super[#link(label("aq-row-" + str(n)))[#text(size: 6.5pt, fill: rgb("{primary}"), weight: "bold")[#"["AQ#n#"]"]]]
     [#metadata(n) #label("aq-in-" + str(n))]
   }}
 }}
-#set par.line(numbering: n => text(size: 6.5pt, fill: rgb("{hdr_col}"))[#n], number-clearance: 6pt)
+#let aq_auto_badge(n) = super[#link(label("aq-row-" + str(n)))[#box(fill: rgb("{bg_tint}"), stroke: 0.5pt + rgb("{primary}"), inset: (x: 2pt, y: 0.5pt), radius: 2pt)[#text(size: 6pt, fill: rgb("{primary}"), weight: "bold")[AQ#n]]]]
 '''
         proof_hdr_tag = f'  •  AUTHOR PROOF'
     else:
-        aq_def = '#let aq_mark(body, comment) = body\n'
+        aq_def = '#let aq_mark(body, comment) = body\n#let aq_auto_badge(n) = none\n'
         proof_hdr_tag = ''
 
     return f'''
@@ -5083,55 +5083,119 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 }}
 '''
 
-def translate_diagnostic_to_en(msg: str) -> str:
-    """Переводит типовые сообщения run_document_diagnostics на академический английский для авторов."""
+def parse_diagnostic_for_aq(msg: str) -> dict:
+    """Переводит сообщение диагностики на английский и определяет точный Location и якорь в PDF."""
     s = str(msg or "").strip()
 
     m = re.match(r"^Не процитированы источники из списка References:\s*(.+)\.$", s)
     if m:
-        return f"Reference(s) {m.group(1)} are listed in the References section but are not cited in the text. Please indicate where they should be cited or confirm their removal."
+        nums = re.findall(r"\d+", m.group(1))
+        first_n = nums[0] if nums else ""
+        return {
+            "text": f"Reference(s) {m.group(1)} are listed in the References section but are not cited in the text. Please indicate where they should be cited or confirm their removal.",
+            "location": f"Ref. [{first_n}]" if first_n else "References",
+            "target_type": "ref" if first_n else "general",
+            "target_val": first_n,
+        }
 
     m = re.match(r"^Нарушен последовательный порядок первого упоминания ссылок \(скачок на\):\s*(.+)\.$", s)
     if m:
-        return f"The sequential order of first citation is violated (jump at reference(s) {m.group(1)}). Please check the reference numbering."
+        nums = re.findall(r"\d+", m.group(1))
+        first_n = nums[0] if nums else ""
+        return {
+            "text": f"The sequential order of first citation is violated (jump at reference(s) {m.group(1)}). Please check the reference numbering.",
+            "location": f"Ref. [{first_n}]" if first_n else "References",
+            "target_type": "cit_jump" if first_n else "general",
+            "target_val": first_n,
+        }
 
     m = re.match(r"^Ссылки в тексте выходят за пределы списка References \((\d+)\):\s*(.+)\.$", s)
     if m:
-        return f"In-text citation(s) {m.group(2)} exceed the total number of references ({m.group(1)}). Please provide the missing reference(s) or correct the citation."
+        return {
+            "text": f"In-text citation(s) {m.group(2)} exceed the total number of references ({m.group(1)}). Please provide the missing reference(s) or correct the citation.",
+            "location": "References",
+            "target_type": "general",
+            "target_val": "",
+        }
 
     m = re.match(r"^(Figure|Scheme)\s+(\d+):\s+в тексте есть ссылка на панель \(([a-z])\), но в подписи она не найдена\.$", s)
     if m:
-        return f"{m.group(1)} {m.group(2)}: panel ({m.group(3)}) is cited in the text, but its description is missing from the caption. Please update the caption."
+        kind = "fig" if m.group(1) == "Figure" else "sch"
+        short_lbl = f"Fig. {m.group(2)}" if kind == "fig" else f"Scheme {m.group(2)}"
+        return {
+            "text": f"{m.group(1)} {m.group(2)}: panel ({m.group(3)}) is cited in the text, but its description is missing from the caption. Please update the caption.",
+            "location": short_lbl,
+            "target_type": kind,
+            "target_val": m.group(2),
+        }
 
     m = re.match(r"^(Figure|Scheme|Table)\s+(\d+)\s+(?:добавлена?|есть в документе), но (?:ни разу )?не упомянут[ао]? в тексте\.$", s)
     if m:
-        return f"{m.group(1)} {m.group(2)} is provided in the manuscript, but is not cited in the main text. Please indicate where it should be mentioned."
+        kind_map = {"Figure": ("fig", "Fig."), "Scheme": ("sch", "Scheme"), "Table": ("tbl", "Table")}
+        kind, pref = kind_map[m.group(1)]
+        return {
+            "text": f"{m.group(1)} {m.group(2)} is provided in the manuscript, but is not cited in the main text. Please indicate where it should be mentioned.",
+            "location": f"{pref} {m.group(2)}",
+            "target_type": kind,
+            "target_val": m.group(2),
+        }
 
     m = re.match(r"^В тексте есть ссылка на (Figure|Scheme|Table)\s+(\d+), но .+$", s)
     if m:
-        return f"{m.group(1)} {m.group(2)} is cited in the text, but the corresponding file/table is missing. Please provide it."
+        pref = "Fig." if m.group(1) == "Figure" else m.group(1)
+        return {
+            "text": f"{m.group(1)} {m.group(2)} is cited in the text, but the corresponding file/table is missing. Please provide it.",
+            "location": f"{pref} {m.group(2)}",
+            "target_type": "general",
+            "target_val": "",
+        }
 
     m = re.match(r"^Упомянуто Equation \((.+)\), но уравнения с таким номером нет среди размеченных\.$", s)
     if m:
-        return f"Equation ({m.group(1)}) is cited in the text, but no equation with this number was found. Please check equation numbering."
+        return {
+            "text": f"Equation ({m.group(1)}) is cited in the text, but no equation with this number was found. Please check equation numbering.",
+            "location": f"Eq. ({m.group(1)})",
+            "target_type": "general",
+            "target_val": "",
+        }
 
     m = re.match(r"^Пропущены сопроводительные (рисунки|схемы|таблицы):\s*(.+)\.$", s)
     if m:
-        return f"The sequential numbering of Supplementary items is interrupted (missing: {m.group(2)}). Please check the Supplementary citations."
+        return {
+            "text": f"The sequential numbering of Supplementary items is interrupted (missing: {m.group(2)}). Please check the Supplementary citations.",
+            "location": "Suppl. Info",
+            "target_type": "general",
+            "target_val": "",
+        }
 
     m = re.match(r"^Reference \[(\d+)\]:\s+неполные метаданные \((.+)\), оставлен исходный текст.+$", s)
     if m:
-        return f"Reference [{m.group(1)}]: incomplete bibliographic metadata ({m.group(2)}). Please provide full bibliographic details (or DOI)."
+        return {
+            "text": f"Reference [{m.group(1)}]: incomplete bibliographic metadata ({m.group(2)}). Please provide full bibliographic details (or DOI).",
+            "location": f"Ref. [{m.group(1)}]",
+            "target_type": "ref",
+            "target_val": m.group(1),
+        }
 
     m = re.match(r"^Reference \[(\d+)\]:\s+DOI не найден.+$", s)
     if m:
-        return f"Reference [{m.group(1)}]: DOI could not be verified automatically. Please check the bibliographic details and provide a valid DOI if available."
+        return {
+            "text": f"Reference [{m.group(1)}]: DOI could not be verified automatically. Please check the bibliographic details and provide a valid DOI if available.",
+            "location": f"Ref. [{m.group(1)}]",
+            "target_type": "ref",
+            "target_val": m.group(1),
+        }
 
     m = re.match(r"^Reference \[(\d+)\]:\s+дубликат ссылки \[(\d+)\]\.$", s)
     if m:
-        return f"Reference [{m.group(1)}] appears to be a duplicate of Reference [{m.group(2)}]. Please check and confirm."
+        return {
+            "text": f"Reference [{m.group(1)}] appears to be a duplicate of Reference [{m.group(2)}]. Please check and confirm.",
+            "location": f"Ref. [{m.group(1)}]",
+            "target_type": "ref",
+            "target_val": m.group(1),
+        }
 
-    return s
+    return {"text": s, "location": "General", "target_type": "general", "target_val": ""}
 
 
 def extract_inline_aqs_from_typst(typst_source: str) -> list[dict]:
@@ -5145,6 +5209,56 @@ def extract_inline_aqs_from_typst(typst_source: str) -> list[dict]:
         comment = m.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
         found.append({"snippet": snippet, "comment": comment})
     return found
+
+def inject_auto_aq_markers_in_article(article_typ: str, auto_queries: list[dict], start_aq_num: int) -> tuple[str, list[dict]]:
+    """
+    Вставляет видимые бейджи [AQ#] и якоря прямо в текст/подписи/ссылки статьи
+    для автоматических замечаний, чтобы из таблицы Author Queries работали кликабельные ссылки.
+    """
+    enriched = []
+    cur_typ = article_typ
+
+    for offset, q in enumerate(auto_queries):
+        aq_num = start_aq_num + offset
+        q_copy = dict(q)
+        q_copy["aq_num"] = aq_num
+        t_type = q_copy.get("target_type", "general")
+        t_val = str(q_copy.get("target_val", "")).strip()
+        anchor = ""
+
+        if t_type == "cit_jump" and t_val:
+            # Ищем первое упоминание проблемной ссылки в основном тексте (до References)
+            pat = re.compile(rf"(#link\(<ref-{re.escape(t_val)}>\)\[[^\]]*\])")
+            m = pat.search(cur_typ)
+            if m:
+                anchor = f"aq-auto-{aq_num}"
+                badge = f'#aq_auto_badge({aq_num})[#metadata({aq_num}) <{anchor}>]'
+                cur_typ = cur_typ[: m.end()] + badge + cur_typ[m.end() :]
+        elif t_type == "fig" and t_val:
+            anchor = f"fig-{t_val}"
+            marker = f"[Figure {t_val} •]"
+            if marker in cur_typ:
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+        elif t_type == "sch" and t_val:
+            anchor = f"sch-{t_val}"
+            marker = f"[Scheme {t_val} •]"
+            if marker in cur_typ:
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+        elif t_type == "tbl" and t_val:
+            anchor = f"tbl-{t_val}"
+            marker = f"[Table {t_val} •]"
+            if marker in cur_typ:
+                cur_typ = cur_typ.replace(marker, f"{marker}#aq_auto_badge({aq_num})", 1)
+        elif t_type == "ref" and t_val:
+            anchor = f"ref-{t_val}"
+            marker = f"] <ref-{t_val}>"
+            if marker in cur_typ:
+                cur_typ = cur_typ.replace(marker, f" #aq_auto_badge({aq_num})]{marker[1:]}", 1)
+
+        q_copy["anchor"] = anchor
+        enriched.append(q_copy)
+
+    return cur_typ, enriched
 
 
 def render_typst_proof_cover_sheet(
@@ -5175,28 +5289,39 @@ def render_typst_proof_cover_sheet(
     rows_typ = []
     aq_idx = 1
 
+    resp_box = (
+        f'#box(width: 100%, height: 1.35cm, stroke: 0.5pt + rgb("#CCCCCC"), radius: 3pt, inset: 4pt)['
+        f'#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))'
+        f'#v(0.35cm)#line(length: 100%, stroke: (paint: rgb("#DDDDDD"), thickness: 0.5pt, dash: "dotted"))]'
+    )
+
     # 1. Ручные замечания из текста (с динамической страницей и кликабельным переходом)
     for item in inline_aqs:
         snip_esc = escape_typst(item["snippet"][:110] + ("…" if len(item["snippet"]) > 110 else ""))
         comm_esc = escape_typst(item["comment"])
+        loc_expr = f'#link(<aq-in-{aq_idx}>)[#context {{ let q = query(<aq-in-{aq_idx}>); if q.len() > 0 {{ "p. " + str(counter(page).at(q.first().location()).first()) }} else {{ "Text" }} }}]'
         rows_typ.append(
             f'[#link(<aq-in-{aq_idx}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]] <aq-row-{aq_idx}>], '
-            f'[#context {{ let q = query(<aq-in-{aq_idx}>); if q.len() > 0 {{ "p. " + str(counter(page).at(q.first().location()).first()) }} else {{ "—" }} }}], '
+            f'[{loc_expr}], '
             f'[{comm_esc} \\ #text(size: 7.5pt, fill: rgb("#555555"))[#emph[Context: "{snip_esc}"]]], '
-            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Editor]]'
+            f'[{resp_box}]'
         )
         aq_idx += 1
 
-    # 2. Автоматические замечания из диагностики (на английском)
-    for q_txt in auto_queries:
-        if not str(q_txt).strip():
+    # 2. Автоматические замечания (с конкретным Location и гиперссылкой в PDF)
+    for q in auto_queries:
+        q_txt = str(q.get("text", "")).strip()
+        if not q_txt:
             continue
-        rows_typ.append(
-            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]], '
-            f'[General], '
-            f'[{escape_typst(str(q_txt).strip())}], '
-            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Auto-check]]'
-        )
+        loc_txt = escape_typst(q.get("location", "General"))
+        anc = q.get("anchor", "")
+        if anc:
+            id_cell = f'[#link(<{anc}>)[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]] <aq-row-{aq_idx}>]'
+            loc_cell = f'[#link(<{anc}>)[{loc_txt}]]'
+        else:
+            id_cell = f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}] <aq-row-{aq_idx}>]'
+            loc_cell = f'[{loc_txt}]'
+        rows_typ.append(f'{id_cell}, {loc_cell}, [{escape_typst(q_txt)}], [{resp_box}]')
         aq_idx += 1
 
     # 3. Общие замечания редактора
@@ -5204,16 +5329,16 @@ def render_typst_proof_cover_sheet(
         if not line.strip():
             continue
         rows_typ.append(
-            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}]], '
+            f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{aq_idx}] <aq-row-{aq_idx}>], '
             f'[General], '
             f'[{escape_typst(line.strip())}], '
-            f'[#text(size: 7.5pt, fill: rgb("{hdr_col}"))[Editor]]'
+            f'[{resp_box}]'
         )
         aq_idx += 1
 
     if not rows_typ:
         rows_typ.append(
-            '[—], [—], [No specific queries were raised. Please review the entire proof carefully for accuracy.], [Editor]'
+            f'[—], [—], [No specific queries were raised. Please review the entire proof carefully for accuracy.], [{resp_box}]'
         )
 
     table_rows_str = ",\n    ".join(rows_typ)
@@ -5226,6 +5351,7 @@ def render_typst_proof_cover_sheet(
     align(center)[Author Proof Sheet — Page #counter(page).display("i")]
   }},
 )[
+  #set par.line(numbering: none)
   #block(width: 100%, fill: rgb("{primary}"), inset: (x: 12pt, y: 8pt), radius: 4pt)[
     #grid(
       columns: (auto, 1fr),
@@ -5250,20 +5376,22 @@ def render_typst_proof_cover_sheet(
   #set text(size: 8.5pt, hyphenate: false)
   #set par(justify: false, leading: 0.45em)
   #table(
-    columns: (1.4cm, 1.8cm, 1fr, 2.0cm),
+    columns: (1.25cm, 1.9cm, 1fr, 5.2cm),
     align: left + top,
-    stroke: none,
-    fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else if calc.odd(y) {{ none }} else {{ rgb("#FAFAFA") }},
+    stroke: 0.5pt + rgb("#D8D8D8"),
+    fill: (x, y) => if y == 0 {{ rgb("{bg_tint}") }} else {{ none }},
     inset: (x: 5pt, y: 5pt),
     table.hline(stroke: 1.2pt + rgb("{primary}")),
-    [*ID*], [*Location*], [*Query / Comment*], [*Source*],
+    [*Query*], [*Location*], [*Details*], [*Author Response*],
     table.hline(stroke: 0.8pt + rgb("{primary}")),
     {table_rows_str},
     table.hline(stroke: 1.2pt + rgb("{primary}")),
   )
 ]
 #counter(page).update(1)
+#set par.line(numbering: n => text(size: 6.5pt, fill: rgb("{hdr_col}"))[#n], number-clearance: 6pt)
 '''
+
 
 def build_typst_document(
     theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers,
@@ -5317,14 +5445,18 @@ def build_typst_document(
             theme, meta, has_equations=has_eqs, authors=authors, front_matter=front_matter, proof_mode=proof_mode
         )
     ]
+    article_joined = "\n".join(article_parts)
     if proof_mode:
-        inline_aqs = extract_inline_aqs_from_typst("\n".join(article_parts))
+        inline_aqs = extract_inline_aqs_from_typst(article_joined)
+        article_joined, enriched_auto_q = inject_auto_aq_markers_in_article(
+            article_joined, proof_auto_queries or [], start_aq_num=len(inline_aqs) + 1
+        )
         parts.append(
             render_typst_proof_cover_sheet(
-                theme, meta, authors, inline_aqs, proof_auto_queries or [], proof_general_notes
+                theme, meta, authors, inline_aqs, enriched_auto_q, proof_general_notes
             )
         )
-    parts.extend(article_parts)
+    parts.append(article_joined)
     raw_doc = "\n".join(parts)
     raw_doc = raw_doc.replace("\u200b", "").replace("\ufeff", "")
     return re.sub(r"\\\s*\n\s*(?=\n|#v\()", "\n", raw_doc)
@@ -7869,155 +8001,228 @@ def render_tab_proof_view():
                 _render_proof_block_row(f"blk:{rb['id']}", f"Reference [{idx_r}]", html_wrapper=f"<small><b>[{idx_r}]</b> {{content}}</small>")
 
 def render_tab_preview_and_export():
-    c1, c2 = st.columns(2)
-    with c1:
-        proj_up = st.file_uploader("Загрузить проект (.zip) — перезапишет текущее состояние", type=["zip"], key="tab7_zip_uploader")
-        if proj_up is not None and st.session_state.get("last_loaded_zip_id_tab7") != proj_up.file_id:
-            try:
-                load_project_zip(proj_up)
-                st.session_state.last_loaded_zip_id_tab7 = proj_up.file_id
-                st.success(f"Проект из {proj_up.name} загружен.")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Ошибка загрузки архива: {e}")
-    with c2:
-        st.download_button(
-            "💾 Сохранить проект (.zip)",
-            data=export_project_zip(),
-            file_name=get_project_zip_filename(),
-            mime="application/zip",
-            use_container_width=True,
-            key="tab7_download_zip",
+    primary = st.session_state.theme.get("primary_color", "#6B1D1D")
+    accent = st.session_state.theme.get("header_text_color", "#8C4A4A")
+    bg_tint = st.session_state.theme.get("bg_tint_color", "#F7EFEF")
+
+    if "tab8_active_panel" not in st.session_state:
+        st.session_state.tab8_active_panel = None
+
+    has_pdf = bool(st.session_state.get("pdf_bytes"))
+    has_proof = bool(st.session_state.get("proof_pdf_bytes"))
+    has_ap = bool(st.session_state.get("authors_print_pdf_bytes"))
+
+    auto_en_list = [
+        parse_diagnostic_for_aq(m)
+        for lvl, m in st.session_state.diagnostics
+        if lvl in ("error", "warning")
+    ]
+    inline_aq_cnt = len(extract_inline_aqs_from_typst(st.session_state.typst_source or ""))
+    total_aq_cnt = len(auto_en_list) + inline_aq_cnt
+
+    # Стилизация верхних карточек пульта под 3 цвета текущей темы
+    st.markdown(
+        f"""
+        <style>
+        .cta-stage-card {{
+            border: 1px solid #e2e8f0;
+            border-top: 4px solid {primary};
+            border-radius: 10px;
+            padding: 12px 14px 10px 14px;
+            background: #ffffff;
+            margin-bottom: 8px;
+        }}
+        .cta-stage-badge {{
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: {primary};
+            background: {bg_tint};
+            padding: 2px 8px;
+            border-radius: 12px;
+            margin-bottom: 6px;
+        }}
+        .cta-stage-title {{
+            font-size: 15.5px;
+            font-weight: 700;
+            color: #1e293b;
+            margin: 0 0 4px 0;
+        }}
+        .cta-stage-desc {{
+            font-size: 12.5px;
+            color: {accent};
+            margin: 0;
+            min-height: 34px;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # ================= 1. ВЕРХНИЙ ПУЛЬТ: 4 КАРТОЧКИ В ОДНУ ЛИНИЮ =================
+    col1, col2, col3, col4 = st.columns(4)
+
+    # --- Карточка 1: Основной PDF ---
+    with col1:
+        st.markdown(
+            f"""
+            <div class="cta-stage-card">
+                <div class="cta-stage-badge">Этап 1 · Сборка</div>
+                <div class="cta-stage-title">📄 Основной PDF</div>
+                <div class="cta-stage-desc">Проверка ссылок и компиляция макета статьи в Typst.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-
-    st.divider()
-    if st.button("Проверить статью и собрать PDF", type="primary", key="tab7_build_pdf"):
-        ok, msg = run_build_and_diagnostics()
-        if ok:
-            st.success(msg)
-        else:
-            st.error(msg)
-
-    if st.session_state.diagnostics:
-        st.subheader("Диагностика ссылок, рисунков, схем, таблиц и уравнений")
-        has_ref_order_issue = False
-        for level, msg in st.session_state.diagnostics:
-            if level == "error":
-                st.error(msg)
-            elif level == "warning":
-                st.warning(msg)
-                if ("Нарушен последовательный порядок" in msg) or ("Не процитированы источники" in msg):
-                    has_ref_order_issue = True
+        if st.button("🚀 Проверить и собрать", type="primary", use_container_width=True, key="tab8_build_pdf"):
+            ok, msg = run_build_and_diagnostics()
+            if ok:
+                st.toast("Основной PDF успешно собран!", icon="✅")
             else:
-                st.success(msg)
-
-        if has_ref_order_issue:
-            if st.session_state.pop("_reset_tab8_auto_renum", False):
-                st.session_state["tab8_auto_renum_refs"] = False
-            auto_renum = st.checkbox(
-                "Автоматическая перенумерация ссылок по порядку упоминания (перезапишет блоки; непроцитированные останутся на местах с жёлтой подсветкой)",
-                key="tab8_auto_renum_refs",
+                st.error(msg)
+        if has_pdf:
+            st.download_button(
+                "📥 Скачать PDF",
+                data=st.session_state.pdf_bytes,
+                file_name=get_pdf_filename(),
+                mime="application/pdf",
+                use_container_width=True,
+                key="tab8_download_pdf",
             )
-            if auto_renum:
-                preview_plan = compute_cta_reference_renumber_plan(
-                    st.session_state.parsed_blocks,
-                    st.session_state.figures,
-                    st.session_state.tables,
-                    schemes=st.session_state.schemes,
-                )
-                st.info(
-                    f"Будет перенумеровано ссылок: **{preview_plan['moved_count']}**. "
-                    + (
-                        f"Непроцитированные (останутся на своих номерах с подсветкой в PDF): **{preview_plan['uncited']}**."
-                        if preview_plan["uncited"]
-                        else "Непроцитированных ссылок нет."
-                    )
-                )
-                if st.button("🔄 Применить перенумерацию и пересобрать PDF", type="primary", key="tab8_apply_renum_btn"):
-                    st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
-                    apply_cta_reference_renumbering(
-                        st.session_state.parsed_blocks,
-                        st.session_state.figures,
-                        st.session_state.tables,
-                        schemes=st.session_state.schemes,
-                    )
-                    _bump_ui_generations(media=True)
-                    st.session_state.proof_changes = {}
-                    ok, msg = run_build_and_diagnostics()
-                    st.session_state["_reset_tab8_auto_renum"] = True
-                    if ok:
-                        st.success("Ссылки перенумерованы, PDF пересобран.")
-                    else:
-                        st.error(msg)
-                    st.rerun()
 
-
-    if st.session_state.get("typst_compile_error"):
-        st.subheader("Диагностика ошибки компиляции Typst")
-        st.code(st.session_state.typst_compile_error, language="text")
-
-    if st.session_state.pdf_bytes:
-        dl_col1, dl_col2 = st.columns(2)
-        dl_col1.download_button(
-            f"📄 Скачать готовый PDF ({get_pdf_filename()})",
-            data=st.session_state.pdf_bytes,
-            file_name=get_pdf_filename(),
-            mime="application/pdf",
-            type="primary",
+    # --- Карточка 2: Author Proof (промежуточный этап) ---
+    with col2:
+        st.markdown(
+            f"""
+            <div class="cta-stage-card">
+                <div class="cta-stage-badge">Этап 2 · Гранка</div>
+                <div class="cta-stage-title">📋 Author Proof</div>
+                <div class="cta-stage-desc">Лист замечаний AQ ({total_aq_cnt}) + нумерация строк для авторов.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        proof_open = st.session_state.tab8_active_panel == "proof"
+        if st.button(
+            "▲ Скрыть настройки" if proof_open else "⚙️ Настроить и собрать",
             use_container_width=True,
-            key="tab7_download_pdf",
-        )
-        ojs_html_zip = html_exporter.build_ojs_html_zip(
-            st.session_state.theme,
-            st.session_state.meta,
-            st.session_state.front_matter,
-            st.session_state.authors,
-            st.session_state.affiliations_df,
-            st.session_state.parsed_blocks,
-            st.session_state.figures,
-            st.session_state.tables,
-            st.session_state.disclaimers,
-            schemes=st.session_state.schemes,
-        )
-        ojs_zip_name = f"CTA_{st.session_state.meta.get('year', '2026')}_{st.session_state.meta.get('issue', 'article')}_OJS_HTML.zip"
-        dl_col2.download_button(
-            f"🌐 Скачать HTML для OJS (.zip)",
-            data=ojs_html_zip,
-            file_name=ojs_zip_name,
-            mime="application/zip",
-            use_container_width=True,
-            key="tab7_download_ojs_html",
-        )
+            disabled=not has_pdf,
+            key="tab8_toggle_proof",
+        ):
+            st.session_state.tab8_active_panel = None if proof_open else "proof"
+            st.rerun()
+        if has_proof:
+            base_t = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
+            st.download_button(
+                "📥 Скачать Proof PDF",
+                data=st.session_state.proof_pdf_bytes,
+                file_name=f"{base_t}_AUTHOR_PROOF.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="tab8_download_proof",
+            )
 
-        st.divider()
-        make_proof = st.checkbox(
-            "Собрать Author Proof PDF (гранка для авторов с листом замечаний AQ и нумерацией строк)",
-            value=False,
-            key="tab8_make_proof",
+    # --- Карточка 3: Authors' Print (финальный этап) ---
+    with col3:
+        st.markdown(
+            f"""
+            <div class="cta-stage-card">
+                <div class="cta-stage-badge">Этап 3 · Финал</div>
+                <div class="cta-stage-title">✨ Authors' Print</div>
+                <div class="cta-stage-desc">Обложка выпуска, How to cite, QR-код и ссылки Scopus/SJR.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        if make_proof:
-            auto_en_list = [
-                translate_diagnostic_to_en(m)
-                for lvl, m in st.session_state.diagnostics
-                if lvl in ("error", "warning")
-            ]
+        ap_open = st.session_state.tab8_active_panel == "ap"
+        if st.button(
+            "▲ Скрыть настройки" if ap_open else "⚙️ Настроить обложку",
+            use_container_width=True,
+            disabled=not has_pdf,
+            key="tab8_toggle_ap",
+        ):
+            st.session_state.tab8_active_panel = None if ap_open else "ap"
+            st.rerun()
+        if has_ap:
+            base_t = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
+            st.download_button(
+                "📥 Скачать Authors' Print",
+                data=st.session_state.authors_print_pdf_bytes,
+                file_name=f"{base_t}_authors_print.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="tab8_download_ap",
+            )
+
+    # --- Карточка 4: HTML для OJS ---
+    with col4:
+        st.markdown(
+            f"""
+            <div class="cta-stage-card">
+                <div class="cta-stage-badge">Веб · OJS</div>
+                <div class="cta-stage-title">🌐 HTML для OJS</div>
+                <div class="cta-stage-desc">Архив index.html + images/, KaTeX и теги Google Scholar.</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if has_pdf:
+            ojs_html_zip = html_exporter.build_ojs_html_zip(
+                st.session_state.theme,
+                st.session_state.meta,
+                st.session_state.front_matter,
+                st.session_state.authors,
+                st.session_state.affiliations_df,
+                st.session_state.parsed_blocks,
+                st.session_state.figures,
+                st.session_state.tables,
+                st.session_state.disclaimers,
+                schemes=st.session_state.schemes,
+            )
+            ojs_zip_name = f"CTA_{st.session_state.meta.get('year', '2026')}_{st.session_state.meta.get('issue', 'article')}_OJS_HTML.zip"
+            st.download_button(
+                "📥 Скачать OJS (.zip)",
+                data=ojs_html_zip,
+                file_name=ojs_zip_name,
+                mime="application/zip",
+                type="primary",
+                use_container_width=True,
+                key="tab8_download_ojs_html",
+            )
+        else:
+            st.button(
+                "📥 Скачать OJS (.zip)",
+                disabled=True,
+                use_container_width=True,
+                key="tab8_download_ojs_disabled",
+                help="Сначала соберите основной PDF (Этап 1).",
+            )
+
+    # ================= 2. КОНТЕКСТНАЯ ПАНЕЛЬ НАСТРОЕК (ПОД КАРТОЧКАМИ) =================
+    if st.session_state.tab8_active_panel == "proof" and has_pdf:
+        with st.container(border=True):
+            st.subheader("📋 Настройки Author Proof PDF")
             selected_auto_q = []
             if auto_en_list:
                 st.caption("Автоматические замечания (переведены на английский — снимите галочку с лишних):")
-                for idx_q, q_en in enumerate(auto_en_list):
-                    c_chk, c_txt = st.columns([0.4, 9.6])
+                for idx_q, q_obj in enumerate(auto_en_list):
+                    c_chk, c_loc, c_txt = st.columns([0.4, 1.3, 8.3])
                     use_q = c_chk.checkbox("", value=True, key=f"aq_auto_use_{idx_q}", label_visibility="collapsed")
+                    c_loc.markdown(f"`{q_obj['location']}`")
                     edited_q = c_txt.text_input(
                         f"Auto AQ {idx_q + 1}",
-                        value=q_en,
+                        value=q_obj["text"],
                         key=f"aq_auto_txt_{idx_q}",
                         label_visibility="collapsed",
                     )
                     if use_q and edited_q.strip():
-                        selected_auto_q.append(edited_q.strip())
+                        q_out = dict(q_obj)
+                        q_out["text"] = edited_q.strip()
+                        selected_auto_q.append(q_out)
 
-            inline_cnt = len(extract_inline_aqs_from_typst(st.session_state.typst_source or ""))
-            st.caption(f"Ручных комментариев `[AQ]` из Proof View (вкладка 7): **{inline_cnt}**.")
+            st.caption(f"Ручных комментариев `[AQ]` из Proof View (вкладка 7): **{inline_aq_cnt}**.")
 
             general_aq = st.text_area(
                 "Общие замечания авторам (по одному на строку, на английском)",
@@ -8026,7 +8231,8 @@ def render_tab_preview_and_export():
                 key="tab8_general_aq",
             )
 
-            if st.button("📋 Собрать Author Proof PDF", type="primary", key="tab8_build_proof_btn"):
+            c_pb1, c_pb2 = st.columns([2, 1])
+            if c_pb1.button("📋 Собрать Author Proof PDF", type="primary", use_container_width=True, key="tab8_build_proof_btn"):
                 try:
                     proof_typ = build_typst_document(
                         st.session_state.theme,
@@ -8044,34 +8250,22 @@ def render_tab_preview_and_export():
                         proof_general_notes=general_aq,
                     )
                     st.session_state.proof_pdf_bytes = compile_typst_to_pdf(proof_typ)
-                    st.success("Author Proof PDF успешно собран!")
+                    st.success("Author Proof PDF успешно собран! Скачайте его на карточке «Author Proof» выше.")
+                    st.rerun()
                 except Exception as e:
                     st.error(f"Ошибка сборки Author Proof PDF: {e}")
+            if c_pb2.button("Закрыть панель", use_container_width=True, key="tab8_close_proof"):
+                st.session_state.tab8_active_panel = None
+                st.rerun()
 
-            if st.session_state.get("proof_pdf_bytes"):
-                base_t = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
-                proof_fname = f"{base_t}_AUTHOR_PROOF.pdf"
-                st.download_button(
-                    f"📥 Скачать Author Proof PDF ({proof_fname})",
-                    data=st.session_state.proof_pdf_bytes,
-                    file_name=proof_fname,
-                    mime="application/pdf",
-                    key="tab8_download_proof",
-                )
-
-
-        st.divider()
-        make_ap = st.checkbox(
-            "Сделать Authors' print (добавить Cover-страницу выпуска)",
-            value=bool(st.session_state.get("ap_cover_path")),
-            key="tab7_make_ap",
-        )
-        if make_ap:
+    elif st.session_state.tab8_active_panel == "ap" and has_pdf:
+        with st.container(border=True):
+            st.subheader("✨ Настройки Authors' Print (Cover-страница выпуска)")
             c_ap1, c_ap2 = st.columns([1.2, 1.8])
             ap_cover_file = c_ap1.file_uploader(
                 "Загрузить обложку выпуска (PNG/JPG)",
                 type=["png", "jpg", "jpeg"],
-                key="tab7_ap_cover_up",
+                key="tab8_ap_cover_up",
             )
             if ap_cover_file is not None and st.session_state.get("last_ap_cover_id") != ap_cover_file.file_id:
                 st.session_state.ap_cover_path = save_uploaded_asset(ap_cover_file)
@@ -8079,42 +8273,158 @@ def render_tab_preview_and_export():
 
             ap_cover_ready = bool(st.session_state.ap_cover_path and os.path.exists(st.session_state.ap_cover_path))
             if ap_cover_ready:
-                c_ap1.image(st.session_state.ap_cover_path, caption="Текущая обложка выпуска", width=140)
+                c_ap1.image(st.session_state.ap_cover_path, caption="Текущая обложка выпуска", width=130)
 
             ap_issue_url = c_ap2.text_input(
                 "Ссылка на страницу выпуска (клик по обложке)",
                 value=st.session_state.get("ap_issue_url", "https://chimicatechnoacta.ru"),
-                key="tab7_ap_issue_url",
+                key="tab8_ap_issue_url",
             )
             st.session_state.ap_issue_url = ap_issue_url
 
-            if st.button("✨ Собрать Authors' print (PDF)", type="primary", disabled=not ap_cover_ready, key="tab7_build_ap"):
+            c_ab1, c_ab2 = st.columns([2, 1])
+            if c_ab1.button(
+                "✨ Собрать Authors' Print (PDF)",
+                type="primary",
+                disabled=not ap_cover_ready,
+                use_container_width=True,
+                key="tab8_build_ap",
+            ):
                 try:
                     st.session_state.authors_print_pdf_bytes = compile_authors_print_pdf(
                         st.session_state.pdf_bytes,
                         st.session_state.ap_cover_path,
                         st.session_state.ap_issue_url,
                     )
-                    st.success("Authors' print успешно собран!")
+                    st.success("Authors' Print успешно собран! Скачайте его на карточке «Authors' Print» выше.")
+                    st.rerun()
                 except Exception as e:
-                    st.error(f"Ошибка сборки Authors' print: {e}")
+                    st.error(f"Ошибка сборки Authors' Print: {e}")
+            if c_ab2.button("Закрыть панель", use_container_width=True, key="tab8_close_ap"):
+                st.session_state.tab8_active_panel = None
+                st.rerun()
 
-            if st.session_state.authors_print_pdf_bytes:
-                base_title = sanitize_filename(st.session_state.meta.get("title", ""), fallback="article")[:50].strip(" ._")
-                ap_name = f"{base_title}_authors_print.pdf"
-                st.download_button(
-                    f"📥 Скачать Authors' print ({ap_name})",
-                    data=st.session_state.authors_print_pdf_bytes,
-                    file_name=ap_name,
-                    mime="application/pdf",
-                    key="tab7_download_ap",
-                )
-
+    # ================= 3. ДИАГНОСТИКА И АВТОПЕРЕНУМЕРАЦИЯ ССЫЛОК =================
+    if st.session_state.diagnostics:
         st.divider()
-        render_full_pdf_viewer(st.session_state.pdf_bytes)
+        err_cnt = sum(1 for lvl, _ in st.session_state.diagnostics if lvl == "error")
+        warn_cnt = sum(1 for lvl, _ in st.session_state.diagnostics if lvl == "warning")
+        has_ref_order_issue = any(
+            lvl == "warning" and (("Нарушен последовательный порядок" in msg) or ("Не процитированы источники" in msg))
+            for lvl, msg in st.session_state.diagnostics
+        )
 
-    if st.session_state.typst_source:
-        with st.expander("Показать сгенерированный код Typst"):
+        if err_cnt == 0 and warn_cnt == 0:
+            st.success("Проверка пройдена: все разделы, рисунки, схемы, панели, таблицы, уравнения, S-материалы и ссылки согласованы.")
+        else:
+            with st.expander(
+                f"🔍 Диагностика статьи — ошибок: {err_cnt}, предупреждений: {warn_cnt}",
+                expanded=True,
+            ):
+                for level, msg in st.session_state.diagnostics:
+                    if level == "error":
+                        st.error(msg)
+                    elif level == "warning":
+                        st.warning(msg)
+                    else:
+                        st.success(msg)
+
+                if has_ref_order_issue:
+                    if st.session_state.pop("_reset_tab8_auto_renum", False):
+                        st.session_state["tab8_auto_renum_refs"] = False
+                    auto_renum = st.checkbox(
+                        "Автоматическая перенумерация ссылок по порядку упоминания (перезапишет блоки; непроцитированные останутся на местах с жёлтой подсветкой)",
+                        key="tab8_auto_renum_refs",
+                    )
+                    if auto_renum:
+                        preview_plan = compute_cta_reference_renumber_plan(
+                            st.session_state.parsed_blocks,
+                            st.session_state.figures,
+                            st.session_state.tables,
+                            schemes=st.session_state.schemes,
+                        )
+                        st.info(
+                            f"Будет перенумеровано ссылок: **{preview_plan['moved_count']}**. "
+                            + (
+                                f"Непроцитированные (останутся на своих номерах с подсветкой в PDF): **{preview_plan['uncited']}**."
+                                if preview_plan["uncited"]
+                                else "Непроцитированных ссылок нет."
+                            )
+                        )
+                        if st.button("🔄 Применить перенумерацию и пересобрать PDF", type="primary", key="tab8_apply_renum_btn"):
+                            st.session_state.undo_stack.append(copy.deepcopy(st.session_state.parsed_blocks))
+                            apply_cta_reference_renumbering(
+                                st.session_state.parsed_blocks,
+                                st.session_state.figures,
+                                st.session_state.tables,
+                                schemes=st.session_state.schemes,
+                            )
+                            _bump_ui_generations(media=True)
+                            st.session_state.proof_changes = {}
+                            ok, msg = run_build_and_diagnostics()
+                            st.session_state["_reset_tab8_auto_renum"] = True
+                            if ok:
+                                st.success("Ссылки перенумерованы, PDF пересобран.")
+                            else:
+                                st.error(msg)
+                            st.rerun()
+
+    if st.session_state.get("typst_compile_error"):
+        st.subheader("Диагностика ошибки компиляции Typst")
+        st.code(st.session_state.typst_compile_error, language="text")
+
+    # ================= 4. ВСТРОЕННЫЙ ПРОСМОТРЩИК PDF (С ПЕРЕКЛЮЧАТЕЛЕМ) =================
+    available_pdfs: dict[str, bytes] = {}
+    if has_pdf:
+        available_pdfs["Основной PDF"] = st.session_state.pdf_bytes
+    if has_proof:
+        available_pdfs["Author Proof PDF"] = st.session_state.proof_pdf_bytes
+    if has_ap:
+        available_pdfs["Authors' Print PDF"] = st.session_state.authors_print_pdf_bytes
+
+    if available_pdfs:
+        st.divider()
+        if len(available_pdfs) > 1:
+            chosen_pdf_label = st.radio(
+                "Что показывать в предпросмотре:",
+                list(available_pdfs.keys()),
+                horizontal=True,
+                key="tab8_preview_selector",
+            )
+        else:
+            chosen_pdf_label = next(iter(available_pdfs.keys()))
+        render_full_pdf_viewer(available_pdfs[chosen_pdf_label])
+
+    # ================= 5. СЛУЖЕБНЫЙ БЛОК: ZIP-ПРОЕКТ И КОД TYPST =================
+    st.divider()
+    with st.expander("💾 Управление проектом (.zip) и исходный код Typst", expanded=False):
+        zc1, zc2 = st.columns(2)
+        with zc1:
+            proj_up = st.file_uploader(
+                "Загрузить проект (.zip) — перезапишет текущее состояние",
+                type=["zip"],
+                key="tab8_zip_uploader",
+            )
+            if proj_up is not None and st.session_state.get("last_loaded_zip_id_tab8") != proj_up.file_id:
+                try:
+                    load_project_zip(proj_up)
+                    st.session_state.last_loaded_zip_id_tab8 = proj_up.file_id
+                    st.success(f"Проект из {proj_up.name} загружен.")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Ошибка загрузки архива: {e}")
+        with zc2:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            st.download_button(
+                "💾 Сохранить проект (.zip)",
+                data=export_project_zip(),
+                file_name=get_project_zip_filename(),
+                mime="application/zip",
+                use_container_width=True,
+                key="tab8_download_zip",
+            )
+
+        if st.session_state.typst_source:
             st.code(st.session_state.typst_source, language="typst")
 
 
