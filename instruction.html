@@ -506,7 +506,7 @@
             padding: 5px 13px;
             font-weight: 600;
             color: var(--primary);
-            min-width: 190px;
+            min-width: 195px;
             text-align: center;
         }
 
@@ -645,16 +645,16 @@
                 {logo_html}
             </div>
             <div class="header-title">CTA Typesetter</div>
-            <div class="header-subtitle">Система автоматизированной научной вёрстки Chimica Techno Acta</div>
-            <div class="header-tagline">Парсинг .docx · Crossref DOI → CTA · MathType/LaTeX · Сквозная корректура · Typst PDF · Authors' Print</div>
-            <span class="header-version">📌 Полное руководство пользователя · Цветовая тема синхронизирована с Вкладкой 1</span>
+            <div class="header-subtitle">Издательская платформа полного цикла для Chimica Techno Acta</div>
+            <div class="header-tagline">Парсинг .docx · Crossref DOI → CTA · MathType/LaTeX · Proof View &amp; AQ · Author Proof PDF · OJS HTML · Authors' Print</div>
+            <span class="header-version">📌 Полное руководство пользователя · Цветовая палитра синхронизирована с Вкладкой 1</span>
         </header>
 
         <!-- Панель поиска и управления -->
         <div class="guide-toolbar">
             <div class="search-wrapper">
                 <span class="search-icon">🔍</span>
-                <input type="text" id="guideSearch" class="search-input" placeholder="Поиск по инструкции (например: MathType, Crossref, альбомный, перенумерация, Proof View, Authors' print)..." oninput="filterGuide()">
+                <input type="text" id="guideSearch" class="search-input" placeholder="Поиск по инструкции (например: AQ, Author Proof, OJS, HTML, перенумерация, MathType, Crossref, альбомный)..." oninput="filterGuide()">
             </div>
             <span class="search-count" id="searchCount"></span>
             <div class="toolbar-buttons">
@@ -674,8 +674,8 @@
                 <div class="toc-item"><a href="#sec-tab4">5. Вкладка 4: Abstract, Keywords и Key findings</a> <span class="badge badge-required">Этап 4</span></div>
                 <div class="toc-item"><a href="#sec-tab5">6. Вкладка 5: Рисунки, схемы, таблицы и формулы</a> <span class="badge badge-advanced">Медиа</span></div>
                 <div class="toc-item"><a href="#sec-tab6">7. Вкладка 6: Дисклеймеры и CRediT</a> <span class="badge badge-optional">Этап 6</span></div>
-                <div class="toc-item"><a href="#sec-tab7">8. Вкладка 7: Сквозная корректура (Proof View)</a> <span class="badge badge-new">Корректура</span></div>
-                <div class="toc-item"><a href="#sec-tab8">9. Вкладка 8: Диагностика, перенумерация и PDF</a> <span class="badge badge-required">Экспорт</span></div>
+                <div class="toc-item"><a href="#sec-tab7">8. Вкладка 7: Proof View и комментарии (AQ)</a> <span class="badge badge-new">Обновлено</span></div>
+                <div class="toc-item"><a href="#sec-tab8">9. Вкладка 8: Диагностика, Proof PDF, OJS HTML и экспорт</a> <span class="badge badge-new">Обновлено</span></div>
                 <div class="toc-item"><a href="#sec-typography">10. Автоматическая типографика и закладки PDF</a> <span class="badge badge-info">Typst</span></div>
                 <div class="toc-item"><a href="#sec-trouble">11. Частые проблемы и решения</a> <span class="badge badge-optional">Помощь</span></div>
             </div>
@@ -689,7 +689,7 @@
                 <span class="section-badge badge-required">База</span>
             </div>
             <p class="section-description">
-                CTA Typesetter превращает авторскую рукопись <code>.docx</code> в готовый к публикации PDF-файл научного журнала <em>Chimica Techno Acta</em> с кликабельными ссылками, QR-кодом, CrossMark, сбалансированными колонками и версией Authors' print.
+                CTA Typesetter превращает авторскую рукопись <code>.docx</code> в полный издательский пакет для <em>Chimica Techno Acta</em>: финальный PDF, корректурную гранку <strong>Author Proof PDF</strong> с листом замечаний, веб-версию <strong>HTML для OJS (.zip)</strong> и подарочную версию <strong>Authors' print</strong>.
             </p>
 
             <div class="step-card required">
@@ -707,8 +707,8 @@
                         <div class="pipeline-step"><span class="stage">4. Front Matter</span><span class="arrow">→</span><span>Отредактируйте Abstract, Keywords (до 6), Funding и 3–5 пунктов Key findings.</span></div>
                         <div class="pipeline-step"><span class="stage">5. Медиа и формулы</span><span class="arrow">→</span><span>Загрузите оригиналы рисунков/схем, настройте таблицы и проверьте выключные/строчные уравнения.</span></div>
                         <div class="pipeline-step"><span class="stage">6. Дисклеймеры</span><span class="arrow">→</span><span>Проверьте автособранный CRediT и разделы Supplementary / Data availability / Acknowledgments / COI.</span></div>
-                        <div class="pipeline-step"><span class="stage">7. Proof View</span><span class="arrow">→</span><span>Проведите сквозную корректуру текста, подписей и ячеек таблиц, затем нажмите «Применить».</span></div>
-                        <div class="pipeline-step"><span class="stage">8. Диагностика и PDF</span><span class="arrow">→</span><span>Запустите сборку, при необходимости перенумеруйте ссылки, скачайте PDF и Authors' print.</span></div>
+                        <div class="pipeline-step"><span class="stage">7. Proof View и AQ</span><span class="arrow">→</span><span>Вычитайте статью, оставьте комментарии авторам (<code>💬 AQ</code>) и нажмите «Применить».</span></div>
+                        <div class="pipeline-step"><span class="stage">8. Сборка и экспорт</span><span class="arrow">→</span><span>Проверьте диагностику, при необходимости перенумеруйте ссылки, скачайте Author Proof PDF, финальный PDF, OJS HTML и Authors' print.</span></div>
                     </div>
                 </div>
             </div>
@@ -716,19 +716,19 @@
             <div class="step-card info">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">📌</span>
-                    <span class="step-title">Боковая панель (Sidebar): индикаторы и быстрые действия</span>
+                    <span class="step-title">Боковая панель (Sidebar): инструкция, проект и индикаторы</span>
                     <span class="step-badge badge-info">Навигация</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <ul>
+                        <li><strong>📖 Инструкция (HTML)</strong> — скачивает это руководство, автоматически окрашенное в 3 текущих цвета темы номера и с актуальным логотипом.</li>
                         <li><strong>💾 Сохранить проект (.zip)</strong> — упаковывает все вкладки 1–6, рисунки, схемы, картинки уравнений, обложку выпуска, QR-коды и исходный <code>.docx</code> в один архив <code>CTA_YYYY_NNNNN_project.zip</code>.</li>
-                        <li><strong>Готовность статьи</strong> — в реальном времени показывает статус рукописи, наличие нераспознанных формул, рисунков/схем без файлов, ошибок диагностики и неприменённых правок в Proof View.</li>
-                        <li><strong>🚀 Проверить и собрать PDF</strong> — запускает полную диагностику и компиляцию Typst из любой вкладки.</li>
-                        <li><strong>📄 Скачать PDF</strong> — становится доступной сразу после успешной сборки. Имя файла формируется автоматически из названия статьи.</li>
+                        <li><strong>Готовность статьи</strong> — показывает статус рукописи, нераспознанные формулы, рисунки/схемы без файлов, ошибки диагностики и количество неприменённых правок в Proof View.</li>
+                        <li><strong>🚀 Проверить и собрать PDF</strong> и <strong>📄 Скачать PDF</strong> — быстрая сборка и выгрузка финального PDF с любой вкладки.</li>
                     </ul>
                     <div class="tip">
-                        <strong>💡 Совет:</strong> Сохраняйте <code>.zip</code>-проект перед крупными операциями (например, перед автоматической перенумерацией ссылок), чтобы всегда можно было откатиться к исходному состоянию.
+                        <strong>💡 Совет:</strong> Сохраняйте <code>.zip</code>-проект перед автоматической перенумерацией ссылок, чтобы всегда иметь резервную копию исходного порядка.
                     </div>
                 </div>
             </div>
@@ -748,7 +748,7 @@
             <div class="step-card required">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">1</span>
-                    <span class="step-title">Три цвета темы и их назначение</span>
+                    <span class="step-title">Три цвета темы и где они используются</span>
                     <span class="step-badge badge-required">Оформление</span>
                     <span class="step-toggle">▼</span>
                 </div>
@@ -759,12 +759,12 @@
                         <div class="swatch"><span class="swatch-dot" style="background: var(--bg-tint);"></span><strong>3. Светлый (Bg Tint):</strong> <code>{bg_tint_color}</code></div>
                     </div>
                     <ul>
-                        <li><strong>Тёмный (Primary):</strong> заголовок статьи, заголовки разделов H1–H3 и линии под ними, префиксы <code>Figure 1 •</code> / <code>Table 1 •</code> / <code>Scheme 1 •</code>, жирные перекрёстные ссылки и номера цитирований <code>[1–3]</code>, рамки таблиц, QR-код на обложке Authors' print.</li>
-                        <li><strong>Средний (Header/Links):</strong> верхние и нижние колонтитулы, внешние гиперссылки (DOI, ORCID, URL).</li>
-                        <li><strong>Светлый (Bg Tint):</strong> подложка блока Abstract + Key findings на 1-й странице, заливка шапок таблиц и «зебры» (через строку), нижний колонтитул Authors' print.</li>
+                        <li><strong>Тёмный (Primary):</strong> заголовок статьи, заголовки разделов H1–H3 и линии под ними, префиксы <code>Figure 1 •</code> / <code>Table 1 •</code> / <code>Scheme 1 •</code>, жирные перекрёстные ссылки и цитирования <code>[1–3]</code>, рамки таблиц, шапка листа замечаний Author Proof, QR-код Authors' print и акценты OJS HTML.</li>
+                        <li><strong>Средний (Header/Links):</strong> верхние и нижние колонтитулы, внешние гиперссылки (DOI, ORCID, URL), нумерация строк в Author Proof PDF.</li>
+                        <li><strong>Светлый (Bg Tint):</strong> подложка блока Abstract + Key findings, заливка шапок таблиц и «зебры», подсветка фрагментов <code>[AQ]</code> в Author Proof PDF, нижний колонтитул Authors' print.</li>
                     </ul>
                     <div class="note">
-                        <strong>💡 Работа с JSON:</strong> Вы можете загрузить готовый <code>theme.json</code> (применяется сразу автоматически), выбрать тему из корня репозитория или скачать текущую конфигурацию кнопкой <strong>Скачать theme.json</strong>.
+                        <strong>💡 Работа с JSON:</strong> Загруженный <code>theme.json</code> применяется сразу автоматически. Текущие настройки можно скачать кнопкой <strong>Скачать theme.json</strong>.
                     </div>
                 </div>
             </div>
@@ -780,7 +780,7 @@
                     <ul>
                         <li><strong>2 колонки</strong> (стандарт журнала): автоматическая балансировка хвостов текста, дисклеймеров и References на последней странице.</li>
                         <li><strong>1 колонка (14 см):</strong> одноколоночный набор по центру страницы A4 (удобно для статей с обилием длинных формул и широких таблиц).</li>
-                        <li><strong>Загрузка проекта (.zip):</strong> полностью перезаписывает текущее состояние всех вкладок и распаковывает все прикреплённые рисунки, схемы и формулы.</li>
+                        <li><strong>Загрузка проекта (.zip):</strong> полностью перезаписывает текущее состояние всех вкладок и распаковывает прикреплённые рисунки, схемы и формулы.</li>
                     </ul>
                 </div>
             </div>
@@ -807,15 +807,8 @@
                 <div class="step-body">
                     <ul>
                         <li>Загрузите файл <code>.docx</code> и нажмите <strong>Распарсить .docx</strong>.</li>
-                        <li><strong>Автоконвертация MathType → OMML через LibreOffice:</strong> если на сервере установлен LibreOffice, включённая галочка предварительно переведёт бинарные формулы MathType в стандартный Word OMML. При отсутствии LibreOffice используется встроенный бинарный декодер MTEF + OCR (если доступен).</li>
-                        <li><strong>Что извлекается автоматически:</strong>
-                            <ul>
-                                <li>Заголовки <code>H1</code>, <code>H2</code>, <code>H3</code> (по стилям Word и нумерации <code>1.</code>, <code>1.1.</code>, <code>1.1.1.</code>).</li>
-                                <li>Спецразделы: <code>Abstract</code>, <code>Keywords</code>, <code>Funding</code>, <code>Supplementary materials</code>, <code>Data availability statement</code>, <code>Acknowledgments</code>, <code>Conflict of interest</code>, <code>Additional information</code> — переносятся сразу на вкладки 4 и 6.</li>
-                                <li>Подписи <code>Figure caption</code>, <code>Scheme caption</code>, <code>Table caption</code> вместе со встроенными картинками (передаются на вкладку 5).</li>
-                                <li>Выключные и строчные формулы, схемы DrawCad/ChemDraw с номером <code>(1)</code>, однострочные текстовые уравнения, таблицы с учётом объединённых ячеек (<code>gridSpan</code>/<code>vMerge</code>) и подстрочные сноски (<code>footnotes.xml</code>).</li>
-                            </ul>
-                        </li>
+                        <li><strong>Автоконвертация MathType → OMML через LibreOffice:</strong> если на сервере установлен LibreOffice, включённая галочка предварительно переводит бинарные формулы MathType в стандартный Word OMML. Без LibreOffice работает встроенный бинарный декодер MTEF + OCR (если установлен).</li>
+                        <li><strong>Автоматически извлекаются:</strong> заголовки <code>H1–H3</code>, спецразделы (<code>Abstract</code>, <code>Keywords</code>, <code>Funding</code> и все дисклеймеры), подписи и встроенные картинки <code>Figure</code> / <code>Scheme</code> / <code>Table</code>, выключные и строчные формулы, схемы DrawCad/ChemDraw с номером <code>(1)</code>, таблицы с объединёнными ячейками (<code>gridSpan</code>/<code>vMerge</code>) и подстрочные сноски (<code>footnotes.xml</code>).</li>
                     </ul>
                 </div>
             </div>
@@ -829,10 +822,9 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Назначение диапазону (слева):</strong> укажите номера абзацев «С №» и «По №», выберите роль (например, <code>Title</code>, <code>Authors</code>, <code>Affiliations</code>, <code>Key findings</code>, <code>Ignore</code>) и нажмите <strong>Apply (Назначить)</strong>. Данные сразу синхронизируются с нужной вкладкой (3, 4, 5 или 6).</li>
-                        <li><strong>Таблица разметки (справа):</strong> позволяет фильтровать абзацы по роли, искать по тексту и менять роли прямо в выпадающих списках (подтверждается кнопкой <strong>Применить изменения ролей из таблицы</strong>).</li>
-                        <li><strong>✏️ Редактировать текст абзаца:</strong> быстрая правка конкретного абзаца по его номеру <code>#</code>.</li>
-                        <li><strong>↩️ Отменить последнее действие (Undo):</strong> откатывает последнее изменение ролей или текста.</li>
+                        <li><strong>Назначение диапазону (слева):</strong> укажите номера абзацев «С №» и «По №», выберите роль (<code>Title</code>, <code>Authors</code>, <code>Affiliations</code>, <code>Key findings</code>, <code>Ignore</code> и др.) и нажмите <strong>Apply (Назначить)</strong>.</li>
+                        <li><strong>Таблица разметки (справа):</strong> фильтр по роли, поиск по тексту и массовая смена ролей прямо в таблице с подтверждением кнопкой <strong>Применить изменения ролей из таблицы</strong>.</li>
+                        <li><strong>✏️ Редактировать текст абзаца</strong> и <strong>↩️ Отменить последнее действие (Undo)</strong> — для точечных исправлений и безопасного отката.</li>
                     </ul>
                 </div>
             </div>
@@ -845,11 +837,10 @@
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
-                    <p>После парсинга (или назначения роли <code>References</code>) программа автоматически запрашивает метаданные в Crossref и форматирует ссылки по стандарту <em>Chimica Techno Acta</em>.</p>
                     <ul>
-                        <li><strong>На проверке (библ. поиск):</strong> если в исходной ссылке не было DOI, но Crossref нашёл совпадение по тексту, отображается карточка сравнения «Исходная ссылка / Предложенный формат CTA» с кнопками <strong>✅ Принять</strong> и <strong>❌ Отклонить (вернуть оригинал)</strong>.</li>
-                        <li><strong>Не найден DOI / неполные метаданные:</strong> ссылка остаётся в исходном виде, а в раскрывающемся блоке «Проблемные ссылки» можно вручную вставить DOI (в любом формате: <code>10.xxx/yyy</code>, <code>doi:...</code> или <code>https://doi.org/...</code>) и нажать <strong>🔄 Подтянуть из Crossref</strong>.</li>
-                        <li><strong>Дубликаты:</strong> автоматически выявляются повторяющиеся ссылки с указанием номера оригинала.</li>
+                        <li><strong>На проверке (библ. поиск):</strong> ссылки без явного DOI, найденные Crossref по тексту. Сравните оригинал и предложенный формат CTA и нажмите <strong>✅ Принять</strong> или <strong>❌ Отклонить</strong>.</li>
+                        <li><strong>Не найден DOI / неполные метаданные:</strong> ссылка сохраняется в исходном виде. В блоке «Проблемные ссылки» можно вручную вставить DOI (в любом формате) и нажать <strong>🔄 Подтянуть из Crossref</strong>.</li>
+                        <li><strong>Дубликаты:</strong> автоматически помечаются с указанием номера исходной ссылки.</li>
                     </ul>
                 </div>
             </div>
@@ -876,9 +867,9 @@
                 <div class="step-body">
                     <ul>
                         <li><strong>Тип статьи:</strong> <code>ARTICLE</code>, <code>FOCUS REVIEW</code> или <code>REVIEW</code>.</li>
-                        <li><strong>DOI и CrossMark:</strong> DOI формируется автоматически как <code>10.15826/chimtech.{Номер}</code>; дата <strong>Available online</strong> одновременно задаёт <code>date_stamp</code> для ссылки CrossMark и год копирайта (<code>© YYYY, the Authors</code>).</li>
-                        <li><strong>Валидация дат:</strong> при нажатии <strong>Apply</strong> проверяется хронология <code>Received ≤ Revised ≤ Accepted ≤ Available online</code>.</li>
-                        <li><strong>Опции:</strong> чек-боксы для показа кнопок <code>READ</code> (<em>Supplementary materials</em>, <em>Transparent peer-review</em>), выбора иконки <strong>SDG (1–17)</strong> и включения оглавления <strong>0. Contents</strong>.</li>
+                        <li><strong>DOI и CrossMark:</strong> DOI формируется автоматически (<code>10.15826/chimtech.{Номер}</code>); дата <strong>Available online</strong> задаёт <code>date_stamp</code> для CrossMark и год копирайта.</li>
+                        <li><strong>Валидация дат:</strong> при сохранении проверяется хронология <code>Received ≤ Revised ≤ Accepted ≤ Available online</code>.</li>
+                        <li><strong>Опции:</strong> показ кнопок <code>READ</code> (<em>Supplementary materials</em>, <em>Transparent peer-review</em>), иконка <strong>SDG (1–17)</strong> и сборка оглавления <strong>0. Contents</strong>.</li>
                     </ul>
                 </div>
             </div>
@@ -892,9 +883,8 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Аффилиации:</strong> интерактивная таблица с колонками <code>letter</code> (<code>a, b, c...</code>), <code>text</code> и <code>colab_url</code> (ссылка на ROR или CoLab — отображается кликабельной иконкой в PDF). Справа показан исходный спарсенный текст для сверки.</li>
-                        <li><strong>Авторы:</strong> для каждого автора задаются <em>First Name</em>, <em>Second Initial</em>, <em>Family Name</em>, <em>ORCID</em> (кликабельная иконка iD), привязка к буквам аффилиаций, роли <strong>CRediT</strong>, флаг <em>Corresponding</em> и до двух адресов <em>Email</em>.</li>
-                        <li>Порядок авторов легко менять кнопками <strong>⬆️ / ⬇️</strong>, а ненужных удалять через <strong>🗑️</strong>.</li>
+                        <li><strong>Аффилиации:</strong> таблица с колонками <code>letter</code>, <code>text</code> и <code>colab_url</code> (ссылка на ROR/CoLab — выводится кликабельной иконкой в PDF и HTML).</li>
+                        <li><strong>Авторы:</strong> <em>First Name</em>, <em>Second Initial</em>, <em>Family Name</em>, <em>ORCID</em>, буквы аффилиаций, роли <strong>CRediT</strong>, флаг <em>Corresponding</em> и до двух <em>Email</em>. Порядок меняется кнопками <strong>⬆️ / ⬇️</strong>.</li>
                     </ul>
                 </div>
             </div>
@@ -908,7 +898,7 @@
                 <span class="section-badge badge-required">Этап 4</span>
             </div>
             <p class="section-description">
-                Заполнение левой и правой колонок блока первой страницы.
+                Заполнение аннотации, ключевых слов, информации о финансировании и тезисов первой страницы.
             </p>
 
             <div class="step-card required">
@@ -920,13 +910,13 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Abstract:</strong> основной текст аннотации (сохраняет индексы и формулы, если перенесён из <code>.docx</code>).</li>
-                        <li><strong>Keywords:</strong> ключевые слова через точку с запятой <code>;</code> (рекомендуется не более 6).</li>
-                        <li><strong>Funding:</strong> информация о грантах (если грантов нет, оставьте <code>None.</code>).</li>
-                        <li><strong>Key findings:</strong> 3–5 кратких тезисов (пустые поля в PDF не выводятся).</li>
+                        <li><strong>Abstract:</strong> основной текст аннотации (сохраняет индексы и формулы из <code>.docx</code>).</li>
+                        <li><strong>Keywords:</strong> ключевые слова через <code>;</code> (не более 6).</li>
+                        <li><strong>Funding:</strong> данные о грантах (или <code>None.</code>).</li>
+                        <li><strong>Key findings:</strong> 3–5 кратких пунктов (пустые строки скрываются).</li>
                     </ul>
                     <div class="tip">
-                        <strong>💡 Совет:</strong> Если вы отредактировали текст на вкладке 4, обязательно нажмите <strong>Apply</strong>. Форматирование (индексы, курсив) для этих полей также можно тонко править на вкладке 7 (Proof View).
+                        <strong>💡 Совет:</strong> После редактирования нажмите <strong>Apply</strong>. Тонкое форматирование и комментарии <code>[AQ]</code> для этих полей также доступны на вкладке 7 (Proof View).
                     </div>
                 </div>
             </div>
@@ -940,7 +930,7 @@
                 <span class="section-badge badge-advanced">Медиа</span>
             </div>
             <p class="section-description">
-                Центральная панель управления всей графикой, таблицами, уравнениями и локальным 3-страничным предпросмотром.
+                Управление графикой, таблицами, уравнениями и локальным 3-страничным предпросмотром.
             </p>
 
             <div class="step-card required">
@@ -952,11 +942,10 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Пакетная загрузка:</strong> выберите сразу все файлы (<code>PNG/JPG/SVG</code>) — они отсортируются в естественном порядке (<code>Fig1, Fig2, ..., Fig10</code>) и автоматически привяжутся к подписям с вкладки 2, заменив автоизвлечённые из <code>.docx</code> превью.</li>
-                        <li><strong>Автооптимизация под 300 DPI:</strong> растровые изображения шире 2125 px аккуратно сжимаются без потери резкости (диаграммы — в компактный PNG, фотографии — в JPEG quality 88). Если DPI ниже 300, выводится предупреждение.</li>
-                        <li><strong>Размещение:</strong> задайте ширину (в 2-колоночном режиме ширина <code>&gt; 8.6 см</code> автоматически растягивает рисунок на обе колонки) и позицию (<code>top</code> / <code>bottom</code>).</li>
-                        <li><strong>Альбомный формат (отдельная стр.):</strong> разворачивает широкий рисунок или схему на 90° на отдельный лист A4 с автоматическим подбором размера и поворотом самой страницы PDF в PyMuPDF.</li>
-                        <li><strong>Блок Схем (Schemes):</strong> появляется автоматически, если в тексте статьи встречаются упоминания <code>Scheme</code> / <code>Схема</code>.</li>
+                        <li><strong>Пакетная загрузка:</strong> выберите сразу все файлы (<code>PNG/JPG/SVG</code>) — они отсортируются в естественном порядке и привяжутся к подписям с вкладки 2.</li>
+                        <li><strong>Автооптимизация под 300 DPI:</strong> растровые файлы шире 2125 px сжимаются без потери резкости (диаграммы → PNG, фото → JPEG quality 88).</li>
+                        <li><strong>Ширина и ориентация:</strong> в 2-колоночном режиме ширина <code>&gt; 8.6 см</code> растягивает рисунок на всю страницу. Чек-бокс <strong>Альбомный формат (отдельная стр.)</strong> разворачивает рисунок/схему на 90° на отдельный лист A4.</li>
+                        <li><strong>Блок Схем:</strong> появляется автоматически при наличии упоминаний <code>Scheme</code> / <code>Схема</code> в тексте.</li>
                     </ul>
                 </div>
             </div>
@@ -970,9 +959,9 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Настройки макета:</strong> ширина (1 или 2 колонки), позиция (<code>top</code>/<code>bottom</code>), ручной выбор кегля шрифта (<code>Авто</code> или от <code>6.0 pt</code> до <code>8.5 pt</code>) и опция <strong>«Заливка через строку»</strong> (появляется для таблиц от 7 строк).</li>
-                        <li><strong>Длинные и альбомные таблицы:</strong> таблицы выше одного листа автоматически переносятся на следующие страницы с повторением шапки и заголовком <code>Table N (continued)</code>. Для очень широких таблиц включите <strong>«Альбомный формат (отдельная стр.)»</strong> — таблица развернётся на 25 см ширины и при необходимости разобьётся на несколько альбомных листов.</li>
-                        <li><strong>Редактор ячеек:</strong> в раскрывающемся блоке <em>✏️ Редактировать ячейки</em> можно править данные напрямую, а кнопка <strong>🧪 Автоиндексы (хим. формулы)</strong> одним кликом расставит верхние/нижние индексы в формулах вроде <code>Fe3O4</code>, <code>Li+</code>, <code>mAh·g-1</code>.</li>
+                        <li><strong>Настройки:</strong> ширина (1 или 2 колонки), позиция (<code>top</code>/<code>bottom</code>), шрифт (<code>Авто</code> или <code>6.0–8.5 pt</code>), опция <strong>«Заливка через строку»</strong> (для таблиц от 7 строк).</li>
+                        <li><strong>Длинные и альбомные таблицы:</strong> длинные таблицы автоматически переносятся на следующие страницы с повторением шапки и заголовком <code>Table N (continued)</code>. Для очень широких таблиц используйте <strong>Альбомный формат</strong> (ширина 25 см с автопереносом).</li>
+                        <li><strong>Редактор ячеек:</strong> прямая правка ячеек + кнопка <strong>🧪 Автоиндексы (хим. формулы)</strong> для автоматической расстановки верхних/нижних индексов.</li>
                     </ul>
                 </div>
             </div>
@@ -986,29 +975,11 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Визуальный редактор MathLive:</strong> встроенная панель с кнопками дробей, индексов, стрелок реакций (<code>→</code>, <code>⇌</code>) и греческих букв. Сгенерированный LaTeX копируется одной кнопкой.</li>
-                        <li><strong>Три режима выключных уравнений:</strong>
-                            <ol>
-                                <li><code>LaTeX</code> — компилируется через MiTeX (с автоматическим масштабированием, если формула не влезает в колонку).</li>
-                                <li><code>Изображение (DrawCad / ChemDraw)</code> — вывод картинки с настраиваемой шириной (см) и чек-боксом <em>«Номер уже внутри рисунка»</em>. Кнопка <strong>🖼️</strong> позволяет перенести ошибочно попавшую сюда картинку в раздел Рисунков.</li>
-                                <li><code>Текст</code> — для простых текстовых уравнений реакций.</li>
-                            </ol>
-                        </li>
-                        <li><strong>Номера уравнений:</strong> поддерживаются сложные номера (<code>1</code>, <code>5a</code>, <code>5.1</code>, <code>5'</code>) и опция <strong>«На всю ширину (2 кол.)»</strong>.</li>
-                        <li><strong>Строчные формулы:</strong> в отдельном блоке можно проверить и дозаполнить все строчные формулы из абзацев (с показом оригинальной картинки из <code>.docx</code>, если формула не распозналась).</li>
+                        <li><strong>MathLive:</strong> визуальный редактор формул с панелью химических стрелок (<code>→</code>, <code>⇌</code>), дробей и греческих букв.</li>
+                        <li><strong>Три режима выключных уравнений:</strong> <code>LaTeX</code> (с автомасштабированием в колонку), <code>Изображение (DrawCad/ChemDraw)</code> (с шириной и флагом <em>«Номер уже внутри рисунка»</em>) и <code>Текст</code>. Поддерживаются номера вида <code>1</code>, <code>5a</code>, <code>5.1</code>, <code>5'</code>.</li>
+                        <li><strong>Строчные формулы:</strong> проверка и ручное заполнение нераспознанных строчных формул с показом оригинального фрагмента из <code>.docx</code>.</li>
+                        <li><strong>Контекстный предпросмотр:</strong> показывает 3 страницы PDF вокруг выбранного <code>Figure</code>, <code>Scheme</code> или <code>Table</code>.</li>
                     </ul>
-                </div>
-            </div>
-
-            <div class="step-card info">
-                <div class="step-header" onclick="toggleStep(this)">
-                    <span class="step-number">👁️</span>
-                    <span class="step-title">Контекстный предпросмотр (3 страницы)</span>
-                    <span class="step-badge badge-info">Превью</span>
-                    <span class="step-toggle">▼</span>
-                </div>
-                <div class="step-body">
-                    <p>В нижней части вкладки 5 выберите любой <code>Figure</code>, <code>Scheme</code> или <code>Table</code> и нажмите <strong>Обновить превью PDF</strong> — программа покажет 3 страницы PDF вокруг выбранного элемента (предыдущую, текущую и следующую), чтобы сразу оценить посадку и ширину.</p>
                 </div>
             </div>
         </section>
@@ -1033,9 +1004,9 @@
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Author contributions (CRediT):</strong> собирается автоматически из ролей, выбранных в карточках авторов на вкладке 3.</li>
-                        <li><strong>Редактируемые поля:</strong> <em>Supplementary materials</em>, <em>Data availability statement</em>, <em>Acknowledgments</em>, <em>Conflict of interest</em> и <em>Additional information</em> (в последнем сохраняются переносы строк и отступы — удобно для списков Scopus ID).</li>
-                        <li>Пустые разделы в PDF автоматически скрываются. Все непустые разделы попадают в боковую панель закладок PDF.</li>
+                        <li><strong>Author contributions (CRediT):</strong> собирается автоматически из карточек авторов на вкладке 3.</li>
+                        <li><strong>Разделы:</strong> <em>Supplementary materials</em>, <em>Data availability statement</em>, <em>Acknowledgments</em>, <em>Conflict of interest</em> и <em>Additional information</em> (сохраняет переносы и отступы).</li>
+                        <li>Пустые разделы скрываются. Все непустые разделы автоматически попадают в <strong>боковую панель закладок PDF (Outlines)</strong> без изменения визуального дизайна на странице.</li>
                     </ul>
                 </div>
             </div>
@@ -1045,37 +1016,38 @@
         <section class="section" id="sec-tab7">
             <div class="section-header">
                 <span class="icon">✏️</span>
-                <h2>8. Вкладка 7: Сквозная корректура (Proof View)</h2>
-                <span class="section-badge badge-new">Корректура</span>
+                <h2>8. Вкладка 7: Proof View и комментарии авторам (AQ)</h2>
+                <span class="section-badge badge-new">Обновлено</span>
             </div>
             <p class="section-description">
-                Быстрая вычитка всей статьи в одном потоке без тяжёлой пересборки PDF на каждую опечатку.
+                Сквозная вычитка всей статьи в одном потоке с панелью форматирования и добавлением адресных комментариев авторам (Author Queries).
             </p>
 
             <div class="step-card required">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">1</span>
-                    <span class="step-title">Редактирование в диалоговом окне и панель инструментов</span>
+                    <span class="step-title">Панель инструментов редактора и черновик правок</span>
                     <span class="step-badge badge-required">Редактор</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
-                    <p>Нажмите <strong>✏️</strong> справа от любого блока (заголовок, Abstract, абзац, подпись, ячейка таблицы, уравнение, дисклеймер или ссылка). Выделите фрагмент текста и используйте кнопки панели:</p>
+                    <p>Нажмите <strong>✏️</strong> справа от любого блока (заголовок, Abstract, абзац, подпись, ячейка таблицы, уравнение, дисклеймер или ссылка). Выделите фрагмент текста и используйте кнопки:</p>
                     <table class="param-table">
                         <thead>
-                            <tr><th>Кнопка</th><th>Синтаксис</th><th>Результат в PDF</th></tr>
+                            <tr><th>Кнопка</th><th>Синтаксис</th><th>Результат в PDF / HTML</th></tr>
                         </thead>
                         <tbody>
                             <tr><td><strong>B / I / U / S</strong></td><td><code>**жирный**</code>, <code>*курсив*</code>, <code>__подч__</code>, <code>~~зач~~</code></td><td>Соответствующее начертание</td></tr>
-                            <tr><td><strong>X₂ / X²</strong></td><td><code>_{2}</code>, <code>^{2+}</code></td><td>Нативный нижний / верхний индекс Typst</td></tr>
+                            <tr><td><strong>X₂ / X²</strong></td><td><code>_{2}</code>, <code>^{2+}</code></td><td>Нативный нижний / верхний индекс</td></tr>
                             <tr><td><strong>⛓️ Связать</strong></td><td><code>{{100 mA/g}}</code></td><td>Неразрывная связка (запрет переноса внутри фрагмента)</td></tr>
                             <tr><td><strong>🔗 Ссылка</strong></td><td><code>[текст](https://...)</code></td><td>Кликабельная гиперссылка (для DOI URL подставляется сам)</td></tr>
+                            <tr><td><strong>💬 Комментарий (AQ)</strong></td><td><code>[[AQ: текст | вопрос]]</code></td><td>Подсвечивается и нумеруется (<code>[AQ1]</code>) в <strong>Author Proof PDF</strong>; в финальном PDF автоматически удаляется, оставляя чистый текст</td></tr>
                             <tr><td><strong>Списки</strong></td><td><code>•</code>, <code>–</code>, <code>1.</code>, <code>1)</code>, <code>(a)</code></td><td>Аккуратный список с висячим отступом</td></tr>
                             <tr><td><strong>🧪 Хим. индексы</strong></td><td>Кнопка под полем ввода</td><td>Автоматически расставляет <code>_{...}</code> и <code>^{...}</code> в химических формулах и ионах</td></tr>
                         </tbody>
                     </table>
                     <div class="warning">
-                        <strong>⚠️ Важно:</strong> Правки сначала попадают в правую панель <strong>«История правок»</strong> (черновик) и подсвечиваются оранжевой полосой. Чтобы они вошли в финальный PDF, нажмите <strong>✅ Применить</strong> в правой панели (или в сайдбаре). Кнопка <strong>↩️ Вернуть</strong> отменяет все неприменённые правки.
+                        <strong>⚠️ Важно:</strong> Правки и комментарии <code>[AQ]</code> сначала сохраняются в правой панели <strong>«История правок»</strong> (черновик). Чтобы они попали в PDF и HTML, нажмите <strong>✅ Применить</strong> в правой панели (или в сайдбаре).
                     </div>
                 </div>
             </div>
@@ -1085,45 +1057,50 @@
         <section class="section" id="sec-tab8">
             <div class="section-header">
                 <span class="icon">🚀</span>
-                <h2>9. Вкладка 8: Диагностика, перенумерация и PDF</h2>
-                <span class="section-badge badge-required">Экспорт</span>
+                <h2>9. Вкладка 8: Диагностика, Proof PDF, OJS HTML и экспорт</h2>
+                <span class="section-badge badge-new">Обновлено</span>
             </div>
             <p class="section-description">
-                Финальная проверка согласованности статьи, автоматическая перенумерация ссылок, сборка PDF и генерация Authors' print.
+                Финальная проверка статьи, автоматическая перенумерация ссылок и выгрузка всех публикационных форматов.
             </p>
 
             <div class="step-card required">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">1</span>
-                    <span class="step-title">Автоматическая диагностика статьи</span>
+                    <span class="step-title">Автоматическая диагностика и перенумерация ссылок</span>
                     <span class="step-badge badge-required">Контроль</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
-                    <p>При нажатии <strong>Проверить статью и собрать PDF</strong> проверяются:</p>
+                    <p>Кнопка <strong>Проверить статью и собрать PDF</strong> проверяет загруженность файлов, формулы, парность <code>Figure</code> / <code>Scheme</code> / <code>Table</code> / <code>Equation</code> / <code>Section</code>, панели <code>(a)–(c)</code>, S-материалы, статус Crossref и порядок цитирования.</p>
                     <ul>
-                        <li>Загруженность файлов всех рисунков, схем и картинок уравнений; заполненность LaTeX-формул.</li>
-                        <li>Парность упоминаний и объектов (<code>Figure</code>, <code>Scheme</code>, <code>Table</code>, <code>Equation</code>, <code>Section</code>), включая наличие буквенных панелей <code>(a), (b), (c)</code> в подписях и последовательность <code>S</code>-материалов (<code>Figure S1</code>, <code>Table S1</code>).</li>
-                        <li>Парность субиндексов уравнений (<code>5a/5b</code>, <code>5.1/5.2</code>, <code>5'/5''</code>) и пропуски базовых номеров.</li>
-                        <li>Статус ссылок Crossref (неподтверждённые библиографические совпадения, неполные метаданные, дубликаты).</li>
-                        <li>Последовательность первого упоминания ссылок <code>[1]</code>, <code>[2]</code>, … (с учётом ссылок внутри подписей рисунков/схем и ячеек таблиц в точке их первого упоминания) и наличие непроцитированных источников.</li>
+                        <li>Если найден скачок нумерации или непроцитированные источники, появляется чек-бокс <strong>«Автоматическая перенумерация ссылок по порядку упоминания»</strong>.</li>
+                        <li>Алгоритм обходит текст с учётом ссылок внутри подписей рисунков/схем (по панелям) и ячеек/сносок таблиц в точке их первого упоминания, перезаписывает блоки (с сохранением в Undo) и перестраивает <code>References</code>.</li>
+                        <li><strong>Непроцитированные ссылки</strong> не удаляются: они сохраняют свой текущий номер и выделяются в PDF <strong>жёлтой подсветкой</strong> для согласования с авторами.</li>
                     </ul>
                 </div>
             </div>
 
-            <div class="step-card required">
+            <div class="step-card advanced">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">2</span>
-                    <span class="step-title">Автоматическая перенумерация ссылок</span>
-                    <span class="step-badge badge-new">Новая функция</span>
+                    <span class="step-title">Author Proof PDF (гранка с листом замечаний AQ и нумерацией строк)</span>
+                    <span class="step-badge badge-new">Новое</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
-                    <p>Если диагностика нашла скачок нумерации или непроцитированные источники, под списком предупреждений появляется чек-бокс <strong>«Автоматическая перенумерация ссылок по порядку упоминания»</strong>:</p>
+                    <p>Включите чек-бокс <strong>«Собрать Author Proof PDF»</strong>, чтобы подготовить корректурную версию для отправки авторам:</p>
                     <ul>
-                        <li>Ссылки в тексте, подписях, сносках и таблицах пересчитываются в строгом порядке первого появления, диапазоны автоматически сжимаются (<code>[1–3]</code>).</li>
-                        <li>Список <code>References</code> перестраивается в новом порядке, блоки в проекте перезаписываются (с сохранением копии в Undo).</li>
-                        <li><strong>Непроцитированные ссылки</strong> не удаляются: они бронируют свой текущий номер и выделяются в PDF <strong>жёлтой подсветкой</strong>, чтобы при согласовании с авторами сразу было видно, куда их нужно вставить.</li>
+                        <li><strong>Вводный лист замечаний (перед 1-й страницей статьи):</strong> оформлен в 3 цветах темы года, содержит карточку статьи и таблицу <code>AQ1, AQ2, ...</code>.</li>
+                        <li><strong>Три источника замечаний:</strong>
+                            <ol>
+                                <li>Ручные комментарии <code>💬 Комментарий (AQ)</code> из Proof View — с <strong>автоматическим определением номера страницы</strong> и двусторонними кликабельными переходами (таблица ↔ текст).</li>
+                                <li>Автоматические предупреждения диагностики — <strong>автоматически переведены на английский язык</strong>; лишние можно отключить галочкой или отредактировать.</li>
+                                <li>Общие замечания редактора (например, просьба проверить фамилии и ORCID).</li>
+                            </ol>
+                        </li>
+                        <li><strong>Нумерация строк на полях</strong> и пометка <code>AUTHOR PROOF</code> в колонтитуле упрощают сбор ответов от авторов. При этом сама статья по-прежнему нумеруется с <code>1 of N</code>.</li>
+                        <li>В обычном (финальном) PDF все маркеры <code>[AQ]</code> и нумерация строк автоматически скрываются.</li>
                     </ul>
                 </div>
             </div>
@@ -1131,30 +1108,32 @@
             <div class="step-card optional">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">3</span>
-                    <span class="step-title">Authors' print (версия с обложкой выпуска)</span>
-                    <span class="step-badge badge-optional">Обложка</span>
+                    <span class="step-title">Веб-версия HTML для OJS (.zip)</span>
+                    <span class="step-badge badge-new">Новое</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
+                    <p>Кнопка <strong>🌐 Скачать HTML для OJS (.zip)</strong> формирует готовый архив (<code>index.html</code> + папка <code>images/</code> со всей графикой) для загрузки в OJS HTML Article Galley:</p>
                     <ul>
-                        <li>Включите чек-бокс <strong>«Сделать Authors' print (добавить Cover-страницу выпуска)»</strong>.</li>
-                        <li>Загрузите изображение обложки выпуска (<code>PNG/JPG</code>) и укажите URL страницы выпуска (клик по обложке в PDF откроет выпуск).</li>
-                        <li>Нажмите <strong>✨ Собрать Authors' print (PDF)</strong> — программа сгенерирует титульную страницу в цветах темы с блоком <em>How to cite</em>, цветным QR-кодом, ссылками на Scopus / SJR / CoLab и приклеит её нулевой страницей к основному PDF.</li>
+                        <li>Адаптивная вёрстка в 3 цветах текущей темы с липким боковым оглавлением.</li>
+                        <li>Векторный рендер всех формул через <strong>KaTeX</strong>, таблицы с объединёнными ячейками (<code>colspan</code>/<code>rowspan</code>) и табличными цифрами.</li>
+                        <li>Кликабельные перекрёстные ссылки и <strong>всплывающие подсказки</strong> с текстом ссылки при наведении на <code>[1]</code>.</li>
+                        <li>Встроенные мета-теги <strong>Google Scholar</strong> (<code>citation_title</code>, <code>citation_author</code>, <code>citation_doi</code>, <code>citation_issn</code> и др.) для корректной индексации.</li>
                     </ul>
                 </div>
             </div>
 
-            <div class="step-card info">
+            <div class="step-card optional">
                 <div class="step-header" onclick="toggleStep(this)">
                     <span class="step-number">4</span>
-                    <span class="step-title">Встроенный просмотр PDF и код Typst</span>
-                    <span class="step-badge badge-info">Просмотр</span>
+                    <span class="step-title">Authors' print и встроенный просмотр PDF</span>
+                    <span class="step-badge badge-optional">Экспорт</span>
                     <span class="step-toggle">▼</span>
                 </div>
                 <div class="step-body">
                     <ul>
-                        <li><strong>Режим просмотра:</strong> «Постранично» (со слайдером) или «Сетка всех страниц» (2 или 3 колонки).</li>
-                        <li><strong>Показать сгенерированный код Typst:</strong> открывает исходный код для технической проверки. При синтаксической ошибке Typst выводится точный номер строки и фрагмент контекста.</li>
+                        <li><strong>Authors' print:</strong> загрузите обложку выпуска (<code>PNG/JPG</code>) и укажите URL страницы выпуска — программа соберёт титульную страницу в цветах темы с блоком <em>How to cite</em>, цветным QR-кодом и ссылками на Scopus / SJR / CoLab и приклеит её нулевой страницей к PDF.</li>
+                        <li><strong>Просмотр PDF:</strong> режимы «Постранично» и «Сетка всех страниц» (2 или 3 колонки), а также раскрывающийся просмотр исходного кода Typst.</li>
                     </ul>
                 </div>
             </div>
@@ -1168,29 +1147,29 @@
                 <span class="section-badge badge-info">Typst</span>
             </div>
             <p class="section-description">
-                Что программа делает автоматически «под капотом» при каждой сборке PDF.
+                Что выполняется автоматически при каждой компиляции PDF.
             </p>
 
             <div class="feature-grid">
                 <div class="feature-item">
                     <div class="icon">🔗</div>
                     <h4>Кликабельные ссылки</h4>
-                    <p>Все <code>Figure N</code>, <code>Table N</code>, <code>Scheme N</code>, <code>Equation (N)</code>, <code>Section N</code> и <code>[1–5]</code> автоматически связываются с объектами.</p>
+                    <p>Все <code>Figure N</code>, <code>Table N</code>, <code>Scheme N</code>, <code>Equation (N)</code>, <code>Section N</code> и <code>[1–5]</code> связываются с объектами.</p>
                 </div>
                 <div class="feature-item">
                     <div class="icon">📏</div>
                     <h4>Неразрывные единицы</h4>
-                    <p>Числа автоматически привязываются к единицам измерения (<code>°C</code>, <code>mA·g⁻¹</code>, <code>MPa</code>, <code>%</code>), исключая отрыв на конце строки.</p>
+                    <p>Числа автоматически привязываются к единицам измерения (<code>°C</code>, <code>mA·g⁻¹</code>, <code>MPa</code>, <code>%</code>).</p>
                 </div>
                 <div class="feature-item">
                     <div class="icon">⚖️</div>
                     <h4>Балансировка колонок</h4>
-                    <p>В 2-колоночном режиме хвосты текста, дисклеймеров и References автоматически выравниваются по высоте.</p>
+                    <p>В 2-колоночном режиме хвосты текста, дисклеймеров и References выравниваются по высоте.</p>
                 </div>
                 <div class="feature-item">
                     <div class="icon">📑</div>
-                    <h4>Закладки PDF (Outlines)</h4>
-                    <p>Разделы H1–H3, все непустые дисклеймеры и References автоматически формируют оглавление в боковой панели PDF.</p>
+                    <h4>Полные закладки PDF</h4>
+                    <p>Разделы H1–H3, все непустые дисклеймеры и References формируют оглавление в боковой панели PDF.</p>
                 </div>
             </div>
         </section>
@@ -1217,34 +1196,34 @@
                         </thead>
                         <tbody>
                             <tr>
-                                <td><strong>Правки из Proof View не попали в PDF</strong></td>
-                                <td>Правки остались в черновике</td>
-                                <td>Нажмите <strong>✅ Применить</strong> в правой панели вкладки 7 (или в сайдбаре) и пересоберите PDF.</td>
+                                <td><strong>Правки или комментарии [AQ] не попали в PDF</strong></td>
+                                <td>Правки остались в черновике Proof View</td>
+                                <td>Нажмите <strong>✅ Применить</strong> в правой панели вкладки 7 (или в сайдбаре) и пересоберите PDF / Author Proof PDF.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Нужно убрать [AQ] перед финальной публикацией</strong></td>
+                                <td>Опасение, что пометки останутся в статье</td>
+                                <td>Удалять вручную не обязательно: при сборке обычного PDF теги <code>[[AQ: ...]]</code> автоматически очищаются, оставляя чистый текст.</td>
                             </tr>
                             <tr>
                                 <td><strong>Формулы MathType не распознались</strong></td>
                                 <td>Сложный бинарный объект или нет LibreOffice</td>
-                                <td>Откройте вкладку 5 — рядом с полем ввода показан оригинал-картинка из <code>.docx</code>. Введите LaTeX вручную или через MathLive.</td>
+                                <td>На вкладке 5 рядом с полем ввода показана картинка-оригинал из <code>.docx</code> — введите LaTeX вручную или через MathLive.</td>
                             </tr>
                             <tr>
-                                <td><strong>Ссылка в References осталась без форматирования</strong></td>
-                                <td>Нет DOI или неполные метаданные в Crossref</td>
-                                <td>На вкладке 2 откройте «Проблемные ссылки», вставьте DOI вручную и нажмите <strong>🔄 Подтянуть из Crossref</strong>.</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Ссылка в PDF выделена жёлтым</strong></td>
+                                <td><strong>Ссылка в References выделена жёлтым</strong></td>
                                 <td>Источник ни разу не процитирован в тексте</td>
-                                <td>После согласования с авторами вставьте ссылку в нужный абзац (вкладка 7) и пересоберите PDF.</td>
+                                <td>Отправьте авторам Author Proof PDF (вопрос добавится автоматически), затем вставьте ссылку на вкладке 7 и пересоберите PDF.</td>
                             </tr>
                             <tr>
                                 <td><strong>Таблица не помещается по ширине</strong></td>
-                                <td>Слишком много столбцов для книжной страницы</td>
+                                <td>Слишком много столбцов для книжного листа</td>
                                 <td>На вкладке 5 уменьшите шрифт таблицы (<code>7.0 pt</code> / <code>6.5 pt</code>) или включите <strong>Альбомный формат</strong>.</td>
                             </tr>
                             <tr>
-                                <td><strong>Ошибка компиляции Typst (скобки/символы)</strong></td>
+                                <td><strong>Ошибка компиляции Typst</strong></td>
                                 <td>Неэкранированный спецсимвол в ручной правке</td>
-                                <td>Посмотрите блок «Диагностика ошибки компиляции Typst» на вкладке 8 — там указана точная строка и проблемный фрагмент.</td>
+                                <td>Откройте блок «Диагностика ошибки компиляции Typst» на вкладке 8 — там указана точная строка и фрагмент кода.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1371,3 +1350,4 @@
 
 </body>
 </html>
+
