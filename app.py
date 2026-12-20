@@ -790,6 +790,59 @@ def convert_unicode_scripts_to_typst(text: str) -> str:
     return text
     
 
+_AUTO_ITALIC_PROTECT_RE = re.compile(
+    r'#emph\[[^\]]*\]'
+    r'|#link\("[^"]*"\)\[[^\]]*\]'
+    r'|#(?:mi|mitex)\("(?:\\.|[^"\\])*"\)'
+    r'|#(?:sub|super)\("[^"]*"\);?'
+    r'|#aq_mark\([^)]*\)'
+    r'|https?://\S+'
+)
+
+_AUTO_ITALIC_LATIN_RE = re.compile(
+    r'\b('
+    r'in\s+situ|ex\s+situ|operando|in\s+vitro|in\s+vivo|in\s+vacuo|'
+    r'ab\s+initio|de\s+novo|ad\s+hoc|a\s+priori|'
+    r'vice\s+versa|per\s+se|inter\s+alia|sensu\s+lato|sensu\s+stricto|'
+    r'et\s+al\.|cf\.|ibid\.'
+    r')(?!\w)',
+    re.IGNORECASE,
+)
+
+_AUTO_ITALIC_IUPAC_RE = re.compile(
+    r'(?<![A-Za-z0-9\-])('
+    r'cis|trans|tert|sec|ortho|meta|para|syn|anti|endo|exo|'
+    r'fac|mer|meso|rac|erythro|threo|closo|nido|arachno|hypho|catena|'
+    r"N,N'|N,N|N,O|O,O"
+    r')(?=-[A-Za-z])'
+)
+
+_AUTO_ITALIC_SINGLE_PREFIX_RE = re.compile(
+    r'(?<![A-Za-z0-9\-])([ompn])(?=-[a-z]{2,})'
+)
+
+
+def apply_auto_italics_typst(typst_text: str) -> str:
+    """Автоматически выделяет курсивом однозначные латинизмы и IUPAC-префиксы."""
+    if not typst_text:
+        return typst_text
+    stash: list[str] = []
+
+    def _hide(m):
+        idx = len(stash)
+        stash.append(m.group(0))
+        return f"\x00ITSTASH{idx}\x00"
+
+    s = _AUTO_ITALIC_PROTECT_RE.sub(_hide, typst_text)
+    s = _AUTO_ITALIC_LATIN_RE.sub(r"#emph[\1]", s)
+    s = _AUTO_ITALIC_IUPAC_RE.sub(r"#emph[\1]", s)
+    s = _AUTO_ITALIC_SINGLE_PREFIX_RE.sub(r"#emph[\1]", s)
+
+    for idx, val in enumerate(stash):
+        s = s.replace(f"\x00ITSTASH{idx}\x00", val)
+    return s
+
+
 def bind_units_nbsp(typst_text: str) -> str:
     unit_atom = rf"(?:mol|mmol|μmol|{UNITS_PATTERN})(?![A-Za-z])(?:#(?:super|sub)\(\"[^\"]*\"\);?)*"
 
@@ -806,7 +859,8 @@ def bind_units_nbsp(typst_text: str) -> str:
         typst_text,
     )
     txt = re.sub(r"([±×=]|\\<|\\>)\s+(\d)", r"\1~\2", txt)
-    return txt
+    return apply_auto_italics_typst(txt)
+
 
 
 class _MTEFReader:
