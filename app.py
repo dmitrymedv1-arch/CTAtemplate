@@ -126,6 +126,26 @@ UNICODE_TO_LATEX = {
     "‖": r"\parallel ", "∥": r"\parallel ",
 }
 
+SDG_NAMES = {
+    "1": "No Poverty",
+    "2": "Zero Hunger",
+    "3": "Good Health and Well-being",
+    "4": "Quality Education",
+    "5": "Gender Equality",
+    "6": "Clean Water and Sanitation",
+    "7": "Affordable and Clean Energy",
+    "8": "Decent Work and Economic Growth",
+    "9": "Industry, Innovation and Infrastructure",
+    "10": "Reduced Inequalities",
+    "11": "Sustainable Cities and Communities",
+    "12": "Responsible Consumption and Production",
+    "13": "Climate Action",
+    "14": "Life Below Water",
+    "15": "Life on Land",
+    "16": "Peace, Justice and Strong Institutions",
+    "17": "Partnerships for the Goals",
+}
+
 SCHEME_MENTION_RE = re.compile(r"\b(?:Schemes?|Схем[аы]?)\s+(?:S?\d+)\b", re.IGNORECASE)
 
 EQ_NUM_TOKEN_PAT = r"\d+(?:[a-zа-яё]|\.\d+|'{1,3}|′{1,3}|″)?"
@@ -7133,7 +7153,12 @@ def render_tab_metadata():
 
         c5, c6 = st.columns([3, 1])
         title = c5.text_input("Название статьи", value=m["title"], key=f"meta_title_{meta_gen}")
-        sdg = c6.selectbox("SDG (иконка 2×2 см)", options=list(range(1, 18)), index=int(m["sdg_number"]) - 1)
+        sdg = c6.selectbox(
+            "SDG (иконка 2×2 см)",
+            options=list(range(1, 18)),
+            index=int(m["sdg_number"]) - 1,
+            format_func=lambda x: f"{x} — {SDG_NAMES[str(x)]}" if str(x) in SDG_NAMES else str(x),
+        )
 
         d1, d2, d3, d4 = st.columns(4)
         rec = d1.date_input("Received", value=parse_iso_date(m["received"]))
