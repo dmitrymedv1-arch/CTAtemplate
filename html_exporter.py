@@ -12,7 +12,8 @@ try:
     from latex2mathml.converter import convert as _latex_to_mathml
 except ImportError:
     _latex_to_mathml = None
-
+import base64
+from PIL import Image, ImageDraw, ImageFont
 
 def _render_math_html(latex_str: str, display: bool = False) -> str:
     """Конвертирует LaTeX в нативный MathML (без CDN и JS). При отсутствии библиотеки оставляет текст."""
@@ -31,6 +32,40 @@ def _render_math_html(latex_str: str, display: bool = False) -> str:
     # Запасной вариант, если формулу не удалось распарсить
     delim = "$$" if display else "$"
     return f'<span class="math-fallback">{delim}{_html.escape(ltx)}{delim}</span>'
+
+
+def _email_to_img_html(email: str, color: str = "#5b6472") -> str:
+    """Рендерит email в прозрачный PNG (Base64), чтобы его нельзя было скопировать или спарсить из HTML."""
+    em = str(email or "").strip()
+    if not em:
+        return ""
+    try:
+        try:
+            font = ImageFont.truetype("arial.ttf", 24)
+        except Exception:
+            font = ImageFont.load_default()
+        tmp = Image.new("RGBA", (10, 10), (255, 255, 255, 0))
+        d_tmp = ImageDraw.Draw(tmp)
+        bbox = d_tmp.textbbox((0, 0), em, font=font)
+        w, h = max(1, bbox[2] - bbox[0] + 6), max(1, bbox[3] - bbox[1] + 6)
+
+        img = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+        draw = ImageDraw.Draw(img)
+        draw.text((3 - bbox[0], 3 - bbox[1]), em, fill=color, font=font)
+
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        # В alt специально не пишем сам адрес, чтобы он не попал в DOM/текст для парсеров
+        return (
+            f'<img class="email-img" src="data:image/png;base64,{b64}" '
+            f'alt="email" draggable="false" '
+            f'style="height:1.05em;vertical-align:-0.2em;user-select:none;-webkit-user-select:none;pointer-events:none;">'
+        )
+    except Exception:
+        # Запасной вариант (перевёрнутый текст через CSS, если Pillow не смог отрендерить шрифт)
+        rev = _html.escape(em[::-1])
+        return f'<span style="unicode-bidi:bidi-override;direction:rtl;user-select:none;-webkit-user-select:none;">{rev}</span>'
 
 
 CREDIT_ROLES_ORDER = [
@@ -497,7 +532,9 @@ def build_ojs_html_zip(
                 for ek in ("email_1", "email_2"):
                     em = str(a.get(ek, "")).strip()
                     if em:
-                        corr_emails.append(f'<a href="mailto:{_html.escape(em)}">{_html.escape(em)}</a> ({_html.escape(short_n)})')
+                        em_img = _email_to_img_html(em)
+                        corr_emails.append(f"{em_img} ({_html.escape(short_n)})")
+
             author_spans.append(f'<span class="author-item">{_html.escape(nm)}{sup_html}{orcid_html}</span>')
 
         aff_lines = []
