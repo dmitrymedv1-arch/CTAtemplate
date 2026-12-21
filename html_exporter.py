@@ -592,7 +592,11 @@ def build_ojs_html_zip(
                     eq_content = _typst_inline_to_html(b.get("typst_text", ""))
                 else:
                     ltx = str(b.get("latex", "")).strip()
+                    # Исправляем синтаксис для KaTeX: степень ^ после пробела \, требует пустую базу {}
+                    ltx = re.sub(r"\\,\s*\^", r"\\,{}^", ltx)
+                    ltx = re.sub(r"(?<=\\)\s+\^", r"{}^", ltx)
                     eq_content = f"$${_html.escape(ltx)}$$" if ltx else "[Equation missing]"
+
                 num_col = (
                     ""
                     if ((mode == "image" and b.get("eq_num_in_img")) or not eq_lbl)
