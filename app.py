@@ -267,7 +267,7 @@ def init_session_state():
     if "meta" not in st.session_state:
         today = datetime.date.today()
         st.session_state.meta = {
-            "article_type": "FOCUS REVIEW",
+            "article_type": "ARTICLE",
             "year": int(st.session_state.theme.get("year", today.year)),
             "vol": "14(1)",
             "issue": "10434",
@@ -7145,7 +7145,17 @@ def render_tab_metadata():
         s1, s2, s3 = st.columns(3)
         has_supp = s1.checkbox("Показать Supplementary materials", value=bool(m.get("has_supp", False)))
         has_peer = s2.checkbox("Показать Transparent peer-review", value=bool(m.get("has_peer_review", False)))
-        include_toc = s3.checkbox("Собрать оглавление (0. Contents)", value=bool(m.get("include_toc", False)))
+        curr_art_type = str(m.get("article_type", "")).strip().upper()
+        prev_art_type = st.session_state.get("_prev_article_type_for_toc")
+        
+        if prev_art_type != curr_art_type:
+            m["include_toc"] = curr_art_type in ("FOCUS REVIEW", "REVIEW")
+            st.session_state["include_toc_cb"] = m["include_toc"]
+            st.session_state["_prev_article_type_for_toc"] = curr_art_type
+        
+        include_toc = s3.checkbox("Собрать оглавление (0. Contents)", key="include_toc_cb")
+        m["include_toc"] = include_toc
+
 
         st.subheader("Аффилиации")
         col_aff_ed, col_aff_prev = st.columns([2.2, 1])
