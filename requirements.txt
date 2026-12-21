@@ -8,3 +8,4 @@ pymupdf
 olefile
 rapid-latex-ocr
 requests
+latex2mathml
