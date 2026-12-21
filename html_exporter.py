@@ -833,6 +833,7 @@ a {{ color: var(--accent); }}
 </body>
 </html>
 """
+        html_doc = html_doc.replace("\x00", "").lstrip("\ufeff").lstrip()
         zf.writestr("index.html", html_doc.encode("utf-8"))
 
     return zip_buf.getvalue()
