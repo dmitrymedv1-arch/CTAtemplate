@@ -735,6 +735,7 @@ def validate_image_dpi(image_bytes: bytes, min_dpi: int = 300) -> tuple[bool, in
         return True, 0
 
 
+
 def escape_typst(text: str) -> str:
     if not isinstance(text, str):
         return ""
@@ -1997,6 +1998,16 @@ def _strip_caption_prefix_typst(typst_text: str, prefix_re: re.Pattern) -> str:
         txt = txt[m.end():].strip()
     return txt
 
+def _ensure_trailing_dot(text: str) -> str:
+    s = str(text or "").rstrip()
+    if not s:
+        return s
+    # Проверяем последний видимый символ (без учёта закрывающих ] от Typst-разметки вроде #emph[...])
+    visible = s.rstrip("]")
+    if visible and visible[-1] in ".!?…:":
+        return s
+    return s + "."
+
 
 def _render_caption_typst(
     item: dict,
@@ -2026,7 +2037,8 @@ def _render_caption_typst(
     closes = len(re.findall(r"(?<!\\)\]", linked))
     if opens > closes:
         linked += "]" * (opens - closes)
-    return linked
+    return _ensure_trailing_dot(linked)
+
 
 def _apply_caption_blocks_to_media(target_role: str, selected_blocks: list[dict]) -> str:
     is_two_col = st.session_state.theme.get("layout_mode", "2 колонки") == "2 колонки"
@@ -3747,7 +3759,9 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
         item_t = bind_units_nbsp(item_t)
         if kf_inl:
             item_t = _inject_inline_maths(item_t, kf_inl)
+        item_t = _ensure_trailing_dot(item_t)
         kf_list.append(item_t)
+
     kf_bullets = "\n".join([f"- {k}" for k in kf_list]) if kf_list else "- Key finding 1."
 
     rec = escape_typst(format_display_date(str(meta.get("received_date") or meta.get("received", ""))))
