@@ -351,7 +351,6 @@ def _render_html_table(
         f'</table></div>{fn_block}</figure>'
     )
 
-
 def build_ojs_html_zip(
     theme: dict,
     meta: dict,
@@ -364,7 +363,7 @@ def build_ojs_html_zip(
     disclaimers: dict,
     schemes: list[dict] | None = None,
 ) -> bytes:
-    """Генерирует ZIP-архив для OJS: index.html + папка images/ со всей графикой."""
+    """Генерирует ZIP-архив для OJS: index.html + папка images/ со всей графикой (одноколончатый макет, оглавление сверху и снизу, без шапки журнала над заголовком)."""
     schemes = schemes or []
     primary = theme.get("primary_color", "#6B1D1D")
     accent = theme.get("header_text_color", "#8C4A4A")
@@ -419,7 +418,11 @@ def build_ojs_html_zip(
         valid_figs = set(range(1, len(figures) + 1))
         valid_schs = set(range(1, len(schemes) + 1))
         valid_tbls = set(range(1, len(tables) + 1))
-        valid_eqs = {_norm_eq_id(b.get("eq_label", i + 1)) for i, b in enumerate(blocks) if b.get("role") == "Equation"}
+        valid_eqs = {
+            _norm_eq_id(b.get("eq_label", i + 1))
+            for i, b in enumerate(blocks)
+            if b.get("role") == "Equation"
+        }
 
         # 2. Мета-теги Google Scholar
         clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
@@ -511,9 +514,9 @@ def build_ojs_html_zip(
             cap_h = _linkify_crossrefs_html(cap_h, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips)
             return (
                 f'<figure class="article-figure" id="{anchor}">'
-                f'{img_tag}'
+                f"{img_tag}"
                 f'<figcaption><span class="cap-prefix">{prefix} {idx_m + 1} •</span> {cap_h}</figcaption>'
-                f'</figure>'
+                f"</figure>"
             )
 
         for b in blocks:
@@ -570,7 +573,9 @@ def build_ojs_html_zip(
                     tn = int(m.group(1)) - 1
                     if 0 <= tn < len(tables) and tn not in placed_tbls:
                         placed_tbls.add(tn)
-                        body_parts.append(_render_html_table(tables[tn], tn + 1, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips))
+                        body_parts.append(
+                            _render_html_table(tables[tn], tn + 1, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips)
+                        )
 
             elif role == "Equation":
                 eq_lbl = str(b.get("eq_label", eq_counter)).strip()
@@ -578,13 +583,21 @@ def build_ojs_html_zip(
                 mode = b.get("eq_mode", "latex")
                 if mode == "image":
                     rel_eq = _pack_image(b.get("eq_img_path", ""), f"eq_{eq_counter}")
-                    eq_content = f'<img src="{rel_eq}" alt="Equation ({_html.escape(eq_lbl)})">' if rel_eq else "[Equation image missing]"
+                    eq_content = (
+                        f'<img src="{rel_eq}" alt="Equation ({_html.escape(eq_lbl)})">'
+                        if rel_eq
+                        else "[Equation image missing]"
+                    )
                 elif mode == "text":
                     eq_content = _typst_inline_to_html(b.get("typst_text", ""))
                 else:
                     ltx = str(b.get("latex", "")).strip()
                     eq_content = f"$${_html.escape(ltx)}$$" if ltx else "[Equation missing]"
-                num_col = "" if (mode == "image" and b.get("eq_num_in_img")) else f'<span class="eq-num">({_html.escape(eq_lbl)})</span>'
+                num_col = (
+                    ""
+                    if (mode == "image" and b.get("eq_num_in_img"))
+                    else f'<span class="eq-num">({_html.escape(eq_lbl)})</span>'
+                )
                 body_parts.append(
                     f'<div class="equation-row" id="{eq_id}">'
                     f'<div class="eq-body">{eq_content}</div>{num_col}</div>'
@@ -600,7 +613,9 @@ def build_ojs_html_zip(
                 body_parts.append(_render_media_card(sn, is_scheme=True))
         for tn in range(len(tables)):
             if tn not in placed_tbls:
-                body_parts.append(_render_html_table(tables[tn], tn + 1, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips))
+                body_parts.append(
+                    _render_html_table(tables[tn], tn + 1, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips)
+                )
 
         # 5. Сноски (если есть)
         if fn_collector:
@@ -646,11 +661,14 @@ def build_ojs_html_zip(
             if not str(kf).strip():
                 continue
             if i < len(typ_kfs) and i < len(ref_kfs) and ref_kfs[i] == kf and typ_kfs[i]:
-                kf_lis.append(f"<li>{_typst_inline_to_html(typ_kfs[i], inline_maths=front_matter.get('key_findings_inline_maths'))}</li>")
+                kf_lis.append(
+                    f"<li>{_typst_inline_to_html(typ_kfs[i], inline_maths=front_matter.get('key_findings_inline_maths'))}</li>"
+                )
             else:
                 kf_lis.append(f"<li>{_html.escape(str(kf).strip())}</li>")
 
         kf_block = f'<div class="kf-box"><h3>Key findings</h3><ul>{"".join(kf_lis)}</ul></div>' if kf_lis else ""
+        toc_html = "".join(toc_links)
 
         html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -667,17 +685,16 @@ def build_ojs_html_zip(
 :root {{ --primary: {primary}; --accent: {accent}; --bg-tint: {bg_tint}; --text: #1f2937; --muted: #5b6472; }}
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; font-family: Georgia, "Liberation Serif", serif; color: var(--text); background: #f8f9fb; line-height: 1.65; }}
-.layout {{ max-width: 1220px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px; padding: 28px 20px; }}
-.sidebar-toc {{ position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; background: #fff; border: 1px solid #e5e7eb; border-top: 4px solid var(--primary); border-radius: 10px; padding: 16px; font-family: "Segoe UI", sans-serif; }}
-.sidebar-toc h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); }}
-.sidebar-toc a {{ display: block; text-decoration: none; color: var(--text); font-size: 13px; padding: 4px 0; border-radius: 4px; }}
-.sidebar-toc a:hover {{ color: var(--primary); text-decoration: underline; }}
-.sidebar-toc a.toc-l1 {{ font-weight: 600; margin-top: 4px; }}
-.sidebar-toc a.toc-l2 {{ padding-left: 12px; color: var(--muted); }}
-.sidebar-toc a.toc-l3 {{ padding-left: 24px; font-size: 12px; color: var(--muted); }}
-.article-main {{ background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 36px 42px; box-shadow: 0 4px 20px rgba(0,0,0,.04); }}
-.journal-bar {{ display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; font-family: "Segoe UI", sans-serif; font-size: 13px; color: var(--accent); border-bottom: 2px solid var(--primary); padding-bottom: 10px; margin-bottom: 18px; }}
-.art-type {{ background: var(--bg-tint); color: var(--primary); font-weight: 700; padding: 2px 10px; border-radius: 4px; }}
+.layout {{ width: 100%; max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding: 24px 20px; }}
+.toc-box {{ background: #fff; border: 1px solid #e5e7eb; border-top: 4px solid var(--primary); border-radius: 10px; padding: 16px 20px; font-family: "Segoe UI", sans-serif; }}
+.toc-box h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); }}
+.toc-list {{ display: flex; flex-wrap: wrap; gap: 6px 18px; }}
+.toc-box a {{ text-decoration: none; color: var(--text); font-size: 13px; padding: 3px 0; border-radius: 4px; }}
+.toc-box a:hover {{ color: var(--primary); text-decoration: underline; }}
+.toc-box a.toc-l1 {{ font-weight: 600; }}
+.toc-box a.toc-l2 {{ color: var(--muted); }}
+.toc-box a.toc-l3 {{ font-size: 12px; color: var(--muted); }}
+.article-main {{ width: 100%; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px 36px; box-shadow: 0 4px 20px rgba(0,0,0,.04); }}
 h1.article-title {{ font-size: 28px; line-height: 1.25; color: var(--primary); margin: 0 0 14px; }}
 .authors-list {{ font-size: 15.5px; margin-bottom: 12px; }}
 .author-item {{ display: inline-block; margin-right: 10px; font-weight: 600; }}
@@ -686,7 +703,7 @@ h1.article-title {{ font-size: 28px; line-height: 1.25; color: var(--primary); m
 .ror-badge {{ background: #53baa1; color: #fff; }}
 .affiliations {{ list-style: none; padding: 0; margin: 0 0 20px; font-size: 13px; color: var(--muted); font-family: "Segoe UI", sans-serif; }}
 .affiliations li {{ margin-bottom: 4px; }}
-.front-grid {{ display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 26px; }}
+.front-grid {{ display: grid; grid-template-columns: 1fr; gap: 18px; margin-bottom: 26px; }}
 .abstract-box {{ background: var(--bg-tint); border-left: 4px solid var(--primary); border-radius: 8px; padding: 18px 20px; }}
 .abstract-box h2, .kf-box h3 {{ margin: 0 0 8px; font-size: 17px; color: var(--primary); }}
 .kf-box {{ margin-top: 14px; font-size: 14px; }}
@@ -722,31 +739,26 @@ a {{ color: var(--accent); }}
 .disc-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }}
 .disc-card {{ background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; font-size: 13px; }}
 .disc-card h4 {{ margin: 0 0 6px; color: var(--primary); font-size: 14px; }}
+.footnotes-block {{ margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 13px; color: var(--muted); }}
 .refs-list {{ padding-left: 24px; font-size: 13.5px; }}
 .refs-list li {{ margin-bottom: 7px; text-align: justify; }}
 .ref-uncited {{ background: #fef08a; padding: 2px 6px; border-radius: 4px; }}
 .license-note {{ font-size: 12px; color: var(--muted); margin-top: 12px; }}
 .nowrap {{ white-space: nowrap; }}
 @media (max-width: 900px) {{
-  .layout {{ grid-template-columns: 1fr; }}
-  .sidebar-toc {{ position: static; max-height: none; }}
-  .front-grid {{ grid-template-columns: 1fr; }}
+  .layout {{ padding: 16px 12px; }}
   .article-main {{ padding: 22px 18px; }}
 }}
 </style>
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar-toc">
+  <nav class="toc-box toc-top" aria-label="Contents top">
     <h3>Contents</h3>
-    {"".join(toc_links)}
-  </aside>
-  <main class="article-main">
-    <div class="journal-bar">
-      <div><strong>Chimica Techno Acta</strong> · {_html.escape(str(meta.get("year", "")))}, vol. {_html.escape(str(meta.get("vol", "")))}, No. {_html.escape(str(meta.get("issue", "")))}</div>
-      <div><span class="art-type">{_html.escape(str(meta.get("article_type", "ARTICLE")).upper())}</span> · DOI: <a href="https://doi.org/{_html.escape(clean_doi)}" target="_blank" rel="noopener">{_html.escape(clean_doi)}</a></div>
-    </div>
+    <div class="toc-list">{toc_html}</div>
+  </nav>
 
+  <main class="article-main">
     <h1 class="article-title">{title_html}</h1>
     <div class="authors-list">{", ".join(author_spans)}</div>
     <ul class="affiliations">{"".join(aff_lines)}</ul>
@@ -782,6 +794,11 @@ a {{ color: var(--accent); }}
     {f'<section id="sec-disclaimers"><h2 class="sec-h1">Declarations</h2><div class="disc-grid">{"".join(disc_cards)}</div></section>' if disc_cards else ""}
     {f'<section id="sec-references"><h2 class="sec-h1">References</h2><ol class="refs-list">{"".join(ref_items_html)}</ol></section>' if ref_items_html else ""}
   </main>
+
+  <nav class="toc-box toc-bottom" aria-label="Contents bottom">
+    <h3>Contents</h3>
+    <div class="toc-list">{toc_html}</div>
+  </nav>
 </div>
 </body>
 </html>
@@ -789,3 +806,4 @@ a {{ color: var(--accent); }}
         zf.writestr("index.html", html_doc.encode("utf-8"))
 
     return zip_buf.getvalue()
+
