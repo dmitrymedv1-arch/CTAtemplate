@@ -8,6 +8,31 @@ from typing import Any
 
 import pandas as pd
 
+try:
+    from latex2mathml.converter import convert as _latex_to_mathml
+except ImportError:
+    _latex_to_mathml = None
+
+
+def _render_math_html(latex_str: str, display: bool = False) -> str:
+    """Конвертирует LaTeX в нативный MathML (без CDN и JS). При отсутствии библиотеки оставляет текст."""
+    ltx = str(latex_str or "").strip()
+    if not ltx:
+        return ""
+    # Чистим типичный баг MathType: степень ^ сразу после тонкого пробела \,
+    ltx = re.sub(r"\\,\s*\^", r"\\,{}^", ltx)
+    ltx = re.sub(r"(?<=\\)\s+\^", r"{}^", ltx)
+    if _latex_to_mathml is not None:
+        try:
+            mode = "block" if display else "inline"
+            return _latex_to_mathml(ltx, display=mode)
+        except Exception:
+            pass
+    # Запасной вариант, если формулу не удалось распарсить
+    delim = "$$" if display else "$"
+    return f'<span class="math-fallback">{delim}{_html.escape(ltx)}{delim}</span>'
+
+
 CREDIT_ROLES_ORDER = [
     "Conceptualization",
     "Data curation",
@@ -127,9 +152,10 @@ def _typst_inline_to_html(
             ph = f"@@INLINEMATH_{im['idx']}@@"
             ltx = str(im.get("latex", "")).strip()
             if ltx:
-                s = s.replace(ph, _put(f'<span class="katex-inline">${_html.escape(ltx)}$</span>'))
+                s = s.replace(ph, _put(f'<span class="math-inline">{_render_math_html(ltx, display=False)}</span>'))
             else:
                 s = s.replace(ph, _put('<span class="math-missing">[MATH]</span>'))
+
 
     # 2. Плейсхолдеры сносок
     if footnotes and fn_collector is not None:
@@ -143,7 +169,8 @@ def _typst_inline_to_html(
     # 3. Встроенные формулы #mi("...")
     def _repl_mi(m):
         raw_ltx = m.group(1).replace(r"\\", "\\").replace(r'\"', '"')
-        return _put(f'<span class="katex-inline">${_html.escape(raw_ltx)}$</span>')
+        return _put(f'<span class="math-inline">{_render_math_html(raw_ltx, display=False)}</span>')
+
 
     s = re.sub(r'#mi\("((?:\\.|[^"\\])*)"\);?', _repl_mi, s)
 
@@ -595,7 +622,7 @@ def build_ojs_html_zip(
                     # Исправляем синтаксис для KaTeX: степень ^ после пробела \, требует пустую базу {}
                     ltx = re.sub(r"\\,\s*\^", r"\\,{}^", ltx)
                     ltx = re.sub(r"(?<=\\)\s+\^", r"{}^", ltx)
-                    eq_content = f"$${_html.escape(ltx)}$$" if ltx else "[Equation missing]"
+                    eq_content = _render_math_html(ltx, display=True) if ltx else "[Equation missing]"
 
                 num_col = (
                     ""
@@ -681,22 +708,6 @@ def build_ojs_html_zip(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{_html.escape(title_plain)} — Chimica Techno Acta</title>
 {"".join(scholar_metas)}
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-<script>
-document.addEventListener("DOMContentLoaded", function() {{
-  if (typeof renderMathInElement === "function") {{
-    renderMathInElement(document.body, {{
-      delimiters: [
-        {{left: "$$", right: "$$", display: true}},
-        {{left: "$", right: "$", display: false}}
-      ],
-      throwOnError: false
-    }});
-  }}
-}});
-</script>
 <style>
 :root {{ --primary: {primary}; --accent: {accent}; --bg-tint: {bg_tint}; --text: #1f2937; --muted: #5b6472; }}
 * {{ box-sizing: border-box; }}
@@ -711,6 +722,9 @@ body {{ margin: 0; font-family: Georgia, "Liberation Serif", serif; color: var(-
 .toc-box a.toc-l2 {{ color: var(--muted); }}
 .toc-box a.toc-l3 {{ font-size: 12px; color: var(--muted); }}
 .article-main {{ width: 100%; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px 36px; box-shadow: 0 4px 20px rgba(0,0,0,.04); }}
+math {{ font-size: 1.05em; }}
+.math-inline math {{ vertical-align: middle; }}
+.math-fallback {{ font-family: monospace; color: #b91c1c; }}
 h1.article-title {{ font-size: 28px; line-height: 1.25; color: var(--primary); margin: 0 0 14px; }}
 .authors-list {{ font-size: 15.5px; margin-bottom: 12px; }}
 .author-item {{ display: inline-block; margin-right: 10px; font-weight: 600; }}
