@@ -339,6 +339,9 @@ def _render_html_table(
         else _html.escape(cap_raw)
     )
     cap_html = _linkify_crossrefs_html(cap_html, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips)
+    cap_html = cap_html.rstrip()
+    if cap_html and re.sub(r"<[^>]+>$", "", cap_html)[-1:] not in ".!?…:":
+        cap_html += "."
 
     fn_html = _rich_field_html(tbl, "footnote")
     if fn_html:
@@ -539,6 +542,9 @@ def build_ojs_html_zip(
                 else _html.escape(cap_raw)
             )
             cap_h = _linkify_crossrefs_html(cap_h, valid_figs, valid_schs, valid_tbls, valid_eqs, ref_tooltips)
+            cap_h = cap_h.rstrip()
+            if cap_h and re.sub(r"<[^>]+>$", "", cap_h)[-1:] not in ".!?…:":
+                cap_h += "."
             return (
                 f'<figure class="article-figure" id="{anchor}">'
                 f"{img_tag}"
@@ -692,11 +698,13 @@ def build_ojs_html_zip(
             if not str(kf).strip():
                 continue
             if i < len(typ_kfs) and i < len(ref_kfs) and ref_kfs[i] == kf and typ_kfs[i]:
-                kf_lis.append(
-                    f"<li>{_typst_inline_to_html(typ_kfs[i], inline_maths=front_matter.get('key_findings_inline_maths'))}</li>"
-                )
+                kf_h = _typst_inline_to_html(typ_kfs[i], inline_maths=front_matter.get('key_findings_inline_maths')).rstrip()
             else:
-                kf_lis.append(f"<li>{_html.escape(str(kf).strip())}</li>")
+                kf_h = _html.escape(str(kf).strip())
+            if kf_h and re.sub(r"<[^>]+>$", "", kf_h)[-1:] not in ".!?…:":
+                kf_h += "."
+            kf_lis.append(f"<li>{kf_h}</li>")
+
 
         kf_block = f'<div class="kf-box"><h3>Key findings</h3><ul>{"".join(kf_lis)}</ul></div>' if kf_lis else ""
         toc_html = "".join(toc_links)
