@@ -7100,6 +7100,25 @@ def render_tab_parser_and_tagging():
                     orig_n = b["cta_ref_info"]["duplicate_of"]
                     st.info(f"**[{ref_num}] (абзац #{b['id']}):** возможный дубликат ссылки **[{orig_n}]**.")
 
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+def extract_all_emails_from_blocks(blocks: list[dict]) -> list[str]:
+    """Собирает все уникальные email-адреса из распарсенных блоков и сносок в порядке появления."""
+    seen: set[str] = set()
+    emails: list[str] = []
+    for b in blocks:
+        texts = [b.get("raw_text", "")]
+        for fn_obj in b.get("footnotes", []):
+            texts.append(fn_obj.get("typst_text", ""))
+        for txt in texts:
+            for m in _EMAIL_RE.findall(str(txt or "")):
+                key = m.lower()
+                if key not in seen:
+                    seen.add(key)
+                    emails.append(m)
+    return emails
+
+
 def render_tab_metadata():
     meta_gen = st.session_state.get("meta_gen", 0)
     with st.form(f"form_meta_{meta_gen}"):
@@ -7184,10 +7203,17 @@ def render_tab_metadata():
     with col_auth_prev:
         st.caption("Предпросмотр спарсенного фрагмента (Authors)")
         with st.container(height=360, border=True):
+            found_emails = extract_all_emails_from_blocks(st.session_state.parsed_blocks)
             if st.session_state.raw_authors_preview:
-                st.text(st.session_state.raw_authors_preview)
+                preview_txt = st.session_state.raw_authors_preview
+                if found_emails:
+                    preview_txt += "\n\n" + ", ".join(found_emails)
+                st.text(preview_txt)
+            elif found_emails:
+                st.text(", ".join(found_emails))
             else:
                 st.caption("Назначьте роль `Authors` на вкладке 2, чтобы увидеть здесь исходный текст.")
+
 
     with col_auth_ed:
         move_up_idx = None
