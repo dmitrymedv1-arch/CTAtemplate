@@ -595,7 +595,7 @@ def build_ojs_html_zip(
                     eq_content = f"$${_html.escape(ltx)}$$" if ltx else "[Equation missing]"
                 num_col = (
                     ""
-                    if (mode == "image" and b.get("eq_num_in_img"))
+                    if ((mode == "image" and b.get("eq_num_in_img")) or not eq_lbl)
                     else f'<span class="eq-num">({_html.escape(eq_lbl)})</span>'
                 )
                 body_parts.append(
@@ -678,9 +678,21 @@ def build_ojs_html_zip(
 <title>{_html.escape(title_plain)} — Chimica Techno Acta</title>
 {"".join(scholar_metas)}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
-  onload="renderMathInElement(document.body, {{delimiters:[{{left:'$$',right:'$$',display:true}},{{left:'$',right:'$',display:false}}]}});"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {{
+  if (typeof renderMathInElement === "function") {{
+    renderMathInElement(document.body, {{
+      delimiters: [
+        {{left: "$$", right: "$$", display: true}},
+        {{left: "$", right: "$", display: false}}
+      ],
+      throwOnError: false
+    }});
+  }}
+}});
+</script>
 <style>
 :root {{ --primary: {primary}; --accent: {accent}; --bg-tint: {bg_tint}; --text: #1f2937; --muted: #5b6472; }}
 * {{ box-sizing: border-box; }}
