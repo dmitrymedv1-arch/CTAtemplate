@@ -4816,11 +4816,12 @@ def render_typst_body_and_headings(
             else:
                 eq_body_fit = eq_body
 
-            if eq_mode == "image" and eq_num_in_img:
+            lbl_tag = f" <{eq_id}>" if eq_lbl else ""
+            if (eq_mode == "image" and eq_num_in_img) or not eq_lbl:
                 eq_inner = f'''
 #block(above: 5pt, below: 5pt, width: 100%)[
   #align(center)[{eq_body_fit}]
-] <{eq_id}>'''
+]{lbl_tag}'''
             else:
                 eq_inner = f'''
 #block(above: 5pt, below: 5pt, width: 100%)[
@@ -4831,7 +4832,8 @@ def render_typst_body_and_headings(
     [{eq_body_fit}],
     [({escape_typst(eq_lbl)})]
   )
-] <{eq_id}>'''
+]{lbl_tag}'''
+
 
             if is_two_col and eq_full_w:
                 out.append(f'#place(top, float: true, clearance: 10pt, scope: "parent")[{eq_inner}]')
