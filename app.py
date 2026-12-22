@@ -6232,7 +6232,7 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         st.session_state.typst_compile_error = detailed_err
         return False, detailed_err
 
-ddef _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
+def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
     """Тонирует нейтральный фон assets/cover_bg в чистые оттенки палитры темы (через HLS)."""
     if not bg_path:
         return ""
