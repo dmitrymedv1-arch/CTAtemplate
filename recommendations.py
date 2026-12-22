@@ -31,7 +31,6 @@ BATCH_SIZE = 50
 CURSOR_PAGE_SIZE = 200
 CACHE_TTL_DAYS = 7
 
-# Базовые английские + общенаучные стоп-слова (без зависимости от nltk.download)
 EN_STOPWORDS = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and",
     "any", "are", "as", "at", "be", "because", "been", "before", "being", "below",
@@ -149,7 +148,7 @@ def get_openalex_api_key() -> str:
 
 
 # ============================================================================
-# ЛЕММАТИЗАЦИЯ И АНАЛИЗ КЛЮЧЕВЫХ СЛОВ (НА ОСНОВЕ app (1).py)
+# ЛЕММАТИЗАЦИЯ И АНАЛИЗ КЛЮЧЕВЫХ СЛОВ
 # ============================================================================
 
 class TitleKeywordsAnalyzer:
@@ -234,13 +233,9 @@ class TitleKeywordsAnalyzer:
         if l2.endswith("s") and l2[:-1] == l1:
             return True
         min_len = min(len(l1), len(l2))
-        prefix_len = 0
-        for i in range(min_len):
-            if l1[i] == l2[i]:
-                prefix_len += 1
-            else:
-                break
-        return prefix_len >= 5 and abs(len(l1) - len(l2)) <= 3
+        if min_len < 5 or abs(len(l1) - len(l2)) > 3:
+            return False
+        return l1[:5] == l2[:5]
 
 
 class EnhancedKeywordAnalyzer:
@@ -263,18 +258,11 @@ class EnhancedKeywordAnalyzer:
         return {k: v / max_w for k, v in counter.most_common(40)}
 
 
-def _reconstruct_abstract(inv_idx: Optional[dict]) -> str:
-    """Восстанавливает текст аннотации из abstract_inverted_index OpenAlex."""
+def _extract_abstract_tokens(inv_idx: Optional[dict]) -> Set[str]:
+    """Быстро извлекает множество слов в нижнем регистре прямо из ключей abstract_inverted_index."""
     if not inv_idx or not isinstance(inv_idx, dict):
-        return ""
-    words_pos: List[Tuple[int, str]] = []
-    for word, positions in inv_idx.items():
-        for pos in positions:
-            words_pos.append((pos, word))
-    if not words_pos:
-        return ""
-    words_pos.sort(key=lambda x: x[0])
-    return " ".join(w for _, w in words_pos)[:1200]
+        return set()
+    return {k.strip(".,;:()[]{}\"'").lower() for k in inv_idx.keys() if len(k) >= 3}
 
 
 def _calculate_relevance(
@@ -286,23 +274,22 @@ def _calculate_relevance(
     if not title:
         return 0.0, [], set()
     title_low = title.lower()
-    abstract_low = _reconstruct_abstract(work.get("abstract_inverted_index")).lower()
+    abstract_tokens = _extract_abstract_tokens(work.get("abstract_inverted_index"))
 
     title_lemmas = analyzer.extract_lemmas_set(title)
     score = 0.0
     matched: List[str] = []
 
     for kw, weight in weighted_keywords.items():
-        kw_low = kw.lower()
-        if kw_low in title_low:
+        if kw in title_low:
             score += weight * 3.0
             matched.append(kw)
-        elif abstract_low and kw_low in abstract_low:
+        elif abstract_tokens and (kw in abstract_tokens or (kw + "s") in abstract_tokens):
             score += weight * 1.0
             matched.append(f"{kw}*")
         else:
             for lem in title_lemmas:
-                if analyzer._are_similar_lemmas(kw_low, lem):
+                if analyzer._are_similar_lemmas(kw, lem):
                     score += weight * 2.0
                     matched.append(kw)
                     break
@@ -334,10 +321,6 @@ def extract_post_intro_reference_dois(
     """
     Находит ссылки [N], процитированные начиная со 2-го раздела H1 (экспериментальная часть и далее,
     исключая 1-й раздел Introduction).
-    Возвращает:
-      - target_doi_to_refnum: {clean_doi_lower: ref_num} для ссылок из пост-вводной части;
-      - all_ref_dois: множество всех DOI в References статьи (для исключения из рекомендаций);
-      - post_intro_ref_nums: отсортированный список номеров ссылок из пост-вводной части.
     """
     ref_blocks = [b for b in blocks if b.get("role") == "References"]
     ref_num_to_doi: Dict[int, str] = {}
@@ -352,7 +335,6 @@ def extract_post_intro_reference_dois(
             ref_num_to_doi[idx] = d_clean
             all_ref_dois.add(d_clean)
 
-    # Определяем индекс начала экспериментальной части (2-й H1 или явный заголовок Experimental/Materials/Methods)
     h1_indices = [i for i, b in enumerate(blocks) if b.get("role") == "H1 (Section)"]
     start_idx = 0
     if len(h1_indices) >= 2:
@@ -378,7 +360,6 @@ def extract_post_intro_reference_dois(
                     if 1 <= n <= len(ref_blocks):
                         post_intro_refs.add(n)
 
-    # Запасной вариант: если в тексте после введения не нашлось квадратных скобок, берём все References
     if not post_intro_refs and ref_num_to_doi:
         post_intro_refs = set(ref_num_to_doi.keys())
 
@@ -470,9 +451,7 @@ def _fetch_recent_works_by_topic(
     max_works: int = 1000,
     progress_callback: Optional[Callable[[float, str], None]] = None,
 ) -> List[dict]:
-    """
-    Загружает свежие статьи по теме за последние 2 года (без фильтра по цитированиям).
-    """
+    """Загружает свежие статьи по теме за последние 2 года (без фильтра по цитированиям)."""
     filter_str = (
         f"topics.id:{topic_id},"
         f"from_publication_date:{start_date_iso},"
@@ -520,7 +499,7 @@ def _fetch_recent_works_by_topic(
 
 
 # ============================================================================
-# ФОРМАТИРОВАНИЕ РЕКОМЕНДОВАННОЙ СТАТЬИ
+# ФОРМАТИРОВАНИЕ РЕКОМЕНДОВАННОЙ СТАТЬИ (ВЫЗЫВАЕТСЯ ТОЛЬКО ДЛЯ ТОП-10)
 # ============================================================================
 
 def _format_work_authors(work: dict, max_authors: int = 3) -> str:
@@ -581,7 +560,6 @@ def generate_cta_recommendations(
     """
     Формирует до top_n (10) семантически близких свежих публикаций (за последние 2 года)
     на основе ссылок из экспериментальной части и последующих разделов статьи (без Introduction).
-    Возвращает (recommendations_list, summary_info).
     """
     api_key = get_openalex_api_key()
     if not api_key:
@@ -599,7 +577,6 @@ def generate_cta_recommendations(
             "post_intro_refs_count": len(post_intro_nums),
         }
 
-    # Исключаем все DOI из References статьи и собственный DOI статьи
     exclude_dois = set(all_ref_dois)
     own_doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", str(article_doi or "").strip(), flags=re.IGNORECASE).strip().lower()
     if own_doi_clean:
@@ -610,16 +587,13 @@ def generate_cta_recommendations(
     if not seed_works:
         return [], {"error": "OpenAlex не вернул метаданные ни по одному DOI из экспериментальной части."}
 
-    # 2. Анализируем темы, ключевые слова и карту связей для каждой ссылки [ref_num]
+    # 2. Анализируем темы, ключевые слова и профили ссылок
     analyzer = TitleKeywordsAnalyzer()
     kw_analyzer = EnhancedKeywordAnalyzer()
     topic_counter: Counter = Counter()
     topic_names: Dict[str, str] = {}
     seed_titles: List[str] = []
-
-    # seed_profiles: {ref_num: {"oa_id": str, "lemmas": set[str], "topic_id": str}}
     seed_profiles: Dict[int, Dict[str, Any]] = {}
-    oa_id_to_refnum: Dict[str, int] = {}
 
     for d_clean, w in seed_works.items():
         ref_num = target_doi_to_ref.get(d_clean)
@@ -638,12 +612,8 @@ def generate_cta_recommendations(
             if t_name:
                 topic_names[t_id] = t_name
 
-        oa_id = str(w.get("id") or "").strip()
-        if oa_id:
-            oa_id_to_refnum[oa_id] = ref_num
-
         seed_profiles[ref_num] = {
-            "oa_id": oa_id,
+            "oa_id": str(w.get("id") or "").strip(),
             "lemmas": analyzer.extract_lemmas_set(title),
             "topic_id": t_id,
         }
@@ -656,7 +626,7 @@ def generate_cta_recommendations(
     primary_topic_name = topic_names.get(primary_topic_id, primary_topic_id)
     weighted_keywords = kw_analyzer.extract_weighted_keywords(seed_titles)
 
-    # 3. Временное окно: 2 последних года (от 1 января прошлого года до сегодняшней даты)
+    # 3. Временное окно: 2 последних года
     today = datetime.date.today()
     start_date_iso = f"{today.year - 1}-01-01"
     end_date_iso = today.isoformat()
@@ -669,7 +639,6 @@ def generate_cta_recommendations(
         max_works=max_candidates,
         progress_callback=progress_callback,
     )
-    # Если по главной теме нашлось мало кандидатов и есть 2-я тема — добираем
     if len(candidates) < 150 and len(top_topics) > 1:
         extra = _fetch_recent_works_by_topic(
             top_topics[1],
@@ -683,9 +652,10 @@ def generate_cta_recommendations(
     if progress_callback:
         progress_callback(0.85, f"Семантическое ранжирование {len(candidates)} публикаций...")
 
-    # 4. Ранжирование кандидатов и расчёт "Connected via References"
+    # 4. Быстрое ранжирование (без тяжёлого форматирования журналов)
     seen_titles: Dict[str, Dict[str, Any]] = {}
     seen_dois: Set[str] = set()
+    same_topic_fallback = sorted(rn for rn, p in seed_profiles.items() if p["topic_id"] == primary_topic_id)[:2]
 
     for w in candidates:
         title = str(w.get("title") or "").strip()
@@ -697,7 +667,6 @@ def generate_cta_recommendations(
         rel_score, matched_kws, cand_lemmas = _calculate_relevance(w, weighted_keywords, analyzer)
         cand_refs_oa = set(w.get("referenced_works") or [])
 
-        # Определяем связь с конкретными ссылками [N] из экспериментальной части
         ref_scores: Dict[int, float] = {}
         direct_cites = 0
         for r_num, prof in seed_profiles.items():
@@ -712,26 +681,21 @@ def generate_cta_recommendations(
             if r_score > 0:
                 ref_scores[r_num] = r_score
 
-        # Бонус за прямое цитирование наших экспериментальных ссылок
         total_score = rel_score + direct_cites * 4.0
         if total_score <= 0:
             continue
 
-        # Топ-3 наиболее тесно связанных ссылки (отсортированы по возрастанию номера)
         if ref_scores:
             top_conn = sorted(ref_scores.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
             connected_refs = sorted(k for k, _ in top_conn)
         else:
-            # Fallback: первые 2 ссылки из той же темы
-            same_topic_refs = [rn for rn, p in seed_profiles.items() if p["topic_id"] == primary_topic_id]
-            connected_refs = sorted(same_topic_refs)[:2]
+            connected_refs = same_topic_fallback
 
         seen_dois.add(doi_clean)
         title_key = re.sub(r"\s+", " ", title.lower())
-        item = {
+        cand_entry = {
+            "raw_work": w,
             "title": re.sub(r"<[^>]+>", "", title).strip(),
-            "authors": _format_work_authors(w),
-            "venue": _format_work_venue(w),
             "year": w.get("publication_year") or "",
             "publication_date": str(w.get("publication_date") or ""),
             "doi": doi_clean,
@@ -742,17 +706,26 @@ def generate_cta_recommendations(
         }
 
         prev = seen_titles.get(title_key)
-        if prev is None or item["relevance_score"] > prev["relevance_score"]:
-            seen_titles[title_key] = item
+        if prev is None or cand_entry["relevance_score"] > prev["relevance_score"]:
+            seen_titles[title_key] = cand_entry
 
+    # Сортируем: релевантность (убыв.), затем дата публикации (свежие первыми)
     ranked = sorted(
         seen_titles.values(),
-        key=lambda x: (-x["relevance_score"], x["publication_date"]),
-        reverse=False,
-    )
-    # Сортируем: сначала по relevance_score (убыв.), затем по дате публикации (свежие первыми)
-    ranked.sort(key=lambda x: (-x["relevance_score"], -int(x["year"] or 0), x["publication_date"]))
-    top_results = ranked[:top_n]
+        key=lambda x: (x["relevance_score"], x["publication_date"]),
+        reverse=True,
+    )[:top_n]
+
+    if progress_callback:
+        progress_callback(0.95, f"Оформление топ-{len(ranked)} рекомендаций...")
+
+    # 5. Форматируем авторов и названия журналов (LTWA) ТОЛЬКО для финальных top_n статей
+    top_results: List[Dict[str, Any]] = []
+    for entry in ranked:
+        w = entry.pop("raw_work")
+        entry["authors"] = _format_work_authors(w)
+        entry["venue"] = _format_work_venue(w)
+        top_results.append(entry)
 
     if progress_callback:
         progress_callback(1.0, f"Подобрано рекомендаций: {len(top_results)}.")
