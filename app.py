@@ -393,7 +393,9 @@ def init_session_state():
         st.session_state.cta_recommendations = []
     if "cta_recommendations_meta" not in st.session_state:
         st.session_state.cta_recommendations_meta = {}
-
+    if "recommendations_target" not in st.session_state:
+        st.session_state.recommendations_target = "pdf_and_ap"
+        
 
 def discover_theme_files() -> list[str]:
     return sorted(glob.glob("theme*.json"), reverse=True)
@@ -512,6 +514,7 @@ def export_project_zip() -> bytes:
             "show_recommendations": st.session_state.get("show_recommendations", True),
             "cta_recommendations": st.session_state.get("cta_recommendations", []),
             "cta_recommendations_meta": st.session_state.get("cta_recommendations_meta", {}),
+            "recommendations_target": st.session_state.get("recommendations_target", "pdf_and_ap"),
         }
         zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
 
@@ -625,6 +628,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.show_recommendations = data.get("show_recommendations", True)
     st.session_state.cta_recommendations = data.get("cta_recommendations", [])
     st.session_state.cta_recommendations_meta = data.get("cta_recommendations_meta", {})
+    st.session_state.recommendations_target = data.get("recommendations_target", "pdf_and_ap")
 
 
 def parse_iso_date(val: str) -> datetime.date:
@@ -3537,7 +3541,12 @@ def render_typst_page_setup(
   }},
   footer: context {{
     let curr = counter(page).get().first()
-    let total = counter(page).final().first()
+    let end_locs = query(<article-end>)
+    let total = if end_locs.len() > 0 {{
+      counter(page).at(end_locs.first().location()).first()
+    }} else {{
+      counter(page).final().first()
+    }}
     set text(size: 8.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
     if curr == 1 {{
       align(center)[#curr of #total]
@@ -5371,12 +5380,25 @@ def render_typst_recommendations_block(
 
     flow_content = "\n".join([header_block] + cards_typ + [footer_block])
     return f'''
-#v(0.55cm)
-#columns(2, gutter: 14pt)[
+#page(
+  paper: "a4",
+  margin: (top: 1.8cm, bottom: 1.8cm, left: 1.5cm, right: 1.5cm),
+  header: none,
+  footer: context {{
+    set text(size: 7.5pt, fill: rgb("{hdr_col}"), hyphenate: false)
+    grid(
+      columns: (1fr, auto),
+      align: (left, right),
+      [CTA Recommendations · Additional information (not included in article pagination)],
+      [#link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]]
+    )
+  }},
+)[
+  #columns(2, gutter: 14pt)[
 {flow_content}
+  ]
 ]
 '''
-
 
 def parse_diagnostic_for_aq(msg: str) -> dict:
     """Переводит сообщение диагностики на английский и определяет точный Location и якорь в PDF."""
@@ -5871,6 +5893,7 @@ def build_typst_document(
         ),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
+        '#metadata("article-end") <article-end>',
         (
             render_typst_recommendations_block(
                 theme,
@@ -6085,7 +6108,10 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
     )
     active_recs = (
         st.session_state.get("cta_recommendations", [])
-        if st.session_state.get("show_recommendations", True)
+        if (
+            st.session_state.get("show_recommendations", True)
+            and st.session_state.get("recommendations_target", "pdf_and_ap") == "pdf_and_ap"
+        )
         else None
     )
     typ_src = build_typst_document(
@@ -6347,9 +6373,30 @@ def build_authors_print_cover_typst(
 
 
 def compile_authors_print_pdf(main_pdf_bytes: bytes, issue_cover_path: str, issue_url: str) -> bytes:
-    """Компилирует Cover-страницу и приклеивает её первой страницей к уже готовому PDF статьи."""
+    """Компилирует Cover-страницу и приклеивает её первой страницей к PDF статьи."""
     if not HAS_PYMUPDF:
         raise RuntimeError("Для склейки Authors' print требуется библиотека PyMuPDF (fitz).")
+
+    article_pdf_bytes = main_pdf_bytes
+    if (
+        st.session_state.get("show_recommendations", True)
+        and st.session_state.get("recommendations_target", "pdf_and_ap") == "ap_only"
+        and st.session_state.get("cta_recommendations")
+    ):
+        ap_body_typ = build_typst_document(
+            st.session_state.theme,
+            st.session_state.meta,
+            st.session_state.front_matter,
+            st.session_state.authors,
+            st.session_state.affiliations_df,
+            st.session_state.parsed_blocks,
+            st.session_state.figures,
+            st.session_state.tables,
+            st.session_state.disclaimers,
+            schemes=st.session_state.schemes,
+            recommendations=st.session_state.cta_recommendations,
+        )
+        article_pdf_bytes = compile_typst_to_pdf(ap_body_typ)
 
     cover_typ = build_authors_print_cover_typst(
         st.session_state.theme,
@@ -6361,7 +6408,7 @@ def compile_authors_print_pdf(main_pdf_bytes: bytes, issue_cover_path: str, issu
     cover_pdf_bytes = compile_typst_to_pdf(cover_typ)
 
     doc_cover = fitz.open(stream=cover_pdf_bytes, filetype="pdf")
-    doc_main = fitz.open(stream=main_pdf_bytes, filetype="pdf")
+    doc_main = fitz.open(stream=article_pdf_bytes, filetype="pdf")
     doc_cover.insert_pdf(doc_main)
     merged_bytes = doc_cover.tobytes(garbage=4, deflate=True)
     doc_cover.close()
@@ -7197,13 +7244,29 @@ def render_tab_parser_and_tagging():
         st.divider()
         st.subheader("CTA Recommendations (OpenAlex)")
         show_rec = st.checkbox(
-            "Показывать блок «CTA Recommendations» в конце PDF (10 свежих статей за последние 2 года по ссылкам после Introduction)",
+            "Показывать блок «CTA Recommendations» (10 свежих статей за последние 2 года по ссылкам после Introduction)",
             value=bool(st.session_state.get("show_recommendations", True)),
             key="tab2_show_recommendations_cb",
         )
         st.session_state.show_recommendations = show_rec
 
         if show_rec:
+            rec_target_opts = {
+                "pdf_and_ap": "В конце основного PDF и Authors' Print (вне нумерации статьи)",
+                "ap_only": "Только в конце Authors' Print (основной PDF без рекомендаций)",
+            }
+            rec_target_keys = list(rec_target_opts.keys())
+            curr_target = st.session_state.get("recommendations_target", "pdf_and_ap")
+            chosen_target = st.radio(
+                "Где выводить блок CTA Recommendations:",
+                options=rec_target_keys,
+                index=rec_target_keys.index(curr_target) if curr_target in rec_target_keys else 0,
+                format_func=lambda k: rec_target_opts[k],
+                horizontal=True,
+                key="tab2_rec_target_radio",
+            )
+            st.session_state.recommendations_target = chosen_target
+
             c_rec_btn, c_rec_info = st.columns([1.4, 2.6])
             if c_rec_btn.button(
                 "✨ Подобрать 10 рекомендаций (OpenAlex)",
@@ -7249,9 +7312,11 @@ def render_tab_parser_and_tagging():
                     for r_i, rec in enumerate(cur_recs):
                         rc1, rc2 = st.columns([10, 1])
                         conn_s = ", ".join(f"[{n}]" for n in rec.get("connected_refs", []))
+                        oa_tag = " 🔓 OA" if rec.get("is_oa") else ""
+                        pub_s = f" ({rec['publisher']})" if rec.get("publisher") and rec["publisher"].lower() not in str(rec.get("venue", "")).lower() else ""
                         rc1.markdown(
-                            f"**{r_i + 1}. {rec['title']}**  \n"
-                            f"*{rec.get('authors', '')}* — {rec.get('venue', '')} — "
+                            f"**{r_i + 1}. {rec['title']}**{oa_tag}  \n"
+                            f"*{rec.get('authors', '')}* — {rec.get('venue', '')}{pub_s} — "
                             f"`doi:{rec.get('doi', '')}`"
                             + (f" • Connected via References {conn_s}" if conn_s else "")
                         )
@@ -7262,7 +7327,6 @@ def render_tab_parser_and_tagging():
                         st.rerun()
 
         st.divider()
-
         st.subheader("Проверка списка литературы (DOI → CTA)")
 
         bib_pending = [
