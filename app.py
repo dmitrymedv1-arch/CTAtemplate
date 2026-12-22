@@ -6247,18 +6247,17 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
         r, g, b = int(h_hex[0:2], 16) / 255.0, int(h_hex[2:4], 16) / 255.0, int(h_hex[4:6], 16) / 255.0
         hue, _, sat = colorsys.rgb_to_hls(r, g, b)
 
-        # Сохраняем насыщенность цветных тем (нейтральные серые темы не подкрашиваем)
-        sat_dark = sat if sat < 0.08 else min(1.0, max(sat, 0.45) * 1.15)
-        sat_mid = sat if sat < 0.08 else min(1.0, max(sat, 0.40) * 1.05)
-        sat_light = sat if sat < 0.08 else min(1.0, sat * 0.75)
+        sat_dark = sat if sat < 0.08 else min(0.38, sat * 0.60)
+        sat_mid = sat if sat < 0.08 else min(0.28, sat * 0.45)
+        sat_light = sat if sat < 0.08 else min(0.18, sat * 0.25)
 
         def _hls_to_rgb255(l_val: float, s_val: float) -> tuple[int, int, int]:
             rr, gg, bb = colorsys.hls_to_rgb(hue, l_val, s_val)
             return (int(round(rr * 255)), int(round(gg * 255)), int(round(bb * 255)))
 
-        dark_rgb = _hls_to_rgb255(0.58, sat_dark)   # насыщенный цвет для тёмных линий/молекул
-        mid_rgb = _hls_to_rgb255(0.83, sat_mid)     # мягкий тон для полутонов фона
-        light_rgb = _hls_to_rgb255(0.97, sat_light) # почти белый с лёгким оттенком темы
+        dark_rgb = _hls_to_rgb255(0.72, sat_dark)
+        mid_rgb = _hls_to_rgb255(0.90, sat_mid)
+        light_rgb = _hls_to_rgb255(0.985, sat_light)
 
         with Image.open(abs_bg) as im:
             gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
