@@ -727,6 +727,16 @@ def build_ojs_html_zip(
         abs_html = _rich_field_html(front_matter, "abstract")
         kw_html = _rich_field_html(front_matter, "keywords")
         fund_html = _rich_field_html(front_matter, "funding") or "None."
+
+        ava_raw = str(meta.get("available_online") or meta.get("available_date") or "").strip()
+        if ava_raw:
+            try:
+                copyright_year = datetime.date.fromisoformat(ava_raw).year
+            except Exception:
+                copyright_year = datetime.date.today().year
+        else:
+            copyright_year = meta.get("year", "2026")
+
         kf_lis = []
         raw_kfs = front_matter.get("key_findings", [])
         typ_kfs = front_matter.get("key_findings_typst", [])
@@ -860,7 +870,7 @@ def build_ojs_html_zip(
           {kf_block}
         </div>
         <div class="license-note">
-          © {_html.escape(str(meta.get("year", "2026")))}, the Authors. Published in open access under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> license.
+          © {_html.escape(str(copyright_year))}, the Authors. This article is published in open access under the terms and conditions of the Creative Commons Attribution (CC BY) license (<a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">http://creativecommons.org/licenses/by/4.0/</a>), which permits unrestricted reuse of the work in any medium provided the original work is properly cited.
         </div>
       </div>
       <div class="meta-box">
