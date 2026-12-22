@@ -99,6 +99,8 @@ class JournalAbbreviation:
 
     def __init__(self, csv_path: str = LTWA_CSV_PATH):
         self.ltwa_data: Dict[str, Optional[str]] = {}
+        self.ltwa_plain: Dict[str, Optional[str]] = {}
+        self.ltwa_stems: Dict[str, Optional[str]] = {}
         self.uppercase_abbreviations = {
             "acs", "ecs", "rsc", "ieee", "iet", "acm", "aims", "bmc", "bmj", "npj"
         }
@@ -123,8 +125,15 @@ class JournalAbbreviation:
                         abbr = row[1].strip() if row[1].strip() else None
                         if word:
                             self.ltwa_data[word] = abbr
+                            plain = self._strip_accents(word.lower())
+                            self.ltwa_plain.setdefault(plain, abbr)
+                            if plain.endswith("-"):
+                                stem = plain[:-1]
+                                if stem:
+                                    self.ltwa_stems.setdefault(stem, abbr)
         except Exception as e:
             logger.error(f"Error loading LTWA: {e}")
+
 
     @staticmethod
     def _strip_accents(text: str) -> str:
@@ -153,20 +162,14 @@ class JournalAbbreviation:
                 if singular in self.ltwa_data:
                     return _finalize(self.ltwa_data[singular])
 
-        # Поиск точного совпадения и основ с дефисом (с учётом диакритики)
-        best_stem_len = 0
-        best_abbr = None
-        for ltwa_word, abbr in self.ltwa_data.items():
-            ltwa_plain = self._strip_accents(ltwa_word)
-            if ltwa_plain == word_plain:
-                return _finalize(abbr)
-            if ltwa_word.endswith("-"):
-                stem = ltwa_plain[:-1]
-                if word_plain.startswith(stem) and len(stem) > best_stem_len:
-                    best_stem_len = len(stem)
-                    best_abbr = abbr
-        if best_stem_len > 0:
-            return _finalize(best_abbr)
+        # Быстрый поиск точного совпадения без диакритики и самой длинной основы с дефисом
+        if word_plain in self.ltwa_plain:
+            return _finalize(self.ltwa_plain[word_plain])
+
+        for length in range(len(word_plain), 0, -1):
+            prefix = word_plain[:length]
+            if prefix in self.ltwa_stems:
+                return _finalize(self.ltwa_stems[prefix])
 
         return word
 
