@@ -362,6 +362,8 @@ def init_session_state():
             "acknowledgments": "None.",
             "conflict_of_interest": "The authors declare no conflict of interest.",
             "additional_info": "",
+            "additional_info_body_style": False,
+            "additional_photos": [],
         }
     if "pdf_bytes" not in st.session_state:
         st.session_state.pdf_bytes = None
@@ -439,6 +441,7 @@ def export_project_zip() -> bytes:
     figures_copy = copy.deepcopy(st.session_state.figures)
     schemes_copy = copy.deepcopy(st.session_state.schemes)
     blocks_copy = copy.deepcopy(st.session_state.parsed_blocks)
+    disclaimers_copy = copy.deepcopy(st.session_state.disclaimers)
 
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for idx, fig in enumerate(figures_copy):
@@ -478,6 +481,18 @@ def export_project_zip() -> bytes:
                 else:
                     b["zip_eq_img_path"] = ""
 
+        for idx, ph in enumerate(disclaimers_copy.get("additional_photos", [])):
+            p = ph.get("path", "")
+            if p and os.path.exists(p):
+                ext = os.path.splitext(p)[1] or ".png"
+                arc_name = f"media/add_photo_{idx + 1}_{os.path.basename(p)}"
+                if not arc_name.lower().endswith(ext.lower()):
+                    arc_name += ext
+                zf.write(p, arcname=arc_name)
+                ph["zip_media_path"] = arc_name
+            else:
+                ph["zip_media_path"] = ""
+        
         source_arc_name = ""
         if st.session_state.get("source_docx_bytes"):
             safe_doc = sanitize_filename(st.session_state.get("source_docx_name") or "manuscript.docx", fallback="manuscript.docx")
@@ -506,7 +521,7 @@ def export_project_zip() -> bytes:
             "figures": figures_copy,
             "schemes": schemes_copy,
             "tables": st.session_state.tables,
-            "disclaimers": st.session_state.disclaimers,
+            "disclaimers": disclaimers_copy,
             "proof_changes": st.session_state.get("proof_changes", {}),
             "source_docx_arc": source_arc_name,
             "proof_aq_state": st.session_state.get("proof_aq_state", {"general_notes": "", "auto_overrides": {}}),
@@ -614,7 +629,22 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.figures = figures_restored
     st.session_state.schemes = schemes_restored
     st.session_state.tables = data.get("tables", [])
-    st.session_state.disclaimers = data.get("disclaimers", st.session_state.disclaimers)
+    restored_disc = data.get("disclaimers", st.session_state.disclaimers)
+    restored_disc.setdefault("additional_info_body_style", False)
+    restored_photos = []
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf_ph:
+        for ph in restored_disc.get("additional_photos", []):
+            arc_p = ph.pop("zip_media_path", "")
+            if arc_p and arc_p in zf_ph.namelist():
+                out_path = os.path.join(TEMP_ASSETS_DIR, os.path.basename(arc_p)).replace("\\", "/")
+                with open(out_path, "wb") as f:
+                    f.write(zf_ph.read(arc_p))
+                ph["path"] = out_path
+            else:
+                ph["path"] = ""
+            restored_photos.append(ph)
+    restored_disc["additional_photos"] = restored_photos
+    st.session_state.disclaimers = restored_disc
     st.session_state.proof_aq_state = data.get(
         "proof_aq_state", {"general_notes": "", "auto_overrides": {}}
     )
@@ -5044,52 +5074,110 @@ def render_typst_disclaimers_two_col(theme: dict, disclaimers: dict, authors: li
         ("Additional information", _render_rich_field_typst(disclaimers, "additional_info", apply_nbsp=True)),
     ]
 
+    add_photos_valid = [
+        ph for ph in disclaimers.get("additional_photos", [])
+        if ph.get("path") and os.path.exists(ph["path"])
+    ]
+    use_body_style = bool(disclaimers.get("additional_info_body_style", False))
+
     atoms = []
     for title, body in sections:
-        if not body.strip():
+        is_add_info = (title == "Additional information")
+        if not body.strip() and not (is_add_info and add_photos_valid):
             continue
-        if title == "Additional information":
-            # Точечная защита от оборванных скобок и лишних \] в конце строк только для Additional information
-            safe_body = re.sub(r'(?:#"]"|\\\])\s*$', "", body.strip("\r\n"))
-            raw_lines = safe_body.split("\\\n")
-            while raw_lines and not raw_lines[0].strip():
-                raw_lines.pop(0)
-            while raw_lines and not raw_lines[-1].strip():
-                raw_lines.pop()
-            fmt_lines = []
-            for ln in raw_lines:
-                clean_ln = re.sub(r'(?:#"]"|\\\])\s*$', "", ln.rstrip())
-                # Балансируем неэкранированные квадратные скобки внутри каждой строки секции
-                opens = len(re.findall(r"(?<!\\)\[", clean_ln))
-                closes = len(re.findall(r"(?<!\\)\]", clean_ln))
-                if closes > opens:
-                    for _ in range(closes - opens):
-                        clean_ln = re.sub(r"(?<!\\)\](?=[^\]]*$)", "", clean_ln, count=1)
-                elif opens > closes:
-                    clean_ln += "]" * (opens - closes)
 
-                if not clean_ln.strip():
-                    fmt_lines.append("")
-                else:
-                    m_indent = re.match(r"^([ \t]+)", clean_ln)
-                    if m_indent:
-                        indent_str = m_indent.group(1).replace("\t", "    ")
-                        indent_em = round(len(indent_str) * 0.45, 2)
-                        fmt_lines.append(f"#h({indent_em}em){clean_ln.lstrip(' \t')}")
+        if is_add_info:
+            joined_lines = ""
+            if body.strip():
+                safe_body = re.sub(r'(?:#"]"|\\\])\s*$', "", body.strip("\r\n"))
+                raw_lines = safe_body.split("\\\n")
+                while raw_lines and not raw_lines[0].strip():
+                    raw_lines.pop(0)
+                while raw_lines and not raw_lines[-1].strip():
+                    raw_lines.pop()
+                fmt_lines = []
+                for ln in raw_lines:
+                    clean_ln = re.sub(r'(?:#"]"|\\\])\s*$', "", ln.rstrip())
+                    opens = len(re.findall(r"(?<!\\)\[", clean_ln))
+                    closes = len(re.findall(r"(?<!\\)\]", clean_ln))
+                    if closes > opens:
+                        for _ in range(closes - opens):
+                            clean_ln = re.sub(r"(?<!\\)\](?=[^\]]*$)", "", clean_ln, count=1)
+                    elif opens > closes:
+                        clean_ln += "]" * (opens - closes)
+
+                    if not clean_ln.strip():
+                        fmt_lines.append("")
                     else:
-                        fmt_lines.append(clean_ln)
-            joined_lines = " \\\n".join(fmt_lines)
+                        m_indent = re.match(r"^([ \t]+)", clean_ln)
+                        if m_indent:
+                            indent_str = m_indent.group(1).replace("\t", "    ")
+                            indent_em = round(len(indent_str) * 0.45, 2)
+                            fmt_lines.append(f"#h({indent_em}em){clean_ln.lstrip(' \t')}")
+                        else:
+                            fmt_lines.append(clean_ln)
+                joined_lines = " \\\n".join(fmt_lines)
+
+            txt_size = "9.5pt" if use_body_style else "7pt"
+            txt_lead = "0.6em" if use_body_style else "0.5em"
+
+            inner_parts = []
+            if joined_lines:
+                inner_parts.append(
+                    f'#align(left)[#par(justify: true, leading: {txt_lead}, first-line-indent: 0cm)[#text(size: {txt_size}, hyphenate: true)[{joined_lines}]]]'
+                )
+
+            if add_photos_valid:
+                bare_row: list[str] = []
+
+                def _flush_bare_row():
+                    if bare_row:
+                        inner_parts.append(
+                            f'#align(left)[#par(justify: false, leading: 0.4em)[{"#h(6pt)".join(bare_row)}]]'
+                        )
+                        bare_row.clear()
+
+                for ph in add_photos_valid:
+                    ph_path = ph["path"]
+                    ph_w = float(ph.get("width_cm", 2.5))
+                    ph_txt_raw = str(ph.get("text", "")).strip()
+                    img_box = f'#box(clip: true, radius: 2pt)[#image("{ph_path}", width: {ph_w:.1f}cm)]'
+                    if ph_txt_raw:
+                        _flush_bare_row()
+                        ph_txt_typ = " \\\n".join(
+                            bind_units_nbsp(escape_typst(ln)) for ln in ph_txt_raw.splitlines()
+                        )
+                        inner_parts.append(
+                            f'''#block(width: 100%, above: 4pt, below: 4pt, breakable: false)[
+  #grid(
+    columns: (auto, 1fr),
+    column-gutter: 7pt,
+    align: (left + top, left + top),
+    [{img_box}],
+    [#align(left)[#par(justify: true, leading: {txt_lead}, first-line-indent: 0cm)[#text(size: {txt_size}, hyphenate: true)[{ph_txt_typ}]]]]
+  )
+]'''
+                        )
+                    else:
+                        bare_row.append(img_box)
+                _flush_bare_row()
+
+            body_block_typ = "\n  ".join(inner_parts)
         else:
             lines = [ln.strip() for ln in body.split("\\\n") if ln.strip()]
             if not lines:
                 lines = [body.strip()]
             joined_lines = " \\\n".join(lines)
+            body_block_typ = (
+                f'#align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]'
+            )
+
         atoms.append(
             f'''block(width: 100%, above: 2pt, below: 10pt)[
   #set par(spacing: 5pt)
   #show heading.where(level: 1): it => align(right)[#text(size: 9.5pt, weight: "bold", fill: rgb("{primary}"), hyphenate: false)[#it.body]]
   #heading(level: 1, outlined: false, bookmarked: true)[{title}]
-  #align(left)[#par(justify: true, leading: 0.5em, first-line-indent: 0cm)[#text(size: 7pt, hyphenate: true)[{joined_lines}]]]
+  {body_block_typ}
 ]'''
         )
 
@@ -8260,6 +8348,11 @@ def render_tab_disclaimers():
         d_ack = st.text_area("Acknowledgments", value=d["acknowledgments"], height=70, key=f"disc_ack_{disc_gen}")
         d_coi = st.text_area("Conflict of interest", value=d["conflict_of_interest"], height=70, key=f"disc_coi_{disc_gen}")
         d_add = st.text_area("Additional information", value=d["additional_info"], height=70, key=f"disc_add_{disc_gen}")
+        d_add_body_style = st.checkbox(
+            "Оформить текст Additional information стилем Body (9.5 pt)",
+            value=bool(d.get("additional_info_body_style", False)),
+            key=f"disc_add_body_{disc_gen}",
+        )
 
         if st.form_submit_button("Apply", type="primary"):
             for k, val in [
@@ -8274,7 +8367,76 @@ def render_tab_disclaimers():
                 st.session_state.disclaimers[f"{k}_typst"] = " \\\n".join(
                     escape_typst(ln) for ln in val.splitlines()
                 )
+            st.session_state.disclaimers["additional_info_body_style"] = d_add_body_style
             st.success("Дисклеймеры сохранены.")
+
+    st.divider()
+    st.subheader("Фотографии авторов в Additional information (без подрисуночных подписей)")
+    add_photos = st.session_state.disclaimers.setdefault("additional_photos", [])
+    up_add_photos = st.file_uploader(
+        "Добавить фото авторов (PNG/JPG) — можно выбрать сразу несколько",
+        type=["png", "jpg", "jpeg"],
+        accept_multiple_files=True,
+        key=f"add_photos_up_{disc_gen}",
+    )
+    if up_add_photos:
+        up_sig = tuple((f.file_id, f.name) for f in up_add_photos)
+        if st.session_state.get("last_add_photos_sig") != up_sig:
+            for f in up_add_photos:
+                saved_p = save_uploaded_asset(f)
+                add_photos.append({"path": saved_p, "width_cm": 2.5, "text": ""})
+            st.session_state.last_add_photos_sig = up_sig
+            st.rerun()
+
+    if add_photos:
+        del_ph_idx, up_ph_idx, dn_ph_idx = None, None, None
+        n_ph = len(add_photos)
+        for idx, ph in enumerate(add_photos):
+            c_img, c_txt, c_w, c_act = st.columns([0.9, 3.3, 1.0, 1.0])
+            with c_img:
+                if ph.get("path") and os.path.exists(ph["path"]):
+                    st.image(ph["path"], use_container_width=True)
+                else:
+                    st.warning("Файл не найден")
+            ph["text"] = c_txt.text_area(
+                f"Описание рядом с фото #{idx + 1} (обычный текст, опционально)",
+                value=ph.get("text", ""),
+                height=85,
+                key=f"add_ph_txt_{disc_gen}_{idx}",
+                placeholder="Оставьте пустым, чтобы вывести только фото без подписи, или введите биографию/описание автора...",
+            )
+            ph["width_cm"] = round(float(c_w.number_input(
+                f"Ширина #{idx + 1} (см)",
+                min_value=1.5,
+                max_value=8.0,
+                value=min(8.0, max(1.5, float(ph.get("width_cm", 2.5)))),
+                step=0.1,
+                format="%.1f",
+                key=f"add_ph_w_{disc_gen}_{idx}",
+            )), 1)
+            with c_act:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                b1, b2, b3 = st.columns(3)
+                if b1.button("⬆️", key=f"up_add_ph_{disc_gen}_{idx}", disabled=(idx == 0)):
+                    up_ph_idx = idx
+                if b2.button("⬇️", key=f"dn_add_ph_{disc_gen}_{idx}", disabled=(idx == n_ph - 1)):
+                    dn_ph_idx = idx
+                if b3.button("🗑️", key=f"del_add_ph_{disc_gen}_{idx}"):
+                    del_ph_idx = idx
+
+        if up_ph_idx is not None:
+            add_photos[up_ph_idx - 1], add_photos[up_ph_idx] = add_photos[up_ph_idx], add_photos[up_ph_idx - 1]
+            _bump_ui_generations(disc=True)
+            st.rerun()
+        if dn_ph_idx is not None:
+            add_photos[dn_ph_idx + 1], add_photos[dn_ph_idx] = add_photos[dn_ph_idx], add_photos[dn_ph_idx + 1]
+            _bump_ui_generations(disc=True)
+            st.rerun()
+        if del_ph_idx is not None:
+            add_photos.pop(del_ph_idx)
+            _bump_ui_generations(disc=True)
+            st.rerun()
+
 
 @st.dialog("Редактирование блока", width="large")
 def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = False):
