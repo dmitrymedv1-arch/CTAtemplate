@@ -6232,25 +6232,37 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         st.session_state.typst_compile_error = detailed_err
         return False, detailed_err
 
-def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
-    """Тонирует нейтральный фон assets/cover_bg в цвет темы."""
+ddef _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
+    """Тонирует нейтральный фон assets/cover_bg в чистые оттенки палитры темы (через HLS)."""
     if not bg_path:
         return ""
     abs_bg = os.path.join(BASE_DIR, bg_path) if not os.path.isabs(bg_path) else bg_path
     if not os.path.exists(abs_bg):
         return ""
     try:
+        import colorsys
         from PIL import ImageOps
-        h = primary_hex.lstrip("#")
-        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        tint_rgb = (
-            min(255, int(r * 0.25 + 255 * 0.75)),
-            min(255, int(g * 0.25 + 255 * 0.75)),
-            min(255, int(b * 0.25 + 255 * 0.75)),
-        )
+
+        h_hex = primary_hex.lstrip("#")
+        r, g, b = int(h_hex[0:2], 16) / 255.0, int(h_hex[2:4], 16) / 255.0, int(h_hex[4:6], 16) / 255.0
+        hue, _, sat = colorsys.rgb_to_hls(r, g, b)
+
+        # Сохраняем насыщенность цветных тем (нейтральные серые темы не подкрашиваем)
+        sat_dark = sat if sat < 0.08 else min(1.0, max(sat, 0.45) * 1.15)
+        sat_mid = sat if sat < 0.08 else min(1.0, max(sat, 0.40) * 1.05)
+        sat_light = sat if sat < 0.08 else min(1.0, sat * 0.75)
+
+        def _hls_to_rgb255(l_val: float, s_val: float) -> tuple[int, int, int]:
+            rr, gg, bb = colorsys.hls_to_rgb(hue, l_val, s_val)
+            return (int(round(rr * 255)), int(round(gg * 255)), int(round(bb * 255)))
+
+        dark_rgb = _hls_to_rgb255(0.58, sat_dark)   # насыщенный цвет для тёмных линий/молекул
+        mid_rgb = _hls_to_rgb255(0.83, sat_mid)     # мягкий тон для полутонов фона
+        light_rgb = _hls_to_rgb255(0.97, sat_light) # почти белый с лёгким оттенком темы
+
         with Image.open(abs_bg) as im:
             gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
-            tinted = ImageOps.colorize(gray, black=tint_rgb, white=(255, 255, 255))
+            tinted = ImageOps.colorize(gray, black=dark_rgb, mid=mid_rgb, white=light_rgb)
             abs_out_dir = os.path.join(BASE_DIR, TEMP_ASSETS_DIR)
             os.makedirs(abs_out_dir, exist_ok=True)
             abs_out = os.path.join(abs_out_dir, "cover_bg_tinted.png")
@@ -6258,6 +6270,7 @@ def _tint_cover_bg(bg_path: str, primary_hex: str) -> str:
             return os.path.join(TEMP_ASSETS_DIR, "cover_bg_tinted.png").replace("\\", "/")
     except Exception:
         return bg_path.replace("\\", "/")
+
 
 def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
     """Формирует строку How to cite в стиле CTA."""
