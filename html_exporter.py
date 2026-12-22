@@ -15,6 +15,7 @@ except ImportError:
 import base64
 from PIL import Image, ImageDraw, ImageFont
 
+
 def _render_math_html(latex_str: str, display: bool = False) -> str:
     """Конвертирует LaTeX в нативный MathML (без CDN и JS). При отсутствии библиотеки оставляет текст."""
     ltx = str(latex_str or "").strip()
@@ -191,7 +192,6 @@ def _typst_inline_to_html(
             else:
                 s = s.replace(ph, _put('<span class="math-missing">[MATH]</span>'))
 
-
     # 2. Плейсхолдеры сносок
     if footnotes and fn_collector is not None:
         for fn in footnotes:
@@ -205,7 +205,6 @@ def _typst_inline_to_html(
     def _repl_mi(m):
         raw_ltx = m.group(1).replace(r"\\", "\\").replace(r'\"', '"')
         return _put(f'<span class="math-inline">{_render_math_html(raw_ltx, display=False)}</span>')
-
 
     s = re.sub(r'#mi\("((?:\\.|[^"\\])*)"\);?', _repl_mi, s)
 
@@ -415,6 +414,7 @@ def _render_html_table(
         f'<tbody>{"".join(tbody_html)}</tbody>'
         f'</table></div>{fn_block}</figure>'
     )
+
 
 def build_ojs_html_zip(
     theme: dict,
@@ -742,7 +742,6 @@ def build_ojs_html_zip(
                 kf_h += "."
             kf_lis.append(f"<li>{kf_h}</li>")
 
-
         kf_block = f'<div class="kf-box"><h3>Key findings</h3><ul>{"".join(kf_lis)}</ul></div>' if kf_lis else ""
         toc_html = "".join(toc_links)
 
@@ -754,80 +753,95 @@ def build_ojs_html_zip(
 <title>{_html.escape(title_plain)} — Chimica Techno Acta</title>
 {"".join(scholar_metas)}
 <style>
-:root {{ --primary: {primary}; --accent: {accent}; --bg-tint: {bg_tint}; --text: #1f2937; --muted: #5b6472; }}
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; font-family: Georgia, "Liberation Serif", serif; color: var(--text); background: #f8f9fb; line-height: 1.65; }}
-.layout {{ width: 100%; max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding: 24px 20px; }}
-.toc-box {{ background: #fff; border: 1px solid #e5e7eb; border-top: 4px solid var(--primary); border-radius: 10px; padding: 16px 20px; font-family: "Segoe UI", sans-serif; }}
-.toc-box h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); }}
-.toc-list {{ display: flex; flex-wrap: wrap; gap: 6px 18px; }}
-.toc-box a {{ text-decoration: none; color: var(--text); font-size: 13px; padding: 3px 0; border-radius: 4px; }}
-.toc-box a:hover {{ color: var(--primary); text-decoration: underline; }}
-.toc-box a.toc-l1 {{ font-weight: 600; }}
-.toc-box a.toc-l2 {{ color: var(--muted); }}
-.toc-box a.toc-l3 {{ font-size: 12px; color: var(--muted); }}
-.article-main {{ width: 100%; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px 36px; box-shadow: 0 4px 20px rgba(0,0,0,.04); }}
-math {{ font-size: 1.05em; }}
-.math-inline math {{ vertical-align: middle; }}
-.math-fallback {{ font-family: monospace; color: #b91c1c; }}
-h1.article-title {{ font-size: 28px; line-height: 1.25; color: var(--primary); margin: 0 0 14px; }}
-.authors-list {{ font-size: 15.5px; margin-bottom: 12px; }}
-.author-item {{ display: inline-block; margin-right: 10px; font-weight: 600; }}
-.orcid-badge, .ror-badge {{ display: inline-block; font-family: "Segoe UI", sans-serif; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; text-decoration: none; vertical-align: middle; }}
-.orcid-badge {{ background: #a6ce39; color: #fff; }}
-.ror-badge {{ background: #53baa1; color: #fff; }}
-.affiliations {{ list-style: none; padding: 0; margin: 0 0 20px; font-size: 13px; color: var(--muted); font-family: "Segoe UI", sans-serif; }}
-.affiliations li {{ margin-bottom: 4px; }}
-.front-grid {{ display: grid; grid-template-columns: 1fr; gap: 18px; margin-bottom: 26px; }}
-.abstract-box {{ background: var(--bg-tint); border-left: 4px solid var(--primary); border-radius: 8px; padding: 18px 20px; }}
-.abstract-box h2, .kf-box h3 {{ margin: 0 0 8px; font-size: 17px; color: var(--primary); }}
-.kf-box {{ margin-top: 14px; font-size: 14px; }}
-.kf-box ul {{ margin: 6px 0 0; padding-left: 20px; }}
-.meta-box {{ background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; font-family: "Segoe UI", sans-serif; font-size: 12.5px; }}
-.meta-box h4 {{ margin: 10px 0 4px; font-size: 13px; color: var(--primary); }}
-.meta-box h4:first-child {{ margin-top: 0; }}
-.sec-h1 {{ font-size: 20px; color: var(--primary); border-bottom: 2px solid var(--primary); padding-bottom: 4px; margin: 28px 0 12px; }}
-.sec-h2 {{ font-size: 17px; color: var(--primary); border-bottom: 1px solid var(--accent); padding-bottom: 2px; margin: 22px 0 10px; }}
-.sec-h3 {{ font-size: 15px; color: var(--primary); margin: 16px 0 8px; }}
-p {{ text-align: justify; margin: 0 0 12px; }}
-a {{ color: var(--accent); }}
-.xref, .cit-link {{ color: var(--primary); font-weight: 700; text-decoration: none; }}
-.xref:hover, .cit-link:hover {{ text-decoration: underline; }}
-.cit-link {{ position: relative; }}
-.cit-link[data-tip]:hover::after {{ content: attr(data-tip); position: absolute; left: 50%; bottom: 130%; transform: translateX(-50%); width: 320px; max-width: 80vw; background: #1f2937; color: #fff; font-family: "Segoe UI", sans-serif; font-weight: 400; font-size: 12px; line-height: 1.4; padding: 8px 10px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.22); z-index: 50; pointer-events: none; }}
-.article-figure {{ margin: 22px 0; text-align: center; background: #fcfcfc; border: 1px solid #eceef2; border-radius: 8px; padding: 14px; }}
-.article-figure img {{ max-width: 100%; height: auto; max-height: 620px; }}
-.article-figure figcaption, .article-table-wrap figcaption {{ text-align: left; font-size: 13.5px; margin-top: 10px; color: #374151; }}
-.cap-prefix {{ color: var(--primary); font-weight: 700; }}
-.article-table-wrap {{ margin: 24px 0; }}
-.table-scroll {{ overflow-x: auto; margin-top: 8px; }}
-.article-table {{ width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }}
-.article-table th, .article-table td {{ padding: 7px 10px; text-align: left; border-bottom: 1px solid #e5e7eb; vertical-align: top; }}
-.article-table thead th {{ background: var(--bg-tint); color: var(--primary); border-top: 2px solid var(--primary); border-bottom: 1.5px solid var(--primary); }}
-.article-table tbody {{ border-bottom: 2px solid var(--primary); }}
-.article-table.zebra tbody tr:nth-child(even) {{ background: var(--bg-tint); }}
-.tbl-footnote {{ font-size: 12.5px; color: var(--muted); margin-top: 6px; }}
-.equation-row {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; overflow-x: auto; }}
-.eq-body {{ flex: 1; text-align: center; }}
-.eq-body img {{ max-width: 100%; height: auto; }}
-.eq-num {{ font-size: 14px; color: var(--muted); white-space: nowrap; }}
-.disc-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }}
-.disc-card {{ background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; font-size: 13px; }}
-.disc-card h4 {{ margin: 0 0 6px; color: var(--primary); font-size: 14px; }}
-.footnotes-block {{ margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 13px; color: var(--muted); }}
-.refs-list {{ padding-left: 24px; font-size: 13.5px; }}
-.refs-list li {{ margin-bottom: 7px; text-align: justify; }}
-.ref-uncited {{ background: #fef08a; padding: 2px 6px; border-radius: 4px; }}
-.license-note {{ font-size: 12px; color: var(--muted); margin-top: 12px; }}
-.nowrap {{ white-space: nowrap; }}
+.cta-article-layout {{
+  --primary: {primary};
+  --accent: {accent};
+  --bg-tint: {bg_tint};
+  --text: #1f2937;
+  --muted: #5b6472;
+  font-family: Georgia, "Liberation Serif", serif;
+  color: var(--text);
+  background: #f8f9fb;
+  line-height: 1.65;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px 20px;
+}}
+.cta-article-layout, .cta-article-layout * {{ box-sizing: border-box; }}
+.cta-article-layout .toc-box {{ background: #fff; border: 1px solid #e5e7eb; border-top: 4px solid var(--primary); border-radius: 10px; padding: 16px 20px; font-family: "Segoe UI", sans-serif; }}
+.cta-article-layout .toc-box h3 {{ margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); }}
+.cta-article-layout .toc-list {{ display: flex; flex-wrap: wrap; gap: 6px 18px; }}
+.cta-article-layout .toc-box a {{ text-decoration: none; color: var(--text); font-size: 13px; padding: 3px 0; border-radius: 4px; }}
+.cta-article-layout .toc-box a:hover {{ color: var(--primary); text-decoration: underline; }}
+.cta-article-layout .toc-box a.toc-l1 {{ font-weight: 600; }}
+.cta-article-layout .toc-box a.toc-l2 {{ color: var(--muted); }}
+.cta-article-layout .toc-box a.toc-l3 {{ font-size: 12px; color: var(--muted); }}
+.cta-article-layout .article-main {{ width: 100%; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 32px 36px; box-shadow: 0 4px 20px rgba(0,0,0,.04); }}
+.cta-article-layout math {{ font-size: 1.05em; }}
+.cta-article-layout .math-inline math {{ vertical-align: middle; }}
+.cta-article-layout .math-fallback {{ font-family: monospace; color: #b91c1c; }}
+.cta-article-layout h1.article-title {{ font-size: 28px; line-height: 1.25; color: var(--primary); margin: 0 0 14px; }}
+.cta-article-layout .authors-list {{ font-size: 15.5px; margin-bottom: 12px; }}
+.cta-article-layout .author-item {{ display: inline-block; margin-right: 10px; font-weight: 600; }}
+.cta-article-layout .orcid-badge, .cta-article-layout .ror-badge {{ display: inline-block; font-family: "Segoe UI", sans-serif; font-size: 10px; font-weight: 700; padding: 0 4px; border-radius: 3px; text-decoration: none; vertical-align: middle; }}
+.cta-article-layout .orcid-badge {{ background: #a6ce39; color: #fff; }}
+.cta-article-layout .ror-badge {{ background: #53baa1; color: #fff; }}
+.cta-article-layout .affiliations {{ list-style: none; padding: 0; margin: 0 0 20px; font-size: 13px; color: var(--muted); font-family: "Segoe UI", sans-serif; }}
+.cta-article-layout .affiliations li {{ margin-bottom: 4px; }}
+.cta-article-layout .front-grid {{ display: grid; grid-template-columns: 1fr; gap: 18px; margin-bottom: 26px; }}
+.cta-article-layout .abstract-box {{ background: var(--bg-tint); border-left: 4px solid var(--primary); border-radius: 8px; padding: 18px 20px; }}
+.cta-article-layout .abstract-box h2, .cta-article-layout .kf-box h3 {{ margin: 0 0 8px; font-size: 17px; color: var(--primary); }}
+.cta-article-layout .kf-box {{ margin-top: 14px; font-size: 14px; }}
+.cta-article-layout .kf-box ul {{ margin: 6px 0 0; padding-left: 20px; }}
+.cta-article-layout .meta-box {{ background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; font-family: "Segoe UI", sans-serif; font-size: 12.5px; }}
+.cta-article-layout .meta-box h4 {{ margin: 10px 0 4px; font-size: 13px; color: var(--primary); }}
+.cta-article-layout .meta-box h4:first-child {{ margin-top: 0; }}
+.cta-article-layout .sec-h1 {{ font-size: 20px; color: var(--primary); border-bottom: 2px solid var(--primary); padding-bottom: 4px; margin: 28px 0 12px; }}
+.cta-article-layout .sec-h2 {{ font-size: 17px; color: var(--primary); border-bottom: 1px solid var(--accent); padding-bottom: 2px; margin: 22px 0 10px; }}
+.cta-article-layout .sec-h3 {{ font-size: 15px; color: var(--primary); margin: 16px 0 8px; }}
+.cta-article-layout p {{ text-align: justify; margin: 0 0 12px; }}
+.cta-article-layout a {{ color: var(--accent); }}
+.cta-article-layout .xref, .cta-article-layout .cit-link {{ color: var(--primary); font-weight: 700; text-decoration: none; }}
+.cta-article-layout .xref:hover, .cta-article-layout .cit-link:hover {{ text-decoration: underline; }}
+.cta-article-layout .cit-link {{ position: relative; }}
+.cta-article-layout .cit-link[data-tip]:hover::after {{ content: attr(data-tip); position: absolute; left: 50%; bottom: 130%; transform: translateX(-50%); width: 320px; max-width: 80vw; background: #1f2937; color: #fff; font-family: "Segoe UI", sans-serif; font-weight: 400; font-size: 12px; line-height: 1.4; padding: 8px 10px; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.22); z-index: 50; pointer-events: none; }}
+.cta-article-layout .article-figure {{ margin: 22px 0; text-align: center; background: #fcfcfc; border: 1px solid #eceef2; border-radius: 8px; padding: 14px; }}
+.cta-article-layout .article-figure img {{ max-width: 100%; height: auto; max-height: 620px; }}
+.cta-article-layout .article-figure figcaption, .cta-article-layout .article-table-wrap figcaption {{ text-align: left; font-size: 13.5px; margin-top: 10px; color: #374151; }}
+.cta-article-layout .cap-prefix {{ color: var(--primary); font-weight: 700; }}
+.cta-article-layout .article-table-wrap {{ margin: 24px 0; }}
+.cta-article-layout .table-scroll {{ overflow-x: auto; margin-top: 8px; }}
+.cta-article-layout .article-table {{ width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }}
+.cta-article-layout .article-table th, .cta-article-layout .article-table td {{ padding: 7px 10px; text-align: left; border-bottom: 1px solid #e5e7eb; vertical-align: top; }}
+.cta-article-layout .article-table thead th {{ background: var(--bg-tint); color: var(--primary); border-top: 2px solid var(--primary); border-bottom: 1.5px solid var(--primary); }}
+.cta-article-layout .article-table tbody {{ border-bottom: 2px solid var(--primary); }}
+.cta-article-layout .article-table.zebra tbody tr:nth-child(even) {{ background: var(--bg-tint); }}
+.cta-article-layout .tbl-footnote {{ font-size: 12.5px; color: var(--muted); margin-top: 6px; }}
+.cta-article-layout .equation-row {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0; overflow-x: auto; }}
+.cta-article-layout .eq-body {{ flex: 1; text-align: center; }}
+.cta-article-layout .eq-body img {{ max-width: 100%; height: auto; }}
+.cta-article-layout .eq-num {{ font-size: 14px; color: var(--muted); white-space: nowrap; }}
+.cta-article-layout .disc-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }}
+.cta-article-layout .disc-card {{ background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; font-size: 13px; }}
+.cta-article-layout .disc-card h4 {{ margin: 0 0 6px; color: var(--primary); font-size: 14px; }}
+.cta-article-layout .footnotes-block {{ margin-top: 24px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 13px; color: var(--muted); }}
+.cta-article-layout .refs-list {{ padding-left: 24px; font-size: 13.5px; }}
+.cta-article-layout .refs-list li {{ margin-bottom: 7px; text-align: justify; }}
+.cta-article-layout .ref-uncited {{ background: #fef08a; padding: 2px 6px; border-radius: 4px; }}
+.cta-article-layout .license-note {{ font-size: 12px; color: var(--muted); margin-top: 12px; }}
+.cta-article-layout .nowrap {{ white-space: nowrap; }}
 @media (max-width: 900px) {{
-  .layout {{ padding: 16px 12px; }}
-  .article-main {{ padding: 22px 18px; }}
+  .cta-article-layout {{ padding: 16px 12px; }}
+  .cta-article-layout .article-main {{ padding: 22px 18px; }}
 }}
 </style>
 </head>
 <body>
-<div class="layout">
+<div class="cta-article-layout">
   <nav class="toc-box toc-top" aria-label="Contents top">
     <h3>Contents</h3>
     <div class="toc-list">{toc_html}</div>
@@ -882,4 +896,3 @@ a {{ color: var(--accent); }}
         zf.writestr("index.html", html_doc.encode("utf-8"))
 
     return zip_buf.getvalue()
-
