@@ -369,6 +369,8 @@ def init_session_state():
         st.session_state.authors_print_pdf_bytes = None
     if "proof_pdf_bytes" not in st.session_state:
         st.session_state.proof_pdf_bytes = None
+    if "ojs_html_zip_bytes" not in st.session_state:
+        st.session_state.ojs_html_zip_bytes = None
     if "proof_aq_state" not in st.session_state:
         st.session_state.proof_aq_state = {"general_notes": "", "auto_overrides": {}}
     if "ap_cover_path" not in st.session_state:
@@ -594,6 +596,7 @@ def load_project_zip(uploaded_file) -> None:
         st.session_state.ap_issue_url = data.get("ap_issue_url", "https://chimicatechnoacta.ru")
         st.session_state.authors_print_pdf_bytes = None
         st.session_state.proof_pdf_bytes = None
+        st.session_state.ojs_html_zip_bytes = None
         st.session_state.pop("tab7_ap_issue_url", None)
         st.session_state.pop("tab8_ap_issue_url", None)
 
@@ -6130,6 +6133,7 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
     clean_typ = sanitize_typst_source(typ_src)
     st.session_state.typst_source = clean_typ
     st.session_state.authors_print_pdf_bytes = None
+    st.session_state.ojs_html_zip_bytes = None
     try:
         st.session_state.pdf_bytes = compile_typst_to_pdf(clean_typ)
         st.session_state.typst_compile_error = ""
@@ -8806,22 +8810,23 @@ def render_tab_preview_and_export():
             unsafe_allow_html=True,
         )
         if has_pdf:
-            ojs_html_zip = html_exporter.build_ojs_html_zip(
-                st.session_state.theme,
-                st.session_state.meta,
-                st.session_state.front_matter,
-                st.session_state.authors,
-                st.session_state.affiliations_df,
-                st.session_state.parsed_blocks,
-                st.session_state.figures,
-                st.session_state.tables,
-                st.session_state.disclaimers,
-                schemes=st.session_state.schemes,
-            )
+            if st.session_state.get("ojs_html_zip_bytes") is None:
+                st.session_state.ojs_html_zip_bytes = html_exporter.build_ojs_html_zip(
+                    st.session_state.theme,
+                    st.session_state.meta,
+                    st.session_state.front_matter,
+                    st.session_state.authors,
+                    st.session_state.affiliations_df,
+                    st.session_state.parsed_blocks,
+                    st.session_state.figures,
+                    st.session_state.tables,
+                    st.session_state.disclaimers,
+                    schemes=st.session_state.schemes,
+                )
             ojs_zip_name = f"CTA_{st.session_state.meta.get('year', '2026')}_{st.session_state.meta.get('issue', 'article')}_OJS_HTML.zip"
             st.download_button(
                 "📥 Скачать OJS (.zip)",
-                data=ojs_html_zip,
+                data=st.session_state.ojs_html_zip_bytes,
                 file_name=ojs_zip_name,
                 mime="application/zip",
                 type="primary",
