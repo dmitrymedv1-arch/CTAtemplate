@@ -5364,8 +5364,7 @@ def render_typst_recommendations_block(
   #set par(justify: false, leading: 0.4em)
   #align(center)[
     #text(size: 6.5pt, fill: rgb("{hdr_col}"))[
-      Explore more connected research at #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru] • Recommendations generated automatically based on this article’s
-experimental bibliography
+      Explore more connected research at #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru] • Recommendations generated automatically based on the reference list of the article
     ]
   ]
 ]'''
