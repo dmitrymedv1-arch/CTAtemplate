@@ -18,6 +18,7 @@ import qrcode
 import doi as cta_doi
 import docx
 import html_exporter
+import recommendations as cta_rec
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 import typst
@@ -386,6 +387,13 @@ def init_session_state():
         st.session_state.proof_changes = {}
     if "proof_editing_id" not in st.session_state:
         st.session_state.proof_editing_id = None
+    if "show_recommendations" not in st.session_state:
+        st.session_state.show_recommendations = True
+    if "cta_recommendations" not in st.session_state:
+        st.session_state.cta_recommendations = []
+    if "cta_recommendations_meta" not in st.session_state:
+        st.session_state.cta_recommendations_meta = {}
+
 
 def discover_theme_files() -> list[str]:
     return sorted(glob.glob("theme*.json"), reverse=True)
@@ -501,6 +509,9 @@ def export_project_zip() -> bytes:
             "source_docx_name": st.session_state.get("source_docx_name", ""),
             "ap_cover_arc": ap_cover_arc,
             "ap_issue_url": st.session_state.get("ap_issue_url", "https://chimicatechnoacta.ru"),
+            "show_recommendations": st.session_state.get("show_recommendations", True),
+            "cta_recommendations": st.session_state.get("cta_recommendations", []),
+            "cta_recommendations_meta": st.session_state.get("cta_recommendations_meta", {}),
         }
         zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
 
@@ -611,6 +622,9 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.diagnostics = []
     st.session_state.proof_changes = data.get("proof_changes", {})
     st.session_state.proof_editing_id = None
+    st.session_state.show_recommendations = data.get("show_recommendations", True)
+    st.session_state.cta_recommendations = data.get("cta_recommendations", [])
+    st.session_state.cta_recommendations_meta = data.get("cta_recommendations_meta", {})
 
 
 def parse_iso_date(val: str) -> datetime.date:
@@ -5229,6 +5243,123 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
 }}
 '''
 
+def render_typst_recommendations_block(
+    theme: dict,
+    recommendations: list[dict],
+    valid_ref_count: int,
+) -> str:
+    """Рендерит блок CTA Recommendations в PDF после списка литературы."""
+    if not recommendations:
+        return ""
+    primary = theme.get("primary_color", "#6B1D1D")
+    hdr_col = theme.get("header_text_color", primary)
+    bg_tint = theme.get("bg_tint_color", "#F7EFEF")
+
+    banner_path = resolve_asset("assets/Recommendations.png", "assets/recommendations.png")
+    if banner_path:
+        header_el = f'#align(center)[#image("{banner_path}", width: 100%)]'
+    else:
+        header_el = (
+            f'#align(center)[#text(size: 13pt, weight: "bold", fill: rgb("{primary}"))[CTA RECOMMENDATIONS]]'
+        )
+
+    cards_typ = []
+    for idx, rec in enumerate(recommendations, start=1):
+        title_esc = escape_typst(str(rec.get("title", "")).strip())
+        authors_esc = escape_typst(str(rec.get("authors", "")).strip())
+        venue_esc = escape_typst(str(rec.get("venue", "")).strip())
+        doi_clean = str(rec.get("doi", "")).replace("https://doi.org/", "").strip()
+        doi_esc = escape_typst(doi_clean)
+
+        title_part = (
+            f'#link("https://doi.org/{doi_clean}")[#text(size: 8.5pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]]'
+            if doi_clean
+            else f'#text(size: 8.5pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]'
+        )
+
+        # Кликабельные ссылки на номера из списка References статьи
+        conn_nums = [n for n in (rec.get("connected_refs") or []) if isinstance(n, int)]
+        if conn_nums:
+            conn_links = []
+            for n in conn_nums:
+                if 1 <= n <= valid_ref_count:
+                    conn_links.append(f'#link(<ref-{n}>)[#text(fill: rgb("{primary}"), weight: "bold")[{n}]]')
+                else:
+                    conn_links.append(f'#text(fill: rgb("{primary}"), weight: "bold")[{n}]')
+            conn_inner = ", ".join(conn_links)
+            conn_badge = (
+                f'#box(fill: rgb("{bg_tint}"), stroke: 0.4pt + rgb("{hdr_col}"), radius: 3pt, inset: (x: 5pt, y: 2pt))['
+                f'#text(size: 6.8pt, fill: rgb("{primary}"))[Connected via References \\[{conn_inner}\\]]]'
+            )
+        else:
+            conn_badge = ""
+
+        doi_badge = (
+            f'#link("https://doi.org/{doi_clean}")[#text(size: 7.2pt, fill: rgb("{hdr_col}"))[doi:{doi_esc}]]'
+            if doi_clean
+            else ""
+        )
+        meta_line_parts = [p for p in (venue_esc, doi_badge) if p]
+        meta_line = "  •  ".join(meta_line_parts)
+
+        cards_typ.append(
+            f'''#block(
+  width: 100%,
+  breakable: false,
+  fill: white,
+  stroke: (left: 2.2pt + rgb("{primary}"), rest: 0.45pt + rgb("#dcdcdc")),
+  radius: (right: 3pt),
+  inset: (x: 7pt, y: 5pt),
+  above: 4pt,
+  below: 4pt,
+)[
+  #set par(justify: false, leading: 0.42em)
+  #grid(
+    columns: (auto, 1fr),
+    column-gutter: 5pt,
+    align: (left + top, left + top),
+    [#box(fill: rgb("{primary}"), radius: 2pt, inset: (x: 4pt, y: 1.5pt))[#text(size: 6.8pt, weight: "bold", fill: white)[{idx}]]],
+    [
+      {title_part}
+      {f'#v(1.5pt)#text(size: 7.5pt, fill: rgb("#4b5563"))[{authors_esc}]' if authors_esc else ''}
+      #v(2pt)
+      #grid(
+        columns: (1fr, auto),
+        column-gutter: 8pt,
+        align: (left + horizon, right + horizon),
+        [#text(size: 7.2pt, fill: rgb("#374151"))[{meta_line}]],
+        [{conn_badge}]
+      )
+    ]
+  )
+]'''
+        )
+
+    cards_joined = "\n".join(cards_typ)
+    return f'''
+#v(0.7cm)
+#block(
+  width: 100%,
+  fill: rgb("{bg_tint}"),
+  stroke: (top: 1.5pt + rgb("{primary}"), bottom: 1.2pt + rgb("{primary}"), rest: 0.5pt + rgb("{hdr_col}")),
+  radius: 4pt,
+  inset: (x: 10pt, y: 9pt),
+)[
+  {header_el}
+  #v(0.18cm)
+  #line(length: 100%, stroke: 0.8pt + rgb("{primary}"))
+  #v(0.15cm)
+  {cards_joined}
+  #v(0.15cm)
+  #align(center)[
+    #text(size: 7pt, fill: rgb("{hdr_col}"))[
+      Explore more connected research at #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]  •  Recommendations generated automatically via OpenAlex based on this article's experimental bibliography
+    ]
+  ]
+]
+'''
+
+
 def parse_diagnostic_for_aq(msg: str) -> dict:
     """Переводит сообщение диагностики на английский и определяет точный Location и якорь в PDF."""
     s = str(msg or "").strip()
@@ -5678,7 +5809,8 @@ def render_typst_proof_cover_sheet(
 
 def build_typst_document(
     theme, meta, front_matter, authors, affiliations_df, blocks, figures, tables, disclaimers,
-    schemes=None, proof_mode: bool = False, proof_auto_queries: list[str] | None = None, proof_general_notes: str = "",
+    schemes=None, proof_mode: bool = False, proof_auto_queries: list[str] | None = None,
+    proof_general_notes: str = "", recommendations: list[dict] | None = None,
 ) -> str:
     qr_bytes = generate_qr_code(meta["doi"])
     os.makedirs(TEMP_ASSETS_DIR, exist_ok=True)
@@ -5721,6 +5853,15 @@ def build_typst_document(
         ),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
+        (
+            render_typst_recommendations_block(
+                theme,
+                recommendations,
+                len([b for b in blocks if b["role"] == "References"]),
+            )
+            if (recommendations and not proof_mode)
+            else ""
+        ),
     ]
 
     parts = [
@@ -5924,6 +6065,11 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         st.session_state.tables,
         schemes=st.session_state.schemes,
     )
+    active_recs = (
+        st.session_state.get("cta_recommendations", [])
+        if st.session_state.get("show_recommendations", True)
+        else None
+    )
     typ_src = build_typst_document(
         st.session_state.theme,
         st.session_state.meta,
@@ -5935,6 +6081,7 @@ def run_build_and_diagnostics() -> tuple[bool, str]:
         st.session_state.tables,
         st.session_state.disclaimers,
         schemes=st.session_state.schemes,
+        recommendations=active_recs,
     )
     clean_typ = sanitize_typst_source(typ_src)
     st.session_state.typst_source = clean_typ
@@ -6880,6 +7027,8 @@ def render_tab_parser_and_tagging():
         st.session_state.figures = []
         st.session_state.schemes = []
         st.session_state.undo_stack = []
+        st.session_state.cta_recommendations = []
+        st.session_state.cta_recommendations_meta = {}
         auto_process_cta_references(blocks)
         cap_cnt = sync_detected_captions_from_blocks(blocks)
         sec_cnt = sync_auto_detected_roles_to_session(blocks)
@@ -7028,6 +7177,74 @@ def render_tab_parser_and_tagging():
     ref_blocks = [b for b in st.session_state.parsed_blocks if b.get("role") == "References"]
     if ref_blocks:
         st.divider()
+        st.subheader("CTA Recommendations (OpenAlex)")
+        show_rec = st.checkbox(
+            "Показывать блок «CTA Recommendations» в конце PDF (10 свежих статей за последние 2 года по ссылкам после Introduction)",
+            value=bool(st.session_state.get("show_recommendations", True)),
+            key="tab2_show_recommendations_cb",
+        )
+        st.session_state.show_recommendations = show_rec
+
+        if show_rec:
+            c_rec_btn, c_rec_info = st.columns([1.4, 2.6])
+            if c_rec_btn.button(
+                "✨ Подобрать 10 рекомендаций (OpenAlex)",
+                type="primary",
+                use_container_width=True,
+                key="tab2_fetch_recommendations_btn",
+            ):
+                p_bar = st.progress(0.0, text="Запуск подбора CTA Recommendations...")
+                try:
+                    recs, rec_meta = cta_rec.generate_cta_recommendations(
+                        st.session_state.parsed_blocks,
+                        article_doi=st.session_state.meta.get("doi", ""),
+                        top_n=10,
+                        progress_callback=lambda frac, txt: p_bar.progress(min(1.0, max(0.0, frac)), text=txt),
+                    )
+                    p_bar.empty()
+                    if rec_meta.get("error"):
+                        st.warning(rec_meta["error"])
+                    else:
+                        st.session_state.cta_recommendations = recs
+                        st.session_state.cta_recommendations_meta = rec_meta
+                        st.success(f"Подобрано рекомендаций: {len(recs)} (тема: {rec_meta.get('topic_name', '')}).")
+                        st.rerun()
+                except Exception as e:
+                    p_bar.empty()
+                    st.error(f"Ошибка OpenAlex: {e}")
+
+            cur_recs = st.session_state.get("cta_recommendations", [])
+            rec_meta = st.session_state.get("cta_recommendations_meta", {})
+            with c_rec_info:
+                if cur_recs:
+                    st.info(
+                        f"Готово: **{len(cur_recs)}** статей • Тема: **{rec_meta.get('topic_name', '—')}** • "
+                        f"Период: `{rec_meta.get('date_from', '')}` — `{rec_meta.get('date_to', '')}` "
+                        f"(по {rec_meta.get('seed_refs_used', 0)} ссылкам после Introduction)."
+                    )
+                else:
+                    st.caption("Нажмите кнопку слева после проверки DOI в References, чтобы сформировать блок для PDF.")
+
+            if cur_recs:
+                with st.expander(f"Предпросмотр CTA Recommendations ({len(cur_recs)})", expanded=False):
+                    del_rec_idx = None
+                    for r_i, rec in enumerate(cur_recs):
+                        rc1, rc2 = st.columns([10, 1])
+                        conn_s = ", ".join(f"[{n}]" for n in rec.get("connected_refs", []))
+                        rc1.markdown(
+                            f"**{r_i + 1}. {rec['title']}**  \n"
+                            f"*{rec.get('authors', '')}* — {rec.get('venue', '')} — "
+                            f"`doi:{rec.get('doi', '')}`"
+                            + (f" • Connected via References {conn_s}" if conn_s else "")
+                        )
+                        if rc2.button("🗑️", key=f"del_rec_{r_i}", help="Убрать эту рекомендацию"):
+                            del_rec_idx = r_i
+                    if del_rec_idx is not None:
+                        st.session_state.cta_recommendations.pop(del_rec_idx)
+                        st.rerun()
+
+        st.divider()
+
         st.subheader("Проверка списка литературы (DOI → CTA)")
 
         bib_pending = [
