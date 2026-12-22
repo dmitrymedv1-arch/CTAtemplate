@@ -705,6 +705,23 @@ def build_ojs_html_zip(
                 credit_parts.append(f"<strong>{_html.escape(nm)}</strong>: {_html.escape(', '.join(roles))}")
         credit_html = ("; ".join(credit_parts) + ".") if credit_parts else "All authors contributed equally."
 
+        add_info_html = _rich_field_html(disclaimers, "additional_info")
+        add_photos_html_parts = []
+        for ph_i, ph in enumerate(disclaimers.get("additional_photos", []), start=1):
+            rel_ph = _pack_image(ph.get("path", ""), f"add_photo_{ph_i}")
+            if not rel_ph:
+                continue
+            ph_txt = _html.escape(str(ph.get("text", "")).strip()).replace("\n", "<br>")
+            if ph_txt:
+                add_photos_html_parts.append(
+                    f'<div class="add-photo-row"><img src="{rel_ph}" alt="Author photo" loading="lazy"><p>{ph_txt}</p></div>'
+                )
+            else:
+                add_photos_html_parts.append(
+                    f'<img class="add-photo-inline" src="{rel_ph}" alt="Author photo" loading="lazy">'
+                )
+        add_photos_block = f'<div class="add-photos-wrap">{"".join(add_photos_html_parts)}</div>' if add_photos_html_parts else ""
+
         disc_cards = []
         for d_title, d_html in [
             ("Supplementary materials", _rich_field_html(disclaimers, "supplementary")),
@@ -712,10 +729,14 @@ def build_ojs_html_zip(
             ("Acknowledgments", _rich_field_html(disclaimers, "acknowledgments")),
             ("Author contributions", credit_html),
             ("Conflict of interest", _rich_field_html(disclaimers, "conflict_of_interest")),
-            ("Additional information", _rich_field_html(disclaimers, "additional_info")),
         ]:
             if d_html.strip():
                 disc_cards.append(f'<div class="disc-card"><h4>{d_title}</h4><p>{d_html}</p></div>')
+
+        if add_info_html.strip() or add_photos_block:
+            add_p = f"<p>{add_info_html}</p>" if add_info_html.strip() else ""
+            disc_cards.append(f'<div class="disc-card"><h4>Additional information</h4>{add_p}{add_photos_block}</div>')
+
         if disc_cards:
             toc_links.append('<a href="#sec-disclaimers" class="toc-l1">Declarations</a>')
 
@@ -844,6 +865,11 @@ def build_ojs_html_zip(
 .cta-article-layout .ref-uncited {{ background: #fef08a; padding: 2px 6px; border-radius: 4px; }}
 .cta-article-layout .license-note {{ font-size: 12px; color: var(--muted); margin-top: 12px; }}
 .cta-article-layout .nowrap {{ white-space: nowrap; }}
+.cta-article-layout .add-photos-wrap {{ display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: flex-start; }}
+.cta-article-layout .add-photo-inline {{ width: 96px; height: auto; border-radius: 4px; }}
+.cta-article-layout .add-photo-row {{ display: flex; gap: 10px; align-items: flex-start; width: 100%; }}
+.cta-article-layout .add-photo-row img {{ width: 96px; height: auto; border-radius: 4px; flex-shrink: 0; }}
+.cta-article-layout .add-photo-row p {{ margin: 0; flex: 1; }}
 @media (max-width: 900px) {{
   .cta-article-layout {{ padding: 16px 12px; }}
   .cta-article-layout .article-main {{ padding: 22px 18px; }}
