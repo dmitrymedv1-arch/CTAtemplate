@@ -458,7 +458,7 @@ def _fetch_recent_works_by_topic(
         f"to_publication_date:{end_date_iso},"
         f"type:article|review"
     )
-    ck = "topic_recent:" + hashlib.md5(f"{filter_str}:{max_works}".encode()).hexdigest()
+    ck = "topic_recent_v2:" + hashlib.md5(f"{filter_str}:{max_works}".encode()).hexdigest()
     cached = _cache_get(ck)
     if cached is not None:
         return cached
@@ -482,7 +482,7 @@ def _fetch_recent_works_by_topic(
                 "per-page": CURSOR_PAGE_SIZE,
                 "cursor": cursor,
                 "sort": "publication_date:desc",
-                "select": "id,doi,title,publication_year,publication_date,authorships,primary_location,biblio,referenced_works,abstract_inverted_index,cited_by_count",
+                "select": "id,doi,title,publication_year,publication_date,authorships,primary_location,biblio,referenced_works,abstract_inverted_index,open_access",
             },
             api_key,
         )
@@ -499,15 +499,17 @@ def _fetch_recent_works_by_topic(
 
 
 # ============================================================================
-# ФОРМАТИРОВАНИЕ РЕКОМЕНДОВАННОЙ СТАТЬИ (ВЫЗЫВАЕТСЯ ТОЛЬКО ДЛЯ ТОП-10)
+# ФОРМАТИРОВАНИЕ РЕКОМЕНДОВАННОЙ СТАТЬИ (raw_author_name + полное название журнала)
 # ============================================================================
 
 def _format_work_authors(work: dict, max_authors: int = 3) -> str:
     names: List[str] = []
     for auth in work.get("authorships", []) or []:
-        disp = str((auth.get("author") or {}).get("display_name") or "").strip()
-        if disp:
-            names.append(disp)
+        raw_name = str(auth.get("raw_author_name") or "").strip()
+        disp_name = str((auth.get("author") or {}).get("display_name") or "").strip()
+        chosen = raw_name or disp_name
+        if chosen:
+            names.append(chosen)
     if not names:
         return ""
     if len(names) <= max_authors:
@@ -515,11 +517,13 @@ def _format_work_authors(work: dict, max_authors: int = 3) -> str:
     return ", ".join(names[:max_authors]) + " et al."
 
 
-def _format_work_venue(work: dict) -> str:
+def _format_work_venue(work: dict) -> Tuple[str, str]:
+    """Возвращает (полная строка журнала/выпуска, издательство host_organization_name)."""
     loc = work.get("primary_location") or {}
     src = loc.get("source") or {}
-    journal_raw = str(src.get("display_name") or "").strip()
-    journal_abbr = cta_doi._journal_abbrev.abbreviate_cta(journal_raw) if journal_raw else ""
+    journal_full = str(src.get("display_name") or "").strip()
+    publisher = str(src.get("host_organization_name") or "").strip()
+
     year = str(work.get("publication_year") or "").strip()
     biblio = work.get("biblio") or {}
     vol = str(biblio.get("volume") or "").strip()
@@ -528,10 +532,8 @@ def _format_work_venue(work: dict) -> str:
     last_p = str(biblio.get("last_page") or "").strip()
 
     parts = []
-    if journal_abbr:
-        parts.append(journal_abbr)
-    elif journal_raw:
-        parts.append(journal_raw)
+    if journal_full:
+        parts.append(journal_full)
     if year:
         parts.append(year)
     vol_str = f"Vol. {vol}" if vol else ""
@@ -543,7 +545,8 @@ def _format_work_venue(work: dict) -> str:
         parts.append(f"pp. {first_p}–{last_p}")
     elif first_p:
         parts.append(f"Art. {first_p}")
-    return ", ".join(parts)
+
+    return ", ".join(parts), publisher
 
 
 # ============================================================================
@@ -652,7 +655,7 @@ def generate_cta_recommendations(
     if progress_callback:
         progress_callback(0.85, f"Семантическое ранжирование {len(candidates)} публикаций...")
 
-    # 4. Быстрое ранжирование (без тяжёлого форматирования журналов)
+    # 4. Быстрое ранжирование
     seen_titles: Dict[str, Dict[str, Any]] = {}
     seen_dois: Set[str] = set()
     same_topic_fallback = sorted(rn for rn, p in seed_profiles.items() if p["topic_id"] == primary_topic_id)[:2]
@@ -699,6 +702,7 @@ def generate_cta_recommendations(
             "year": w.get("publication_year") or "",
             "publication_date": str(w.get("publication_date") or ""),
             "doi": doi_clean,
+            "is_oa": bool((w.get("open_access") or {}).get("is_oa", False)),
             "connected_refs": connected_refs,
             "relevance_score": round(total_score, 2),
             "direct_cites": direct_cites,
@@ -709,7 +713,6 @@ def generate_cta_recommendations(
         if prev is None or cand_entry["relevance_score"] > prev["relevance_score"]:
             seen_titles[title_key] = cand_entry
 
-    # Сортируем: релевантность (убыв.), затем дата публикации (свежие первыми)
     ranked = sorted(
         seen_titles.values(),
         key=lambda x: (x["relevance_score"], x["publication_date"]),
@@ -719,12 +722,14 @@ def generate_cta_recommendations(
     if progress_callback:
         progress_callback(0.95, f"Оформление топ-{len(ranked)} рекомендаций...")
 
-    # 5. Форматируем авторов и названия журналов (LTWA) ТОЛЬКО для финальных top_n статей
+    # 5. Форматируем авторов, полное название журнала и издательство только для топ-10
     top_results: List[Dict[str, Any]] = []
     for entry in ranked:
         w = entry.pop("raw_work")
         entry["authors"] = _format_work_authors(w)
-        entry["venue"] = _format_work_venue(w)
+        venue, publisher = _format_work_venue(w)
+        entry["venue"] = venue
+        entry["publisher"] = publisher
         top_results.append(entry)
 
     if progress_callback:
