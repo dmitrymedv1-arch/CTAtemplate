@@ -5389,7 +5389,7 @@ def render_typst_recommendations_block(
     grid(
       columns: (1fr, auto),
       align: (left, right),
-      [CTA Recommendations · Additional information (not included in article pagination)],
+      [CTA Recommendations · Additional information],
       [#link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]]
     )
   }},
