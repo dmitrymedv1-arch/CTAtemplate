@@ -5248,7 +5248,7 @@ def render_typst_recommendations_block(
     recommendations: list[dict],
     valid_ref_count: int,
 ) -> str:
-    """Рендерит блок CTA Recommendations в PDF после списка литературы."""
+    """Рендерит блок CTA Recommendations в двухколоночном формате после списка литературы."""
     if not recommendations:
         return ""
     primary = theme.get("primary_color", "#6B1D1D")
@@ -5257,27 +5257,57 @@ def render_typst_recommendations_block(
 
     banner_path = resolve_asset("assets/Recommendations.png", "assets/recommendations.png")
     if banner_path:
-        header_el = f'#align(center)[#image("{banner_path}", width: 100%)]'
+        header_inner = f'#align(center)[#image("{banner_path}", width: 100%)]'
     else:
-        header_el = (
-            f'#align(center)[#text(size: 13pt, weight: "bold", fill: rgb("{primary}"))[CTA RECOMMENDATIONS]]'
+        header_inner = (
+            f'#align(center)[#text(size: 10.5pt, weight: "bold", fill: rgb("{primary}"))[CTA RECOMMENDATIONS]]'
         )
+
+    header_block = f'''#block(
+  width: 100%,
+  sticky: true,
+  fill: rgb("{bg_tint}"),
+  stroke: (top: 1.5pt + rgb("{primary}"), bottom: 1.0pt + rgb("{primary}"), rest: 0.45pt + rgb("{hdr_col}")),
+  radius: 3pt,
+  inset: (x: 6pt, y: 5pt),
+  above: 0pt,
+  below: 5pt,
+)[{header_inner}]'''
+
+    oa_icon_path = resolve_asset("assets/oa_icon.png", "assets/oa.png")
+    oa_badge_typ = (
+        f'#box(baseline: 15%)[#image("{oa_icon_path}", height: 0.28cm)]'
+        if oa_icon_path
+        else '#box(fill: rgb("#F68212"), radius: 2pt, inset: (x: 3pt, y: 1pt))[#text(size: 5.8pt, weight: "bold", fill: white)[OA]]'
+    )
 
     cards_typ = []
     for idx, rec in enumerate(recommendations, start=1):
         title_esc = escape_typst(str(rec.get("title", "")).strip())
         authors_esc = escape_typst(str(rec.get("authors", "")).strip())
         venue_esc = escape_typst(str(rec.get("venue", "")).strip())
+        publisher_esc = escape_typst(str(rec.get("publisher", "")).strip())
         doi_clean = str(rec.get("doi", "")).replace("https://doi.org/", "").strip()
         doi_esc = escape_typst(doi_clean)
+        is_oa = bool(rec.get("is_oa", False))
 
         title_part = (
-            f'#link("https://doi.org/{doi_clean}")[#text(size: 8.5pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]]'
+            f'#link("https://doi.org/{doi_clean}")[#text(size: 7.8pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]]'
             if doi_clean
-            else f'#text(size: 8.5pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]'
+            else f'#text(size: 7.8pt, weight: "bold", fill: rgb("#1f2937"))[{title_esc}]'
+        )
+        oa_part = f" {oa_badge_typ}" if is_oa else ""
+
+        venue_line = venue_esc
+        if publisher_esc and publisher_esc.lower() not in venue_esc.lower():
+            venue_line = f"{venue_esc} ({publisher_esc})" if venue_esc else publisher_esc
+
+        doi_part = (
+            f'#link("https://doi.org/{doi_clean}")[#text(size: 6.7pt, fill: rgb("{hdr_col}"))[doi:{doi_esc}]]'
+            if doi_clean
+            else ""
         )
 
-        # Кликабельные ссылки на номера из списка References статьи
         conn_nums = [n for n in (rec.get("connected_refs") or []) if isinstance(n, int)]
         if conn_nums:
             conn_links = []
@@ -5287,75 +5317,64 @@ def render_typst_recommendations_block(
                 else:
                     conn_links.append(f'#text(fill: rgb("{primary}"), weight: "bold")[{n}]')
             conn_inner = ", ".join(conn_links)
-            conn_badge = (
-                f'#box(fill: rgb("{bg_tint}"), stroke: 0.4pt + rgb("{hdr_col}"), radius: 3pt, inset: (x: 5pt, y: 2pt))['
-                f'#text(size: 6.8pt, fill: rgb("{primary}"))[Connected via References \\[{conn_inner}\\]]]'
+            conn_line = (
+                f'#v(2.5pt)#box(fill: rgb("{bg_tint}"), stroke: 0.35pt + rgb("{hdr_col}"), radius: 2.5pt, inset: (x: 4pt, y: 1.5pt))['
+                f'#text(size: 6.3pt, fill: rgb("{primary}"))[Connected via References \\[{conn_inner}\\]]]'
             )
         else:
-            conn_badge = ""
-
-        doi_badge = (
-            f'#link("https://doi.org/{doi_clean}")[#text(size: 7.2pt, fill: rgb("{hdr_col}"))[doi:{doi_esc}]]'
-            if doi_clean
-            else ""
-        )
-        meta_line_parts = [p for p in (venue_esc, doi_badge) if p]
-        meta_line = "  •  ".join(meta_line_parts)
+            conn_line = ""
 
         cards_typ.append(
             f'''#block(
   width: 100%,
   breakable: false,
   fill: white,
-  stroke: (left: 2.2pt + rgb("{primary}"), rest: 0.45pt + rgb("#dcdcdc")),
+  stroke: (left: 2pt + rgb("{primary}"), rest: 0.4pt + rgb("#dcdcdc")),
   radius: (right: 3pt),
-  inset: (x: 7pt, y: 5pt),
-  above: 4pt,
-  below: 4pt,
+  inset: (x: 5.5pt, y: 4.5pt),
+  above: 3.5pt,
+  below: 3.5pt,
 )[
   #set par(justify: false, leading: 0.42em)
   #grid(
     columns: (auto, 1fr),
-    column-gutter: 5pt,
+    column-gutter: 4.5pt,
     align: (left + top, left + top),
-    [#box(fill: rgb("{primary}"), radius: 2pt, inset: (x: 4pt, y: 1.5pt))[#text(size: 6.8pt, weight: "bold", fill: white)[{idx}]]],
+    [#box(fill: rgb("{primary}"), radius: 2pt, inset: (x: 3.5pt, y: 1.2pt))[#text(size: 6.4pt, weight: "bold", fill: white)[{idx}]]],
     [
-      {title_part}
-      {f'#v(1.5pt)#text(size: 7.5pt, fill: rgb("#4b5563"))[{authors_esc}]' if authors_esc else ''}
-      #v(2pt)
-      #grid(
-        columns: (1fr, auto),
-        column-gutter: 8pt,
-        align: (left + horizon, right + horizon),
-        [#text(size: 7.2pt, fill: rgb("#374151"))[{meta_line}]],
-        [{conn_badge}]
-      )
+      {title_part}{oa_part}
+      {f'#v(1.5pt)#text(size: 6.9pt, fill: rgb("#4b5563"))[{authors_esc}]' if authors_esc else ''}
+      {f'#v(1.5pt)#text(size: 6.7pt, fill: rgb("#374151"))[{venue_line}]' if venue_line else ''}
+      {f'#v(1pt){doi_part}' if doi_part else ''}
+      {conn_line}
     ]
   )
 ]'''
         )
 
-    cards_joined = "\n".join(cards_typ)
-    return f'''
-#v(0.7cm)
-#block(
+    footer_block = f'''#block(
   width: 100%,
   fill: rgb("{bg_tint}"),
-  stroke: (top: 1.5pt + rgb("{primary}"), bottom: 1.2pt + rgb("{primary}"), rest: 0.5pt + rgb("{hdr_col}")),
-  radius: 4pt,
-  inset: (x: 10pt, y: 9pt),
+  stroke: 0.4pt + rgb("{hdr_col}"),
+  radius: 3pt,
+  inset: (x: 6pt, y: 4pt),
+  above: 4pt,
+  below: 0pt,
 )[
-  {header_el}
-  #v(0.18cm)
-  #line(length: 100%, stroke: 0.8pt + rgb("{primary}"))
-  #v(0.15cm)
-  {cards_joined}
-  #v(0.15cm)
+  #set par(justify: false, leading: 0.4em)
   #align(center)[
-    #text(size: 7pt, fill: rgb("{hdr_col}"))[
-      Explore more connected research at #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru]  •  Recommendations generated automatically via OpenAlex based on this article's experimental bibliography
+    #text(size: 6.5pt, fill: rgb("{hdr_col}"))[
+      Explore more connected research at #link("https://chimicatechnoacta.ru")[chimicatechnoacta.ru] • Recommendations generated automatically based on this article’s
+experimental bibliography
     ]
   ]
+]'''
+
+    flow_content = "\n".join([header_block] + cards_typ + [footer_block])
+    return f'''
+#v(0.55cm)
+#columns(2, gutter: 14pt)[
+{flow_content}
 ]
 '''
 
