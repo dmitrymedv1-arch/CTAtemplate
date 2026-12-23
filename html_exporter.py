@@ -870,6 +870,8 @@ def build_ojs_html_zip(
 .cta-article-layout .add-photo-row {{ display: flex; gap: 10px; align-items: flex-start; width: 100%; }}
 .cta-article-layout .add-photo-row img {{ width: 96px; height: auto; border-radius: 4px; flex-shrink: 0; }}
 .cta-article-layout .add-photo-row p {{ margin: 0; flex: 1; }}
+.cta-article-layout .publisher-disclaimer {{ margin-top: 24px; padding-top: 12px; border-top: 1px solid #d1d5db; font-size: 12.5px; line-height: 1.55; color: var(--muted); text-align: justify; }}
+.cta-article-layout .publisher-disclaimer strong {{ color: var(--primary); }}
 @media (max-width: 900px) {{
   .cta-article-layout {{ padding: 16px 12px; }}
   .cta-article-layout .article-main {{ padding: 22px 18px; }}
@@ -918,6 +920,9 @@ def build_ojs_html_zip(
 
     {f'<section id="sec-disclaimers"><h2 class="sec-h1">Declarations</h2><div class="disc-grid">{"".join(disc_cards)}</div></section>' if disc_cards else ""}
     {f'<section id="sec-references"><h2 class="sec-h1">References</h2><ol class="refs-list">{"".join(ref_items_html)}</ol></section>' if ref_items_html else ""}
+    <aside class="publisher-disclaimer">
+      <strong>Disclaimer/Publisher’s Note:</strong> All statements, opinions, and data contained in this publication are solely those of the individual author(s) and contributor(s) and do not necessarily reflect those of <em>Chimica Techno Acta</em>, Ural Federal University, and/or the editor(s). Ural Federal University and/or the editor(s) disclaim any responsibility for any injury to people or property resulting from any ideas, methods, instructions, or products referred to in the content.
+    </aside>
   </main>
 
   <nav class="toc-box toc-bottom" aria-label="Contents bottom">
