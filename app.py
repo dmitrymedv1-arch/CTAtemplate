@@ -292,8 +292,8 @@ def init_session_state():
             "article_type": "ARTICLE",
             "year": int(st.session_state.theme.get("year", today.year)),
             "vol": "14(1)",
-            "issue": "10434",
-            "doi": "10.15826/chimtech.10434",
+            "issue": "10xyz",
+            "doi": "10.15826/chimtech.10xyz",
             "title": "Title of this manuscript",
             "received": today.isoformat(),
             "revised": today.isoformat(),
@@ -3651,8 +3651,8 @@ def render_typst_page1_header(theme: dict, meta: dict) -> str:
     art_type = escape_typst(meta.get("article_type", "ARTICLE").upper())
     year = escape_typst(str(meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol") or meta.get("volume", "14(1)")))
-    art_num = escape_typst(str(meta.get("issue") or meta.get("article_number", "10434")))
-    doi_raw = str(meta.get("doi", "10.15826/chimtech.10434")).strip()
+    art_num = escape_typst(str(meta.get("issue") or meta.get("article_number", "10xyz")))
+    doi_raw = str(meta.get("doi", "10.15826/chimtech.10xyz")).strip()
     doi_clean = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi_raw, flags=re.IGNORECASE).strip()
 
     return f'''
@@ -3857,7 +3857,7 @@ def render_typst_page1_asymmetric_grid(theme: dict, meta: dict, front_matter: di
 
     has_supp = bool(meta.get("has_supp", False))
     has_peer = bool(meta.get("has_peer_review", False))
-    art_num = str(meta.get("issue") or meta.get("article_number") or "10434").strip()
+    art_num = str(meta.get("issue") or meta.get("article_number") or "10xyz").strip()
     supp_files_url = f"https://chimicatechnoacta.ru/rt/suppFiles/{art_num}/0"
 
     supp_block = ""
@@ -5854,7 +5854,7 @@ def _build_how_to_cite_typst(meta: dict, authors: list[dict]) -> str:
     title_typ = _render_rich_field_typst(meta, "title", apply_nbsp=False) or escape_typst("Title")
     year = escape_typst(str(meta.get("year", "2026")))
     vol = escape_typst(str(meta.get("vol", "14(1)")))
-    issue = escape_typst(str(meta.get("issue", "10434")))
+    issue = escape_typst(str(meta.get("issue", "10xyz")))
     clean_doi = str(meta.get("doi", "")).replace("https://doi.org/", "").strip()
     doi_esc = escape_typst(clean_doi)
     return (
