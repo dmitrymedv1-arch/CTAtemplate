@@ -653,7 +653,7 @@ def render_typst_proof_cover_pages(
   #line(length: 100%, stroke: 1.1pt + rgb("{primary}"))
   #v(0.2cm)
 
-  Please check this proof carefully. Our editorial staff will not read the proof in detail after you have returned it.
+  Please check this proof carefully.
 
   #v(0.2cm)
   Please send your corrections either as a copy of this proof PDF with electronic comments/annotations attached or as a clearly structured list of corrections specifying exact *page and line numbers*. *Do not edit the text directly within the PDF or send a revised Word manuscript (.docx)*, as we will not be able to apply your corrections. Corrections at this stage should be minor and must not involve extensive rewriting.
@@ -668,7 +668,7 @@ def render_typst_proof_cover_pages(
     - The spelling and formatting of all author names, affiliations, and ORCID iDs are checked carefully (see the *Researcher Information* table on page ii). *Names will be indexed and cited exactly as shown on the proof, so these must be correct.*
     - All funding bodies and grant numbers have been acknowledged accurately in both the *Funding* block and the *Acknowledgments* section (see page ii).
     - All editorial queries (*AQ1, AQ2, ...*) listed on page iii are answered completely.
-    - Any necessary attachments (such as updated high-resolution figures or Supplementary Information files) are provided together with your response.
+    - Any necessary attachments (such as updated high-resolution figures or Supplementary Information files) are provided along with your response.
   ]
 
   #v(0.3cm)
