@@ -675,7 +675,7 @@ def render_typst_proof_cover_pages(
   Conversion errors can occasionally occur during typesetting. Therefore, please read the entire proof carefully, paying particular attention to *tables, equations, chemical formulas, numerical data, figures/schemes, and references*.
 
   #v(0.25cm)
-  Please return your final corrections by replying to the proof notification email or sending them to #link("mailto:chimicatechnoacta@urfu.ru")[chimicatechnoacta@urfu.ru].
+  Please return your final corrections by replying to the proof notification email.
 
   #pagebreak()
 
