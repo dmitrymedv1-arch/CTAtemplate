@@ -5310,7 +5310,7 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
     if on_last.len() >= 2 {{
       let q_first = query(label("ref-" + str(on_last.first() + 1)))
       let start_y = if q_first.len() > 0 {{ q_first.first().location().position().y }} else {{ 2.0cm }}
-      let avail_h = page.height - 1.9cm - start_y
+      let avail_h = page.height - 1.9cm - start_y - 1.5cm
       let heights = ()
       let total_h = 0pt
       for idx in on_last {{
@@ -5343,6 +5343,26 @@ def render_typst_references_two_col(theme: dict, blocks: list[dict]) -> str:
   columns(2, gutter: 14pt, out.join())
 }}
 '''
+
+def render_typst_publisher_disclaimer(theme: dict) -> str:
+    """Рендерит издательский дисклеймер на всю ширину страницы после списка References."""
+    primary = theme.get("primary_color", "#6B1D1D")
+    hdr_col = theme.get("header_text_color", primary)
+    return f'''
+#v(0.45cm)
+#block(
+  width: 100%,
+  breakable: false,
+  stroke: (top: 0.5pt + rgb("{hdr_col}")),
+  inset: (top: 6pt),
+)[
+  #set par(justify: true, leading: 0.45em, first-line-indent: 0cm)
+  #text(size: 7.5pt, fill: rgb("#374151"), hyphenate: false)[
+    #text(weight: "bold", fill: rgb("{primary}"))[Disclaimer/Publisher’s Note:] All statements, opinions, and data contained in this publication are solely those of the individual author(s) and contributor(s) and do not necessarily reflect those of #emph[Chimica Techno Acta], Ural Federal University, and/or the editor(s). Ural Federal University and/or the editor(s) disclaim any responsibility for any injury to people or property resulting from any ideas, methods, instructions, or products referred to in the content.
+  ]
+]
+'''
+
 
 def render_typst_recommendations_block(
     theme: dict,
@@ -5539,6 +5559,7 @@ def build_typst_document(
         ),
         render_typst_disclaimers_two_col(theme, disclaimers, authors),
         render_typst_references_two_col(theme, blocks),
+        render_typst_publisher_disclaimer(theme),
         '#metadata("article-end") <article-end>',
         (
             render_typst_recommendations_block(
