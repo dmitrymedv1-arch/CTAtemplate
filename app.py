@@ -8466,6 +8466,8 @@ def render_tab_preview_and_export():
         )
         if st.button("🚀 Проверить и собрать", type="primary", use_container_width=True, key="tab8_build_pdf"):
             ok, msg = run_build_and_diagnostics()
+            has_pdf = bool(st.session_state.get("pdf_bytes"))
+            has_ap = bool(st.session_state.get("authors_print_pdf_bytes"))
             if ok:
                 st.toast("Основной PDF успешно собран!", icon="✅")
             else:
