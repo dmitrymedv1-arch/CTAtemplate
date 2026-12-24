@@ -920,9 +920,9 @@ def build_ojs_html_zip(
 
     {f'<section id="sec-disclaimers"><h2 class="sec-h1">Declarations</h2><div class="disc-grid">{"".join(disc_cards)}</div></section>' if disc_cards else ""}
     {f'<section id="sec-references"><h2 class="sec-h1">References</h2><ol class="refs-list">{"".join(ref_items_html)}</ol></section>' if ref_items_html else ""}
-    <aside class="publisher-disclaimer">
+    <div class="publisher-disclaimer">
       <strong>Disclaimer/Publisher’s Note:</strong> All statements, opinions, and data contained in this publication are solely those of the individual author(s) and contributor(s) and do not necessarily reflect those of <em>Chimica Techno Acta</em>, Ural Federal University, and/or the editor(s). Ural Federal University and/or the editor(s) disclaim any responsibility for any injury to people or property resulting from any ideas, methods, instructions, or products referred to in the content.
-    </aside>
+    </div>
   </main>
 
   <nav class="toc-box toc-bottom" aria-label="Contents bottom">
