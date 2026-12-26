@@ -374,6 +374,10 @@ def init_session_state():
         st.session_state.proof_pdf_bytes = None
     if "ojs_html_zip_bytes" not in st.session_state:
         st.session_state.ojs_html_zip_bytes = None
+    if "proof_baseline" not in st.session_state:
+        st.session_state.proof_baseline = None
+    if "proof_show_diff" not in st.session_state:
+        st.session_state.proof_show_diff = True
     if "proof_aq_state" not in st.session_state:
         st.session_state.proof_aq_state = {"general_notes": "", "auto_overrides": {}}
     if "ap_cover_path" not in st.session_state:
@@ -533,6 +537,7 @@ def export_project_zip() -> bytes:
             "cta_recommendations": st.session_state.get("cta_recommendations", []),
             "cta_recommendations_meta": st.session_state.get("cta_recommendations_meta", {}),
             "recommendations_target": st.session_state.get("recommendations_target", "pdf_and_ap"),
+            "proof_baseline": st.session_state.get("proof_baseline"),
         }
         zf.writestr("project.json", json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"))
 
@@ -663,6 +668,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.cta_recommendations = data.get("cta_recommendations", [])
     st.session_state.cta_recommendations_meta = data.get("cta_recommendations_meta", {})
     st.session_state.recommendations_target = data.get("recommendations_target", "pdf_and_ap")
+    st.session_state.proof_baseline = data.get("proof_baseline")
 
 
 def parse_iso_date(val: str) -> datetime.date:
@@ -8237,6 +8243,79 @@ def render_tab_proof_view():
     primary = st.session_state.theme.get("primary_color", "#6B1D1D")
     changes = st.session_state.proof_changes
 
+    # 1. Автоматически снимаем эталон при первом открытии вкладки 7
+    if st.session_state.get("proof_baseline") is None:
+        st.session_state.proof_baseline = cta_proof.capture_proof_baseline(
+            st.session_state.meta,
+            st.session_state.front_matter,
+            st.session_state.parsed_blocks,
+            st.session_state.figures,
+            st.session_state.schemes,
+            st.session_state.tables,
+            st.session_state.disclaimers,
+        )
+
+    st.markdown(cta_proof.get_proof_diff_css(), unsafe_allow_html=True)
+
+    # Учитываем в счётчике и неприменённые черновики из proof_changes
+    draft_overrides = {}
+    _pm2typ = globals().get("proof_markup_to_typst")
+    if callable(_pm2typ) and changes:
+        for tid, rec in changes.items():
+            if ":cell:" not in tid:
+                draft_overrides[tid] = _pm2typ(rec.get("new_markup", ""))
+
+    # 2. Верхняя панель управления подсветкой изменений
+    c_diff_tog, c_diff_stat, c_diff_reset = st.columns([1.3, 3.3, 1.4])
+    with c_diff_tog:
+        show_diff = st.toggle(
+            "Подсветка изменений",
+            value=bool(st.session_state.get("proof_show_diff", True)),
+            key="tab7_show_diff_toggle",
+        )
+        st.session_state.proof_show_diff = show_diff
+
+    with c_diff_stat:
+        diff_stats = cta_proof.compute_proof_change_stats(
+            st.session_state.proof_baseline,
+            st.session_state.meta,
+            st.session_state.front_matter,
+            st.session_state.parsed_blocks,
+            st.session_state.figures,
+            st.session_state.schemes,
+            st.session_state.tables,
+            st.session_state.disclaimers,
+            overrides=draft_overrides,
+        )
+        st.markdown(
+            f"""
+            <div class="pv-diff-bar">
+                <span><strong>Правок: {diff_stats['total']}</strong></span>
+                <span class="pv-pill pv-pill-add">+ Добавлено: {diff_stats['added']}</span>
+                <span class="pv-pill pv-pill-del">− Удалено: {diff_stats['deleted']}</span>
+                <span class="pv-pill pv-pill-fmt">✎ Формат/индекс/ссылка: {diff_stats['formatted']}</span>
+                <span class="pv-pill pv-pill-aq">💬 AQ: {diff_stats['comments']}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with c_diff_reset:
+        if st.button("✔ Принять все правки", use_container_width=True, key="tab7_accept_all_diff", help="Зафиксировать текущее состояние статьи как новый эталон (сбросить подсветку)"):
+            if changes:
+                _commit_proof_changes_to_session()
+            st.session_state.proof_baseline = cta_proof.capture_proof_baseline(
+                st.session_state.meta,
+                st.session_state.front_matter,
+                st.session_state.parsed_blocks,
+                st.session_state.figures,
+                st.session_state.schemes,
+                st.session_state.tables,
+                st.session_state.disclaimers,
+            )
+            st.toast("Текущее состояние зафиксировано как эталон.", icon="✅")
+            st.rerun()
+
     col_flow, col_hist = st.columns([2.7, 1.1])
 
     # ================= ПРАВАЯ ПАНЕЛЬ: КНОПКИ И ИСТОРИЯ =================
@@ -8388,6 +8467,7 @@ def render_tab_proof_view():
             st.markdown(f"<h4 style='color:{primary};margin-bottom:4px;'>4. References ({len(ref_blocks)})</h4>", unsafe_allow_html=True)
             for idx_r, rb in enumerate(ref_blocks, start=1):
                 _render_proof_block_row(f"blk:{rb['id']}", f"Reference [{idx_r}]", html_wrapper=f"<small><b>[{idx_r}]</b> {{content}}</small>")
+
 
 def render_tab_preview_and_export():
     primary = st.session_state.theme.get("primary_color", "#6B1D1D")
