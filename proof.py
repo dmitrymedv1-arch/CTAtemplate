@@ -1,4 +1,6 @@
 import datetime
+import difflib
+import html as _html
 import os
 import re
 from typing import Any
@@ -790,3 +792,498 @@ def render_typst_proof_cover_pages(
 #counter(page).update(1)
 #set par.line(numbering: n => text(size: 6.5pt, fill: rgb("{hdr_col}"))[#n], number-clearance: 6pt)
 '''
+
+
+# ============================================================================
+# ЦВЕТОВАЯ КОДИРОВКА ИЗМЕНЕНИЙ ДЛЯ СКВОЗНОЙ КОРРЕКТУРЫ (ВКЛАДКА 7)
+# ============================================================================
+
+_PLAIN_TOKEN_RE = re.compile(r"\s+|[A-Za-zА-Яа-яЁё]+|\d+|[^\w\s]+")
+
+
+def get_proof_diff_css() -> str:
+    """Возвращает CSS-стили для 4-цветной подсветки правок на вкладке 7."""
+    return """
+<style>
+.pv-diff-del {
+    background: #fee2e2;
+    color: #b91c1c;
+    text-decoration: line-through;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+.pv-diff-add {
+    background: #dcfce7;
+    color: #15803d;
+    text-decoration: underline;
+    text-decoration-color: #22c55e;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+.pv-diff-fmt {
+    background: #e0f2fe;
+    color: #0369a1;
+    border-bottom: 1.5px dashed #0284c7;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+.pv-diff-aq {
+    background: #fef08a;
+    color: #1f2937;
+    border-bottom: 1.5px solid #ca8a04;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+.pv-diff-aq-tag {
+    display: inline-block;
+    background: #fef08a;
+    color: #dc2626;
+    border: 1px solid #dc2626;
+    border-radius: 3px;
+    font-size: 0.72em;
+    font-weight: 700;
+    padding: 0 3px;
+    margin-left: 2px;
+    vertical-align: super;
+    line-height: 1.1;
+}
+.pv-math-atom {
+    display: inline-block;
+    font-family: "Cambria Math", "Times New Roman", serif;
+    background: #f3f4f6;
+    border: 1px solid #d1d5db;
+    border-radius: 3px;
+    padding: 0 4px;
+    font-size: 0.94em;
+}
+.pv-diff-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+.pv-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 12px;
+}
+.pv-pill-add { background: #dcfce7; color: #15803d; }
+.pv-pill-del { background: #fee2e2; color: #b91c1c; }
+.pv-pill-fmt { background: #e0f2fe; color: #0369a1; }
+.pv-pill-aq  { background: #fef08a; color: #854d0e; border: 1px solid #eab308; }
+</style>
+"""
+
+
+def capture_proof_baseline(
+    meta: dict,
+    front_matter: dict,
+    parsed_blocks: list[dict],
+    figures: list[dict],
+    schemes: list[dict],
+    tables: list[dict],
+    disclaimers: dict,
+) -> dict[str, str]:
+    """Снимает снимок текущих Typst-текстов статьи как эталон для сравнения правок."""
+    snap: dict[str, str] = {}
+    snap["meta:title"] = str(meta.get("title_typst", "") or "")
+    for k in ("abstract", "keywords", "funding"):
+        snap[f"fm:{k}"] = str(front_matter.get(f"{k}_typst", "") or "")
+    for i, t in enumerate(front_matter.get("key_findings_typst", [])):
+        snap[f"fm:kf:{i}"] = str(t or "")
+    for b in parsed_blocks:
+        snap[f"blk:{b.get('id', '')}"] = str(b.get("typst_text", "") or "")
+    for i, f in enumerate(figures):
+        snap[f"fig:{i}"] = str(f.get("caption_typst", "") or "")
+    for i, s in enumerate(schemes):
+        snap[f"sch:{i}"] = str(s.get("caption_typst", "") or "")
+    for i, t in enumerate(tables):
+        snap[f"tbl:{i}:cap"] = str(t.get("caption_typst", "") or "")
+        snap[f"tbl:{i}:fn"] = str(t.get("footnote_typst", "") or "")
+    for k in ("supplementary", "data_availability", "acknowledgments", "conflict_of_interest", "additional_info"):
+        snap[f"disc:{k}"] = str(disclaimers.get(f"{k}_typst", "") or "")
+    return snap
+
+
+def _read_balanced(src: str, start: int, open_ch: str, close_ch: str) -> tuple[str, int]:
+    """Читает содержимое в парных скобках [...] или (...), учитывая экранирование и вложенность."""
+    if start >= len(src) or src[start] != open_ch:
+        return "", start
+    depth = 0
+    i = start
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return src[start + 1 : i], i + 1
+        i += 1
+    return src[start + 1 :], n
+
+
+def _read_quoted(src: str, start: int) -> tuple[str, int]:
+    """Читает строку в двойных кавычках \"...\" с учётом экранирования."""
+    if start >= len(src) or src[start] != '"':
+        return "", start
+    out = []
+    i = start + 1
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        if ch == "\\" and i + 1 < n:
+            out.append(src[i + 1])
+            i += 2
+            continue
+        if ch == '"':
+            return "".join(out), i + 1
+        out.append(ch)
+        i += 1
+    return "".join(out), n
+
+
+def _apply_fmt_html(inner_html: str, fmt_stack: tuple[str, ...]) -> str:
+    res = inner_html
+    for tag in reversed(fmt_stack):
+        if tag == "b":
+            res = f"<strong>{res}</strong>"
+        elif tag == "i":
+            res = f"<em>{res}</em>"
+        elif tag == "u":
+            res = f"<u>{res}</u>"
+        elif tag == "s":
+            res = f"<s>{res}</s>"
+        elif tag == "sub":
+            res = f"<sub>{res}</sub>"
+        elif tag == "sup":
+            res = f"<sup>{res}</sup>"
+        elif tag.startswith("link:"):
+            target = _html.escape(tag[5:], quote=True)
+            res = f'<span style="color:#1d4ed8;text-decoration:underline;" title="Link: {target}">{res}</span>'
+    return res
+
+
+def _emit_plain_tokens(
+    plain: str,
+    fmt_stack: tuple[str, ...],
+    aq_comment: str,
+    aq_id: int,
+    out: list[dict],
+) -> None:
+    if not plain:
+        return
+    for m in _PLAIN_TOKEN_RE.finditer(plain):
+        tok_txt = m.group(0)
+        if tok_txt.isspace():
+            kind = "space"
+            tok_html = " "
+        elif tok_txt[0].isalnum():
+            kind = "word"
+            tok_html = _apply_fmt_html(_html.escape(tok_txt), fmt_stack)
+        else:
+            kind = "punct"
+            tok_html = _apply_fmt_html(_html.escape(tok_txt), fmt_stack)
+        out.append({
+            "kind": kind,
+            "text": " " if kind == "space" else tok_txt,
+            "html": tok_html,
+            "fmt": fmt_stack,
+            "aq": aq_comment,
+            "aq_id": aq_id,
+        })
+
+
+def _tokenize_typst(
+    src: str,
+    fmt_stack: tuple[str, ...] = (),
+    aq_comment: str = "",
+    aq_id: int = 0,
+    aq_counter: list[int] | None = None,
+) -> list[dict]:
+    """Разбирает Typst-строку в поток токенов с сохранением форматирования, #mi(...) и #aq_mark(...)."""
+    if aq_counter is None:
+        aq_counter = [0]
+    tokens: list[dict] = []
+    buf: list[str] = []
+    i = 0
+    n = len(src)
+
+    def _flush():
+        if buf:
+            _emit_plain_tokens("".join(buf), fmt_stack, aq_comment, aq_id, tokens)
+            buf.clear()
+
+    while i < n:
+        ch = src[i]
+
+        # Перенос строки в Typst (\ + \n или просто \n)
+        if ch == "\\" and i + 1 < n and src[i + 1] == "\n":
+            _flush()
+            tokens.append({"kind": "br", "text": "\n", "html": "<br>", "fmt": fmt_stack, "aq": aq_comment, "aq_id": aq_id})
+            i += 2
+            continue
+        if ch == "\n":
+            _flush()
+            tokens.append({"kind": "br", "text": "\n", "html": "<br>", "fmt": fmt_stack, "aq": aq_comment, "aq_id": aq_id})
+            i += 1
+            continue
+
+        # Экранированный символ
+        if ch == "\\" and i + 1 < n:
+            buf.append(src[i + 1])
+            i += 2
+            continue
+
+        # Typst-команды (#strong, #emph, #sub, #super, #link, #mi, #aq_mark, #underline, #strike)
+        if ch == "#":
+            m_cmd = re.match(r"#([a-zA-Z_][a-zA-Z0-9_]*)", src[i:])
+            if m_cmd:
+                cmd = m_cmd.group(1)
+                pos = i + len(m_cmd.group(0))
+
+                # 1. Внутристрочная формула #mi("..."); — неделимый атом
+                if cmd == "mi" and pos < n and src[pos] == "(":
+                    args_str, next_pos = _read_balanced(src, pos, "(", ")")
+                    if next_pos < n and src[next_pos] == ";":
+                        next_pos += 1
+                    ltx, _ = _read_quoted(args_str.strip(), 0)
+                    if not ltx:
+                        ltx = args_str.strip().strip('"')
+                    _flush()
+                    math_html = f'<span class="pv-math-atom" title="LaTeX: {_html.escape(ltx, quote=True)}">{_html.escape(ltx)}</span>'
+                    tokens.append({
+                        "kind": "math",
+                        "text": ltx,
+                        "html": _apply_fmt_html(math_html, fmt_stack),
+                        "fmt": fmt_stack,
+                        "aq": aq_comment,
+                        "aq_id": aq_id,
+                    })
+                    i = next_pos
+                    continue
+
+                # 2. Комментарий корректора #aq_mark([...], "...");
+                if cmd == "aq_mark" and pos < n and src[pos] == "(":
+                    args_str, next_pos = _read_balanced(src, pos, "(", ")")
+                    if next_pos < n and src[next_pos] == ";":
+                        next_pos += 1
+                    inner_s = args_str.lstrip()
+                    body_typ, after_body = _read_balanced(inner_s, 0, "[", "]")
+                    rest = inner_s[after_body:].lstrip()
+                    if rest.startswith(","):
+                        rest = rest[1:].lstrip()
+                    comm, _ = _read_quoted(rest, 0)
+                    _flush()
+                    aq_counter[0] += 1
+                    sub_toks = _tokenize_typst(body_typ, fmt_stack, comm or "Editorial query", aq_counter[0], aq_counter)
+                    tokens.extend(sub_toks)
+                    i = next_pos
+                    continue
+
+                # 3. Простые обёртки #strong[...], #emph[...], #underline[...], #strike[...]
+                tag_map = {"strong": "b", "emph": "i", "underline": "u", "strike": "s"}
+                if cmd in tag_map and pos < n and src[pos] == "[":
+                    inner_typ, next_pos = _read_balanced(src, pos, "[", "]")
+                    _flush()
+                    tokens.extend(_tokenize_typst(inner_typ, fmt_stack + (tag_map[cmd],), aq_comment, aq_id, aq_counter))
+                    i = next_pos
+                    continue
+
+                # 4. Индексы #sub("..."); / #sub[...] и #super("..."); / #super[...]
+                if cmd in ("sub", "super"):
+                    ftag = "sub" if cmd == "sub" else "sup"
+                    if pos < n and src[pos] == "(":
+                        args_str, next_pos = _read_balanced(src, pos, "(", ")")
+                        if next_pos < n and src[next_pos] == ";":
+                            next_pos += 1
+                        s_arg = args_str.strip()
+                        if s_arg.startswith('"'):
+                            val, _ = _read_quoted(s_arg, 0)
+                            inner_typ = _escape_typst(val)
+                        elif s_arg.startswith("["):
+                            inner_typ, _ = _read_balanced(s_arg, 0, "[", "]")
+                        else:
+                            inner_typ = s_arg
+                        _flush()
+                        tokens.extend(_tokenize_typst(inner_typ, fmt_stack + (ftag,), aq_comment, aq_id, aq_counter))
+                        i = next_pos
+                        continue
+                    if pos < n and src[pos] == "[":
+                        inner_typ, next_pos = _read_balanced(src, pos, "[", "]")
+                        _flush()
+                        tokens.extend(_tokenize_typst(inner_typ, fmt_stack + (ftag,), aq_comment, aq_id, aq_counter))
+                        i = next_pos
+                        continue
+
+                # 5. Ссылки #link(<ref-1>)[1] или #link("https://...")[text]
+                if cmd == "link" and pos < n and src[pos] == "(":
+                    target_raw, after_arg = _read_balanced(src, pos, "(", ")")
+                    if after_arg < n and src[after_arg] == "[":
+                        inner_typ, next_pos = _read_balanced(src, after_arg, "[", "]")
+                        _flush()
+                        target_clean = target_raw.strip().strip('"<>')
+                        tokens.extend(_tokenize_typst(inner_typ, fmt_stack + (f"link:{target_clean}",), aq_comment, aq_id, aq_counter))
+                        i = next_pos
+                        continue
+
+        buf.append(ch)
+        i += 1
+
+    _flush()
+    return tokens
+
+
+def _wrap_aq_runs(items: list[tuple[str, str, int]]) -> str:
+    """Группирует соседние HTML-фрагменты одного #aq_mark в единую жёлтую подсветку с бейджем AQ."""
+    out: list[str] = []
+    i = 0
+    n = len(items)
+    while i < n:
+        frag, aq_txt, aq_id = items[i]
+        if not aq_id:
+            out.append(frag)
+            i += 1
+            continue
+        grp = [frag]
+        j = i + 1
+        while j < n and items[j][2] == aq_id:
+            grp.append(items[j][0])
+            j += 1
+        tip = _html.escape(aq_txt, quote=True)
+        out.append(
+            f'<mark class="pv-diff-aq" title="AQ: {tip}">{"".join(grp)}'
+            f'<span class="pv-diff-aq-tag" title="AQ: {tip}">AQ</span></mark>'
+        )
+        i = j
+    return "".join(out)
+
+
+def render_proof_diff_html(
+    baseline_typ: str | None,
+    current_typ: str,
+    show_diff: bool = True,
+) -> tuple[str, dict[str, int]]:
+    """
+    Сравнивает эталонный и текущий Typst-текст и возвращает (HTML, статистика правок).
+    Цвета: красный (удалено), зелёный (добавлено), голубой (форматирование/индекс/ссылка),
+    жёлтый (комментарии #aq_mark). Формулы #mi(...) сравниваются как неделимый блок.
+    """
+    stats = {"added": 0, "deleted": 0, "formatted": 0, "comments": 0}
+    curr_tokens = _tokenize_typst(str(current_typ or ""))
+
+    seen_aq_ids = {t["aq_id"] for t in curr_tokens if t["aq_id"]}
+    stats["comments"] = len(seen_aq_ids)
+
+    if not show_diff or baseline_typ is None:
+        items = [(t["html"], t["aq"], t["aq_id"]) for t in curr_tokens]
+        return _wrap_aq_runs(items), stats
+
+    base_tokens = _tokenize_typst(str(baseline_typ or ""))
+    base_keys = [(t["kind"], t["text"]) for t in base_tokens]
+    curr_keys = [(t["kind"], t["text"]) for t in curr_tokens]
+
+    sm = difflib.SequenceMatcher(None, base_keys, curr_keys, autojunk=False)
+    rendered: list[tuple[str, str, int]] = []
+
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            fmt_run: list[dict] = []
+
+            def _flush_fmt_run():
+                if not fmt_run:
+                    return
+                if any(x["kind"] != "space" for x in fmt_run):
+                    stats["formatted"] += 1
+                for x in fmt_run:
+                    if x["kind"] == "space":
+                        rendered.append((x["html"], x["aq"], x["aq_id"]))
+                    else:
+                        rendered.append(
+                            (
+                                f'<span class="pv-diff-fmt" title="Изменено форматирование / индекс / ссылка">{x["html"]}</span>',
+                                x["aq"],
+                                x["aq_id"],
+                            )
+                        )
+                fmt_run.clear()
+
+            for b_tok, c_tok in zip(base_tokens[i1:i2], curr_tokens[j1:j2]):
+                if b_tok["fmt"] != c_tok["fmt"] and c_tok["kind"] != "space":
+                    fmt_run.append(c_tok)
+                else:
+                    _flush_fmt_run()
+                    rendered.append((c_tok["html"], c_tok["aq"], c_tok["aq_id"]))
+            _flush_fmt_run()
+
+        elif tag == "delete":
+            del_slice = base_tokens[i1:i2]
+            if any(t["kind"] != "space" for t in del_slice):
+                stats["deleted"] += 1
+            del_html = "".join(t["html"] for t in del_slice)
+            rendered.append((f'<del class="pv-diff-del" title="Удалено">{del_html}</del>', "", 0))
+
+        elif tag == "insert":
+            add_slice = curr_tokens[j1:j2]
+            if any(t["kind"] != "space" for t in add_slice):
+                stats["added"] += 1
+            for t in add_slice:
+                if t["kind"] == "br":
+                    rendered.append((t["html"], t["aq"], t["aq_id"]))
+                else:
+                    rendered.append((f'<ins class="pv-diff-add" title="Добавлено">{t["html"]}</ins>', t["aq"], t["aq_id"]))
+
+        elif tag == "replace":
+            del_slice = base_tokens[i1:i2]
+            add_slice = curr_tokens[j1:j2]
+            if any(t["kind"] != "space" for t in del_slice):
+                stats["deleted"] += 1
+            if any(t["kind"] != "space" for t in add_slice):
+                stats["added"] += 1
+            del_html = "".join(t["html"] for t in del_slice)
+            rendered.append((f'<del class="pv-diff-del" title="Удалено">{del_html}</del>', "", 0))
+            for t in add_slice:
+                if t["kind"] == "br":
+                    rendered.append((t["html"], t["aq"], t["aq_id"]))
+                else:
+                    rendered.append((f'<ins class="pv-diff-add" title="Добавлено">{t["html"]}</ins>', t["aq"], t["aq_id"]))
+
+    return _wrap_aq_runs(rendered), stats
+
+
+def compute_proof_change_stats(
+    baseline: dict[str, str],
+    meta: dict,
+    front_matter: dict,
+    parsed_blocks: list[dict],
+    figures: list[dict],
+    schemes: list[dict],
+    tables: list[dict],
+    disclaimers: dict,
+) -> dict[str, int]:
+    """Подсчитывает общую статистику правок по всей статье для сводной панели вкладки 7."""
+    current = capture_proof_baseline(meta, front_matter, parsed_blocks, figures, schemes, tables, disclaimers)
+    totals = {"added": 0, "deleted": 0, "formatted": 0, "comments": 0}
+    for key, curr_val in current.items():
+        base_val = baseline.get(key)
+        if base_val == curr_val and "#aq_mark(" not in curr_val:
+            continue
+        _, st_item = render_proof_diff_html(base_val, curr_val, show_diff=True)
+        for k in totals:
+            totals[k] += st_item[k]
+    totals["total"] = totals["added"] + totals["deleted"] + totals["formatted"]
+    return totals
