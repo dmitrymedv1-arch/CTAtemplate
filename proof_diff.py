@@ -237,8 +237,14 @@ def build_proof_diff_html(
                 if _has_visible_content(fmt_buf):
                     counts["formatted"] += 1
                     tip_esc = _html.escape(fmt_tip, quote=True)
+                    has_aq = any(any(k == "aq" for k, _ in t.styles) for t in fmt_buf)
+                    span_style = (
+                        "border:1px solid #2563eb;padding:0 1px;border-radius:3px;"
+                        if has_aq
+                        else _FMT_STYLE
+                    )
                     out_parts.append(
-                        f"<span style='{_FMT_STYLE}' title='{tip_esc}'>"
+                        f"<span style='{span_style}' title='{tip_esc}'>"
                         f"{_render_tokens_run(fmt_buf)}</span>"
                     )
                 else:
