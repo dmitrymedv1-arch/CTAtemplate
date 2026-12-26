@@ -164,6 +164,46 @@ def _norm_eq_id(raw_lbl: str) -> str:
     safe = re.sub(r"[^a-zA-Z0-9._-]", "_", s.replace("'", "p"))
     return f"eq-{safe}"
 
+def _iter_aq_marks(text: str):
+    """Находит все #aq_mark([body], "comment"); с учётом вложенных [...] внутри body."""
+    if not text or "#aq_mark([" not in text:
+        return
+    needle = "#aq_mark(["
+    pos = 0
+    n = len(text)
+    while True:
+        start = text.find(needle, pos)
+        if start == -1:
+            break
+        i = start + len(needle)
+        depth = 1
+        in_str = False
+        esc = False
+        while i < n and depth > 0:
+            ch = text[i]
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == "[":
+                    depth += 1
+                elif ch == "]":
+                    depth -= 1
+            i += 1
+        if depth != 0:
+            pos = start + len(needle)
+            continue
+        body_end = i - 1
+        m_tail = re.match(r'\s*,\s*"((?:\\.|[^"\\])*)"\s*\);?', text[i:])
+        if not m_tail:
+            pos = i
+            continue
+        end = i + m_tail.end()
+        yield start, end, text[start + len(needle) : body_end], m_tail.group(1)
+        pos = end
 
 def _typst_inline_to_html(
     typ_text: str,
@@ -175,7 +215,17 @@ def _typst_inline_to_html(
     if not typ_text:
         return ""
     s = str(typ_text).replace("\u200b", "").replace("\ufeff", "")
+    if "#aq_mark([" in s:
+        aq_parts: list[str] = []
+        last = 0
+        for start, end, body, _ in _iter_aq_marks(s):
+            aq_parts.append(s[last:start])
+            aq_parts.append(body)
+            last = end
+        aq_parts.append(s[last:])
+        s = "".join(aq_parts)
     stash: list[str] = []
+
 
     def _put(html_frag: str) -> str:
         idx = len(stash)
