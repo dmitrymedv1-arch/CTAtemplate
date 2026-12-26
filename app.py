@@ -8943,6 +8943,11 @@ def render_tab_preview_and_export():
                     st.session_state.tables,
                     st.session_state.disclaimers,
                     schemes=st.session_state.schemes,
+                    recommendations=(
+                        st.session_state.get("cta_recommendations", [])
+                        if st.session_state.get("show_recommendations", True)
+                        else None
+                    ),
                 )
             ojs_zip_name = f"CTA_{st.session_state.meta.get('year', '2026')}_{st.session_state.meta.get('issue', 'article')}_OJS_HTML.zip"
             st.download_button(
