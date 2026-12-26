@@ -904,12 +904,13 @@ def capture_proof_baseline(
     for b in parsed_blocks:
         snap[f"blk:{b.get('id', '')}"] = str(b.get("typst_text", "") or "")
     for i, f in enumerate(figures):
-        snap[f"fig:{i}"] = str(f.get("caption_typst", "") or "")
+        snap[f"fig:{i}:caption"] = str(f.get("caption_typst", "") or "")
     for i, s in enumerate(schemes):
-        snap[f"sch:{i}"] = str(s.get("caption_typst", "") or "")
+        snap[f"sch:{i}:caption"] = str(s.get("caption_typst", "") or "")
     for i, t in enumerate(tables):
-        snap[f"tbl:{i}:cap"] = str(t.get("caption_typst", "") or "")
-        snap[f"tbl:{i}:fn"] = str(t.get("footnote_typst", "") or "")
+        snap[f"tbl:{i}:caption"] = str(t.get("caption_typst", "") or "")
+        snap[f"tbl:{i}:footnote"] = str(t.get("footnote_typst", "") or "")
+
     for k in ("supplementary", "data_availability", "acknowledgments", "conflict_of_interest", "additional_info"):
         snap[f"disc:{k}"] = str(disclaimers.get(f"{k}_typst", "") or "")
     return snap
@@ -1274,9 +1275,12 @@ def compute_proof_change_stats(
     schemes: list[dict],
     tables: list[dict],
     disclaimers: dict,
+    overrides: dict[str, str] | None = None,
 ) -> dict[str, int]:
     """Подсчитывает общую статистику правок по всей статье для сводной панели вкладки 7."""
     current = capture_proof_baseline(meta, front_matter, parsed_blocks, figures, schemes, tables, disclaimers)
+    if overrides:
+        current.update(overrides)
     totals = {"added": 0, "deleted": 0, "formatted": 0, "comments": 0}
     for key, curr_val in current.items():
         base_val = baseline.get(key)
