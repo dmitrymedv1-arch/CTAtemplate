@@ -8218,20 +8218,74 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
         st.rerun()
 
 
+def _get_proof_current_typst(target_id: str, eff_markup: str) -> str:
+    """Возвращает актуальный Typst-текст поля с учётом неприменённого черновика proof_changes."""
+    _pm2typ = globals().get("proof_markup_to_typst")
+    if target_id in st.session_state.proof_changes:
+        return _pm2typ(eff_markup) if callable(_pm2typ) else str(eff_markup or "")
+
+    parts = target_id.split(":")
+    res = ""
+    try:
+        if target_id == "meta:title":
+            res = str(st.session_state.meta.get("title_typst", "") or "")
+        elif parts[0] == "fm":
+            if len(parts) == 2:
+                res = str(st.session_state.front_matter.get(f"{parts[1]}_typst", "") or "")
+            elif len(parts) == 3 and parts[1] == "kf":
+                kfs = st.session_state.front_matter.get("key_findings_typst", [])
+                idx = int(parts[2])
+                res = str(kfs[idx] or "") if 0 <= idx < len(kfs) else ""
+        elif parts[0] == "blk" and len(parts) == 2:
+            bid = parts[1]
+            for b in st.session_state.parsed_blocks:
+                if str(b.get("id", "")) == bid:
+                    res = str(b.get("typst_text", "") or "")
+                    break
+        elif parts[0] == "fig" and len(parts) == 3:
+            res = str(st.session_state.figures[int(parts[1])].get("caption_typst", "") or "")
+        elif parts[0] == "sch" and len(parts) == 3:
+            res = str(st.session_state.schemes[int(parts[1])].get("caption_typst", "") or "")
+        elif parts[0] == "tbl" and len(parts) == 3:
+            res = str(st.session_state.tables[int(parts[1])].get(f"{parts[2]}_typst", "") or "")
+        elif parts[0] == "disc" and len(parts) == 2:
+            res = str(st.session_state.disclaimers.get(f"{parts[1]}_typst", "") or "")
+    except Exception:
+        res = ""
+
+    if not res and str(eff_markup or "").strip() and callable(_pm2typ):
+        return _pm2typ(eff_markup)
+    return res
+
+
 def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<div>{content}</div>", is_equation: bool = False):
     is_changed = target_id in st.session_state.proof_changes
     val = _get_proof_effective_markup(target_id)
     border_style = "border-left: 3px solid #d97706; padding-left: 8px; background: #fffbeb;" if is_changed else ""
+    show_diff = bool(st.session_state.get("proof_show_diff", True))
+    base_val = (st.session_state.get("proof_baseline") or {}).get(target_id)
 
     c_txt, c_btn = st.columns([11, 1])
     with c_txt:
         if is_equation:
             if val.strip():
+                curr_typ = _get_proof_current_typst(target_id, val)
+                if show_diff and (is_changed or (base_val is not None and curr_typ != base_val)):
+                    st.markdown("<span class='pv-pill pv-pill-fmt'>✎ Уравнение изменено</span>", unsafe_allow_html=True)
                 st.latex(val)
             else:
                 st.warning(f"{label}: пустое уравнение")
         else:
-            rendered = html_wrapper.format(content=proof_markup_to_html(val))
+            curr_typ = _get_proof_current_typst(target_id, val)
+            if curr_typ or base_val:
+                content_html, _ = cta_proof.render_proof_diff_html(
+                    base_val,
+                    curr_typ,
+                    show_diff=show_diff,
+                )
+            else:
+                content_html = proof_markup_to_html(val)
+            rendered = html_wrapper.format(content=content_html)
             st.markdown(f"<div style='{border_style}'>{rendered}</div>", unsafe_allow_html=True)
     with c_btn:
         if st.button("✏️", key=f"edit_{target_id}", help=f"Редактировать: {label}"):
