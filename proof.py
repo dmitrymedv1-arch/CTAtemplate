@@ -33,7 +33,72 @@ SDG_NAMES = {
     "17": "Partnerships for the Goals",
 }
 
-_AQ_MARK_RE = re.compile(r'#aq_mark\(\[(.*?)\],\s*"((?:\\.|[^"\\])*)"\);?', re.DOTALL)
+def _iter_aq_marks(text: str):
+    """Находит все #aq_mark([body], "comment"); с учётом вложенных [...] внутри body."""
+    if not text or "#aq_mark([" not in text:
+        return
+    needle = "#aq_mark(["
+    pos = 0
+    n = len(text)
+    while True:
+        start = text.find(needle, pos)
+        if start == -1:
+            break
+        i = start + len(needle)
+        depth = 1
+        in_str = False
+        esc = False
+        while i < n and depth > 0:
+            ch = text[i]
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == "[":
+                    depth += 1
+                elif ch == "]":
+                    depth -= 1
+            i += 1
+        if depth != 0:
+            pos = start + len(needle)
+            continue
+        body_end = i - 1
+        m_tail = re.match(r'\s*,\s*"((?:\\.|[^"\\])*)"\s*\);?', text[i:])
+        if not m_tail:
+            pos = i
+            continue
+        end = i + m_tail.end()
+        yield start, end, text[start + len(needle) : body_end], m_tail.group(1)
+        pos = end
+
+
+def _find_balanced_bracket_end(text: str, open_bracket_idx: int) -> int:
+    """Возвращает индекс сразу ПОСЛЕ парной ']' для '[' на позиции open_bracket_idx (или -1)."""
+    if open_bracket_idx < 0 or open_bracket_idx >= len(text) or text[open_bracket_idx] != "[":
+        return -1
+    i = open_bracket_idx + 1
+    n = len(text)
+    depth = 1
+    in_str = False
+    esc = False
+    while i < n and depth > 0:
+        ch = text[i]
+        if esc:
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == '"':
+            in_str = not in_str
+        elif not in_str:
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+        i += 1
+    return i if depth == 0 else -1
 
 
 # ============================================================================
@@ -246,6 +311,79 @@ def parse_diagnostic_for_aq(msg: str) -> dict:
             "target_val": m.group(1),
         }
 
+    m = re.match(r"^Reference \[(\d+)\]:\s+найдено библиографическим поиском Crossref.+$", s)
+    if m:
+        return {
+            "text": f"Reference [{m.group(1)}]: bibliographic details were retrieved automatically via Crossref. Please verify that the reference is accurate.",
+            "location": f"Ref. [{m.group(1)}]",
+            "target_type": "ref",
+            "target_val": m.group(1),
+        }
+
+    m = re.match(r"^Уравнение \((.+?)\)(?:\s+\[абзац #\d+\])?:?\s+(?:изображение|пустой текст|пустое или не распознано).+$", s)
+    if m:
+        return {
+            "text": f"Equation ({m.group(1)}) could not be converted automatically or is missing. Please check and provide the correct equation.",
+            "location": f"Eq. ({m.group(1)})",
+            "target_type": "general",
+            "target_val": "",
+        }
+
+    m = re.match(r"^Уравнение \((.+?)\):\s+указан (?:буквенный субиндекс|субиндекс|штрих).+отсутствует \((.+?)\)\.$", s)
+    if m:
+        return {
+            "text": f"Equation ({m.group(1)}) uses a sub-index, but the paired Equation ({m.group(2)}) is missing. Please check equation numbering.",
+            "location": f"Eq. ({m.group(1)})",
+            "target_type": "general",
+            "target_val": "",
+        }
+
+    m = re.match(r"^Пропущены базовые номера уравнений в последовательности:\s*(.+)\.$", s)
+    if m:
+        return {
+            "text": f"Equation numbering sequence is interrupted (missing equation number(s): {m.group(1)}). Please check the numbering.",
+            "location": "Equations",
+            "target_type": "general",
+            "target_val": "",
+        }
+
+    m = re.match(r"^Абзац #(\d+):\s+не распознаны строчные формулы \(№ (.+?)\).+$", s)
+    if m:
+        return {
+            "text": f"Inline equation(s) {m.group(2)} in paragraph #{m.group(1)} could not be parsed automatically. Please verify the mathematical notation.",
+            "location": "Inline math",
+            "target_type": "general",
+            "target_val": "",
+        }
+
+    m = re.match(r"^(Figure|Scheme)\s+(\d+):\s+файл .+ не загружен.+$", s)
+    if m:
+        pref = "Fig." if m.group(1) == "Figure" else "Scheme"
+        return {
+            "text": f"{m.group(1)} {m.group(2)}: high-resolution image file is missing. Please provide the original figure file.",
+            "location": f"{pref} {m.group(2)}",
+            "target_type": "fig" if m.group(1) == "Figure" else "sch",
+            "target_val": m.group(2),
+        }
+
+    m = re.match(r"^Пропущены упоминания схем в тексте:\s*(.+)\.$", s)
+    if m:
+        return {
+            "text": f"Sequential citations of schemes are interrupted (missing: {m.group(1)}). Please check scheme numbering.",
+            "location": "Schemes",
+            "target_type": "general",
+            "target_val": "",
+        }
+
+    m = re.match(r"^Упомянута Section ([\d.]+), но заголовок с таким номером не найден.+$", s)
+    if m:
+        return {
+            "text": f"Section {m.group(1)} is cited in the text, but no matching section heading was found. Please check section numbering.",
+            "location": f"Sec. {m.group(1)}",
+            "target_type": "general",
+            "target_val": "",
+        }
+
     return {"text": s, "location": "General", "target_type": "general", "target_val": ""}
 
 
@@ -282,13 +420,13 @@ def collect_manual_aqs(
 
     found = []
     for loc_hint, txt in sources:
-        if "#aq_mark(" not in txt:
+        if "#aq_mark([" not in txt:
             continue
-        for match in _AQ_MARK_RE.finditer(txt):
-            snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", match.group(1))
+        for _, _, body_raw, comm_esc in _iter_aq_marks(txt):
+            snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", body_raw)
             snip = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snip)
             snip = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snip).strip()
-            comm = match.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
+            comm = comm_esc.replace(r"\\", "\\").replace(r'\"', '"').strip()
             found.append({"location": loc_hint, "snippet": snip, "comment": comm})
     return found
 
@@ -321,16 +459,16 @@ def build_unified_ordered_aqs(
 
     events: list[dict] = []
 
-    for m in _AQ_MARK_RE.finditer(article_typ):
-        snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", m.group(1))
+    for start, end, body_raw, comm_esc in _iter_aq_marks(article_typ):
+        snip = re.sub(r"#(?:strong|emph|underline|strike)\[([^\[\]]*)\]", r"\1", body_raw)
         snip = re.sub(r'#(?:sub|super)\("([^"]*)"\);?', r"\1", snip)
         snip = re.sub(r"\\([#\$*_`<>@\[\]~{}])", r"\1", snip).strip()
-        comm = m.group(2).replace(r"\\", "\\").replace(r'\"', '"').strip()
+        comm = comm_esc.replace(r"\\", "\\").replace(r'\"', '"').strip()
         events.append({
-            "pos": m.start(),
-            "end": m.end(),
+            "pos": start,
+            "end": end,
             "kind": "manual",
-            "body_raw": m.group(1),
+            "body_raw": body_raw,
             "snippet": snip,
             "text": comm,
         })
@@ -347,10 +485,13 @@ def build_unified_ordered_aqs(
         anchor = ""
 
         if t_type == "cit_jump" and t_val:
-            m = re.search(rf"(#link\(<ref-{re.escape(t_val)}>\)\[[^\]]*\])", article_typ)
-            if m:
-                found_pos = m.start()
-                insert_pos = m.end()
+            prefix = f"#link(<ref-{t_val}>)["
+            idx = article_typ.find(prefix)
+            if idx != -1:
+                end_idx = _find_balanced_bracket_end(article_typ, idx + len(prefix) - 1)
+                if end_idx != -1:
+                    found_pos = idx
+                    insert_pos = end_idx
         elif t_type == "fig" and t_val:
             marker = f"[Figure {t_val} •]"
             idx = article_typ.find(marker)
@@ -373,12 +514,19 @@ def build_unified_ordered_aqs(
                 insert_pos = idx + len(marker)
                 anchor = f"tbl-{t_val}"
         elif t_type == "ref" and t_val:
-            marker = f"] <ref-{t_val}>"
-            idx = article_typ.find(marker)
+            inline_marker = f"]])] <ref-{t_val}>"
+            idx = article_typ.find(inline_marker)
             if idx != -1:
                 found_pos = idx
                 insert_pos = idx
                 anchor = f"ref-{t_val}"
+            else:
+                marker = f"] <ref-{t_val}>"
+                idx = article_typ.find(marker)
+                if idx != -1:
+                    found_pos = idx
+                    insert_pos = idx
+                    anchor = f"ref-{t_val}"
 
         if found_pos is not None:
             events.append({
