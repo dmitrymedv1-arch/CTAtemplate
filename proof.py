@@ -6,6 +6,13 @@ from typing import Any
 import pandas as pd
 from PIL import Image
 
+try:
+    import fitz
+    HAS_PYMUPDF = True
+except ImportError:
+    HAS_PYMUPDF = False
+
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 MONTHS_EN = (
@@ -748,12 +755,25 @@ def render_typst_proof_cover_pages(
         else:
             id_cell = f'[#text(fill: rgb("{primary}"), weight: "bold")[AQ{n}] <aq-row-{n}>]'
 
-        rows_typ.append(f'{id_cell}, {loc_cell}, {details_cell}, [#box(width: 100%, height: 1.15cm)[]]')
+        remarks_cell = (
+            f'[#block(width: 100%, height: 1.35cm, stroke: 0.4pt + rgb("#cbd5e1"), radius: 2pt, fill: white)['
+            f'#place(top + left)[#text(size: 1pt, fill: white)[AQFS_{n}_X]]'
+            f'#place(bottom + right)[#text(size: 1pt, fill: white)[AQFE_{n}_X]]'
+            f']]'
+        )
+        rows_typ.append(f'{id_cell}, {loc_cell}, {details_cell}, {remarks_cell}')
 
     if not rows_typ:
-        rows_typ.append(
-            '[—], [—], [No specific queries were raised. Please review the entire proof carefully for accuracy.], [#box(width: 100%, height: 1.15cm)[]]'
+        fallback_cell = (
+            '[#block(width: 100%, height: 1.35cm, stroke: 0.4pt + rgb("#cbd5e1"), radius: 2pt, fill: white)['
+            '#place(top + left)[#text(size: 1pt, fill: white)[AQFS_0_X]]'
+            '#place(bottom + right)[#text(size: 1pt, fill: white)[AQFE_0_X]]'
+            ']]'
         )
+        rows_typ.append(
+            f'[—], [—], [No specific queries were raised. Please review the entire proof carefully for accuracy.], {fallback_cell}'
+        )
+
     table_rows_str = ",\n    ".join(rows_typ)
 
     return f'''
@@ -913,7 +933,7 @@ def render_typst_proof_cover_pages(
 
   #v(0.22cm)
   #text(size: 8.5pt)[
-    Editorial queries are marked directly on the proof like this #box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 3pt, y: 1pt), radius: 2pt)[#text(size: 7pt, fill: rgb("#DC2626"), weight: "bold")[AQ1]], #box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 3pt, y: 1pt), radius: 2pt)[#text(size: 7pt, fill: rgb("#DC2626"), weight: "bold")[AQ2]], etc. (clicking a badge jumps between the table and the text), and line numbers are shown in the margins (#text(fill: rgb("{hdr_col}"))[1, 2, 3, ...]) for easy reference. Please ensure that all queries below are answered when returning your proof corrections.
+    Editorial queries are marked directly on the proof like this #box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 3pt, y: 1pt), radius: 2pt)[#text(size: 7pt, fill: rgb("#DC2626"), weight: "bold")[AQ1]], #box(fill: rgb("#FEF08A"), stroke: 0.6pt + rgb("#DC2626"), inset: (x: 3pt, y: 1pt), radius: 2pt)[#text(size: 7pt, fill: rgb("#DC2626"), weight: "bold")[AQ2]], etc. (clicking a badge jumps between the table and the text), and line numbers are shown in the margins (#text(fill: rgb("{hdr_col}"))[1, 2, 3, ...]) for easy reference. You can type your responses directly into the interactive *Author Remarks* fields below and save the PDF.
   ]
 
   #v(0.28cm)
@@ -938,3 +958,66 @@ def render_typst_proof_cover_pages(
 #counter(page).update(1)
 #set par.line(numbering: n => text(size: 6.5pt, fill: rgb("{hdr_col}"))[#n], number-clearance: 6pt)
 '''
+
+def inject_proof_form_fields(pdf_bytes: bytes) -> bytes:
+    """
+    Находит маркеры AQFS_N_X / AQFE_N_X в скомпилированном Author Proof PDF
+    и добавляет поверх них интерактивные многострочные поля AcroForm (Author Remarks).
+    """
+    if not HAS_PYMUPDF or not pdf_bytes:
+        return pdf_bytes
+
+    multiline_flag = getattr(fitz, "PDF_TX_FIELD_IS_MULTILINE", 4096)
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    added_any = False
+
+    try:
+        for page in doc:
+            page_text = page.get_text("text")
+            if "AQFS_" not in page_text:
+                continue
+
+            seen_nums = list(dict.fromkeys(re.findall(r"AQFS_(\d+)_X", page_text)))
+            for num_str in seen_nums:
+                starts = page.search_for(f"AQFS_{num_str}_X")
+                ends = page.search_for(f"AQFE_{num_str}_X")
+                if not starts or not ends:
+                    continue
+
+                rect = fitz.Rect(
+                    starts[0].x0 + 0.5,
+                    starts[0].y0 + 0.5,
+                    ends[0].x1 - 0.5,
+                    ends[0].y1 - 0.5,
+                )
+                if rect.width < 20 or rect.height < 10:
+                    continue
+
+                widget = fitz.Widget()
+                widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+                widget.field_name = (
+                    "General_Author_Remarks"
+                    if num_str == "0"
+                    else f"AQ{num_str}_Author_Remarks"
+                )
+                widget.field_label = (
+                    "General author remarks"
+                    if num_str == "0"
+                    else f"Author response to AQ{num_str}"
+                )
+                widget.rect = rect
+                widget.text_font = "Helv"
+                widget.text_fontsize = 8.5
+                widget.text_color = (0.12, 0.16, 0.22)
+                widget.fill_color = (0.985, 0.992, 1.0)
+                widget.border_color = (0.58, 0.64, 0.72)
+                widget.border_width = 0.5
+                widget.field_flags = multiline_flag
+                page.add_widget(widget)
+                added_any = True
+
+        if not added_any:
+            return pdf_bytes
+        return doc.tobytes(garbage=4, deflate=True)
+    finally:
+        doc.close()
