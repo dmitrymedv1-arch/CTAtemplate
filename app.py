@@ -9036,7 +9036,8 @@ def render_tab_preview_and_export():
                         proof_auto_queries=selected_auto_q,
                         proof_general_notes=general_aq,
                     )
-                    st.session_state.proof_pdf_bytes = compile_typst_to_pdf(proof_typ)
+                    raw_proof_pdf = compile_typst_to_pdf(proof_typ)
+                    st.session_state.proof_pdf_bytes = cta_proof.inject_proof_form_fields(raw_proof_pdf)
                     st.success("Author Proof PDF успешно собран! Скачайте его на карточке «Author Proof» выше.")
                     st.rerun()
                 except Exception as e:
