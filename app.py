@@ -20,6 +20,7 @@ import docx
 import html_exporter
 import recommendations as cta_rec
 import proof as cta_proof
+import proof_diff as cta_diff
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 import typst
@@ -390,6 +391,10 @@ def init_session_state():
         st.session_state.source_docx_name = ""
     if "proof_changes" not in st.session_state:
         st.session_state.proof_changes = {}
+    if "proof_baselines" not in st.session_state:
+        st.session_state.proof_baselines = {}
+    if "proof_show_diff" not in st.session_state:
+        st.session_state.proof_show_diff = True
     if "proof_editing_id" not in st.session_state:
         st.session_state.proof_editing_id = None
     if "show_recommendations" not in st.session_state:
@@ -524,6 +529,7 @@ def export_project_zip() -> bytes:
             "tables": st.session_state.tables,
             "disclaimers": disclaimers_copy,
             "proof_changes": st.session_state.get("proof_changes", {}),
+            "proof_baselines": st.session_state.get("proof_baselines", {}),
             "source_docx_arc": source_arc_name,
             "proof_aq_state": st.session_state.get("proof_aq_state", {"general_notes": "", "auto_overrides": {}}),
             "source_docx_name": st.session_state.get("source_docx_name", ""),
@@ -658,6 +664,7 @@ def load_project_zip(uploaded_file) -> None:
     st.session_state.typst_source = ""
     st.session_state.diagnostics = []
     st.session_state.proof_changes = data.get("proof_changes", {})
+    st.session_state.proof_baselines = data.get("proof_baselines", {})
     st.session_state.proof_editing_id = None
     st.session_state.show_recommendations = data.get("show_recommendations", True)
     st.session_state.cta_recommendations = data.get("cta_recommendations", [])
@@ -6456,92 +6463,115 @@ def _get_proof_effective_markup(target_id: str) -> str:
         return st.session_state.proof_changes[target_id]["new_markup"]
     return _get_proof_original_markup(target_id)
 
-def _commit_proof_changes_to_session():
-    """Записывает все накопленные правки из proof_changes в рабочее состояние для финального PDF."""
-    for target_id, rec in st.session_state.proof_changes.items():
-        new_m = rec["new_markup"]
-        new_raw = proof_markup_to_raw(new_m)
-        new_typ = proof_markup_to_typst(new_m)
-        parts = target_id.split(":")
-        kind = parts[0]
+def _write_proof_markup_to_session(target_id: str, new_m: str):
+    """Записывает одно поле из разметки корректора в рабочее состояние статьи."""
+    new_raw = proof_markup_to_raw(new_m)
+    new_typ = proof_markup_to_typst(new_m)
+    parts = target_id.split(":")
+    kind = parts[0]
 
-        if kind == "meta" and parts[1] == "title":
-            st.session_state.meta["title"] = new_raw
-            st.session_state.meta["_title_raw_ref"] = new_raw
-            st.session_state.meta["title_typst"] = new_typ
+    if kind == "meta" and parts[1] == "title":
+        st.session_state.meta["title"] = new_raw
+        st.session_state.meta["_title_raw_ref"] = new_raw
+        st.session_state.meta["title_typst"] = new_typ
 
-        elif kind == "fm":
-            fm = st.session_state.front_matter
-            field = parts[1]
-            if field == "kf":
-                idx = int(parts[2])
-                kfs = list(fm.get("key_findings", ["", "", "", "", ""]))
-                kfs_t = list(fm.get("key_findings_typst", [""] * len(kfs)))
-                while len(kfs) <= idx:
-                    kfs.append("")
-                while len(kfs_t) <= idx:
-                    kfs_t.append("")
-                kfs[idx] = new_raw
-                kfs_t[idx] = new_typ
-                fm["key_findings"] = kfs
-                fm["_key_findings_raw_ref"] = list(kfs)
-                fm["key_findings_typst"] = kfs_t
+    elif kind == "fm":
+        fm = st.session_state.front_matter
+        field = parts[1]
+        if field == "kf":
+            idx = int(parts[2])
+            kfs = list(fm.get("key_findings", ["", "", "", "", ""]))
+            kfs_t = list(fm.get("key_findings_typst", [""] * len(kfs)))
+            while len(kfs) <= idx:
+                kfs.append("")
+            while len(kfs_t) <= idx:
+                kfs_t.append("")
+            kfs[idx] = new_raw
+            kfs_t[idx] = new_typ
+            fm["key_findings"] = kfs
+            fm["_key_findings_raw_ref"] = list(kfs)
+            fm["key_findings_typst"] = kfs_t
+        else:
+            fm[field] = new_raw
+            fm[f"_{field}_raw_ref"] = new_raw
+            fm[f"{field}_typst"] = new_typ
+
+    elif kind == "blk":
+        bid = int(parts[1])
+        blk = next((b for b in st.session_state.parsed_blocks if b["id"] == bid), None)
+        if blk:
+            if blk["role"] == "Equation":
+                clean_ltx = clean_mathtype_latex(new_m)
+                blk["latex"] = clean_ltx
+                blk["typst_text"] = clean_ltx
+                blk["raw_text"] = f"[Equation ({blk.get('eq_label', '?')})]: {clean_ltx}"
+                blk["math_failed"] = not bool(clean_ltx)
             else:
-                fm[field] = new_raw
-                fm[f"_{field}_raw_ref"] = new_raw
-                fm[f"{field}_typst"] = new_typ
+                blk["raw_text"] = new_raw
+                blk["typst_text"] = new_typ
 
-        elif kind == "blk":
-            bid = int(parts[1])
-            blk = next((b for b in st.session_state.parsed_blocks if b["id"] == bid), None)
-            if blk:
-                if blk["role"] == "Equation":
-                    clean_ltx = clean_mathtype_latex(new_m)
-                    blk["latex"] = clean_ltx
-                    blk["typst_text"] = clean_ltx
-                    blk["raw_text"] = f"[Equation ({blk.get('eq_label', '?')})]: {clean_ltx}"
-                    blk["math_failed"] = not bool(clean_ltx)
-                else:
-                    blk["raw_text"] = new_raw
-                    blk["typst_text"] = new_typ
+    elif kind in ("fig", "sch"):
+        lst = st.session_state.figures if kind == "fig" else st.session_state.schemes
+        idx = int(parts[1])
+        if idx < len(lst):
+            lst[idx]["caption"] = new_raw
+            lst[idx]["_caption_raw_ref"] = new_raw
+            lst[idx]["caption_typst"] = new_typ
 
-        elif kind in ("fig", "sch"):
-            lst = st.session_state.figures if kind == "fig" else st.session_state.schemes
-            idx = int(parts[1])
-            if idx < len(lst):
-                lst[idx]["caption"] = new_raw
-                lst[idx]["_caption_raw_ref"] = new_raw
-                lst[idx]["caption_typst"] = new_typ
+    elif kind == "tbl":
+        idx = int(parts[1])
+        if idx < len(st.session_state.tables):
+            tbl = st.session_state.tables[idx]
+            sub = parts[2]
+            if sub == "caption":
+                tbl["caption"] = new_raw
+                tbl["_caption_raw_ref"] = new_raw
+                tbl["caption_typst"] = new_typ
+            elif sub == "footnote":
+                tbl["footnote"] = new_raw
+                tbl["_footnote_raw_ref"] = new_raw
+                tbl["footnote_typst"] = new_typ
+            elif sub == "cell":
+                r_i, c_i = int(parts[3]), int(parts[4])
+                if r_i < len(tbl.get("rows", [])) and c_i < len(tbl["rows"][r_i]):
+                    tbl["rows"][r_i][c_i] = new_typ
+                if r_i < len(tbl.get("raw_rows", [])) and c_i < len(tbl["raw_rows"][r_i]):
+                    tbl["raw_rows"][r_i][c_i] = new_raw
 
-        elif kind == "tbl":
-            idx = int(parts[1])
-            if idx < len(st.session_state.tables):
-                tbl = st.session_state.tables[idx]
-                sub = parts[2]
-                if sub == "caption":
-                    tbl["caption"] = new_raw
-                    tbl["_caption_raw_ref"] = new_raw
-                    tbl["caption_typst"] = new_typ
-                elif sub == "footnote":
-                    tbl["footnote"] = new_raw
-                    tbl["_footnote_raw_ref"] = new_raw
-                    tbl["footnote_typst"] = new_typ
-                elif sub == "cell":
-                    r_i, c_i = int(parts[3]), int(parts[4])
-                    if r_i < len(tbl.get("rows", [])) and c_i < len(tbl["rows"][r_i]):
-                        tbl["rows"][r_i][c_i] = new_typ
-                    if r_i < len(tbl.get("raw_rows", [])) and c_i < len(tbl["raw_rows"][r_i]):
-                        tbl["raw_rows"][r_i][c_i] = new_raw
+    elif kind == "disc":
+        key = parts[1]
+        st.session_state.disclaimers[key] = new_raw
+        st.session_state.disclaimers[f"_{key}_raw_ref"] = new_raw
+        st.session_state.disclaimers[f"{key}_typst"] = new_typ
 
-        elif kind == "disc":
-            key = parts[1]
-            st.session_state.disclaimers[key] = new_raw
-            st.session_state.disclaimers[f"_{key}_raw_ref"] = new_raw
-            st.session_state.disclaimers[f"{key}_typst"] = new_typ
+
+def _commit_proof_changes_to_session():
+    """Записывает накопленные правки из proof_changes в рабочее состояние, сохраняя proof_baselines для подсветки на вкладке 7."""
+    baselines = st.session_state.setdefault("proof_baselines", {})
+    for target_id, rec in st.session_state.proof_changes.items():
+        if target_id not in baselines:
+            baselines[target_id] = {
+                "label": rec["label"],
+                "baseline_markup": rec["old_markup"],
+            }
+        _write_proof_markup_to_session(target_id, rec["new_markup"])
+        if rec["new_markup"] == baselines[target_id]["baseline_markup"]:
+            baselines.pop(target_id, None)
 
     st.session_state.proof_changes = {}
     st.session_state.proof_editing_id = None
     _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
+
+
+def _revert_proof_target(target_id: str):
+    """Откатывает правку (как черновик, так и уже применённую) обратно к baseline."""
+    st.session_state.proof_changes.pop(target_id, None)
+    base_rec = st.session_state.get("proof_baselines", {}).pop(target_id, None)
+    if base_rec is not None:
+        _write_proof_markup_to_session(target_id, base_rec["baseline_markup"])
+        _bump_ui_generations(meta=True, fm=True, disc=True, media=True)
+    if st.session_state.proof_editing_id == target_id:
+        st.session_state.proof_editing_id = None
 
 def build_themed_instruction_html(theme: dict) -> bytes | None:
     """Читает instruction.html, подставляет 3 цвета текущей темы и логотип (base64)."""
@@ -6782,6 +6812,9 @@ def render_tab_parser_and_tagging():
         st.session_state.figures = []
         st.session_state.schemes = []
         st.session_state.undo_stack = []
+        st.session_state.proof_changes = {}
+        st.session_state.proof_baselines = {}
+        st.session_state.proof_editing_id = None
         st.session_state.cta_recommendations = []
         st.session_state.cta_recommendations_meta = {}
         auto_process_cta_references(blocks)
@@ -8185,17 +8218,30 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
     if c_ok.button("💾 В черновик", key=f"p_save_{target_id}", type="primary", use_container_width=True):
         orig = _get_proof_original_markup(target_id)
         new_val = st.session_state[ta_key]
+        baselines = st.session_state.setdefault("proof_baselines", {})
+        if target_id not in baselines and new_val != orig:
+            baselines[target_id] = {
+                "label": label,
+                "baseline_markup": orig,
+                "is_equation": is_equation,
+            }
+        base_val = baselines[target_id]["baseline_markup"] if target_id in baselines else orig
+
         if new_val == orig:
             st.session_state.proof_changes.pop(target_id, None)
+            if new_val == base_val:
+                baselines.pop(target_id, None)
         else:
             st.session_state.proof_changes[target_id] = {
                 "label": label,
                 "old_markup": orig,
                 "new_markup": new_val,
+                "is_equation": is_equation,
             }
         st.session_state.proof_editing_id = None
         st.session_state.pop(ta_key, None)
         st.rerun()
+
     if not is_equation:
         def _apply_chem_in_dialog():
             st.session_state[ta_key] = auto_format_chem_markup(st.session_state.get(ta_key, ""))
@@ -8213,9 +8259,24 @@ def _render_proof_inline_editor(target_id: str, label: str, is_equation: bool = 
 
 
 def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<div>{content}</div>", is_equation: bool = False):
-    is_changed = target_id in st.session_state.proof_changes
+    is_draft = target_id in st.session_state.proof_changes
+    base_rec = st.session_state.get("proof_baselines", {}).get(target_id)
+    draft_rec = st.session_state.proof_changes.get(target_id)
+    baseline_val = (
+        base_rec["baseline_markup"]
+        if base_rec is not None
+        else (draft_rec["old_markup"] if draft_rec is not None else None)
+    )
     val = _get_proof_effective_markup(target_id)
-    border_style = "border-left: 3px solid #d97706; padding-left: 8px; background: #fffbeb;" if is_changed else ""
+    has_diff = baseline_val is not None and baseline_val != val
+    show_diff = bool(st.session_state.get("proof_show_diff", True))
+
+    if is_draft:
+        border_style = "border-left: 3px solid #d97706; padding-left: 8px; background: #fffbeb;"
+    elif show_diff and has_diff:
+        border_style = "border-left: 3px solid #2563eb; padding-left: 8px;"
+    else:
+        border_style = ""
 
     c_txt, c_btn = st.columns([11, 1])
     with c_txt:
@@ -8224,8 +8285,18 @@ def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<di
                 st.latex(val)
             else:
                 st.warning(f"{label}: пустое уравнение")
+            if show_diff and has_diff:
+                eq_diff_html, _ = cta_diff.build_latex_diff_html(baseline_val, val)
+                st.markdown(
+                    f"<div style='{border_style}margin-top:-6px;margin-bottom:6px;'>{eq_diff_html}</div>",
+                    unsafe_allow_html=True,
+                )
         else:
-            rendered = html_wrapper.format(content=proof_markup_to_html(val))
+            if show_diff and has_diff:
+                content_html, _ = cta_diff.build_proof_diff_html(baseline_val, val)
+            else:
+                content_html = proof_markup_to_html(val)
+            rendered = html_wrapper.format(content=content_html)
             st.markdown(f"<div style='{border_style}'>{rendered}</div>", unsafe_allow_html=True)
     with c_btn:
         if st.button("✏️", key=f"edit_{target_id}", help=f"Редактировать: {label}"):
@@ -8236,43 +8307,106 @@ def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<di
 def render_tab_proof_view():
     primary = st.session_state.theme.get("primary_color", "#6B1D1D")
     changes = st.session_state.proof_changes
+    baselines = st.session_state.setdefault("proof_baselines", {})
+
+    # Объединяем черновики и уже применённые правки для сводки и истории
+    tracked_ids = list(dict.fromkeys(list(baselines.keys()) + list(changes.keys())))
+    tracked_items = []
+    tot_add = tot_del = tot_fmt = 0
+    for tid in tracked_ids:
+        b_rec = baselines.get(tid)
+        d_rec = changes.get(tid)
+        base_m = b_rec["baseline_markup"] if b_rec is not None else d_rec["old_markup"]
+        curr_m = _get_proof_effective_markup(tid)
+        if curr_m == base_m:
+            continue
+        is_eq = bool((b_rec or d_rec or {}).get("is_equation", False))
+        lbl = (d_rec or b_rec)["label"]
+        if is_eq:
+            snip_html, cnts = cta_diff.build_latex_diff_html(base_m, curr_m)
+        else:
+            snip_html, cnts = cta_diff.build_proof_diff_snippet_html(base_m, curr_m)
+        tot_add += cnts["added"]
+        tot_del += cnts["removed"]
+        tot_fmt += cnts["formatted"]
+        tracked_items.append({
+            "tid": tid,
+            "label": lbl,
+            "is_draft": tid in changes,
+            "snippet_html": snip_html,
+            "counts": cnts,
+        })
 
     col_flow, col_hist = st.columns([2.7, 1.1])
 
     # ================= ПРАВАЯ ПАНЕЛЬ: КНОПКИ И ИСТОРИЯ =================
     with col_hist:
-        st.subheader(f"История правок ({len(changes)})")
+        st.subheader(f"История правок ({len(tracked_items)})")
+        st.markdown(
+            "<div style='font-size:12px;margin:-6px 0 8px 0;line-height:1.6;'>"
+            f"<span style='background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:10px;font-weight:600;'>+{tot_add} доб.</span> "
+            f"<span style='background:#fee2e2;color:#b91c1c;padding:1px 6px;border-radius:10px;font-weight:600;'>−{tot_del} удал.</span> "
+            f"<span style='background:#dbeafe;color:#1d4ed8;padding:1px 6px;border-radius:10px;font-weight:600;'>~{tot_fmt} формат.</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+        st.session_state.proof_show_diff = st.checkbox(
+            "👁️ Показывать цвета правок",
+            value=bool(st.session_state.get("proof_show_diff", True)),
+            key="proof_show_diff_cb",
+        )
+
         c_app, c_rev = st.columns(2)
         if c_app.button("✅ Применить", type="primary", disabled=len(changes) == 0, use_container_width=True, key="proof_apply_all"):
             _commit_proof_changes_to_session()
             st.success("Все правки записаны для финальной вёрстки.")
             st.rerun()
-        if c_rev.button("↩️ Вернуть", disabled=len(changes) == 0, use_container_width=True, key="proof_revert_all"):
+        if c_rev.button("↩️ Сбросить черн.", disabled=len(changes) == 0, use_container_width=True, key="proof_revert_all"):
+            for tid in list(changes.keys()):
+                if tid in baselines and _get_proof_original_markup(tid) == baselines[tid]["baseline_markup"]:
+                    baselines.pop(tid, None)
             st.session_state.proof_changes = {}
             st.session_state.proof_editing_id = None
             st.rerun()
 
-        st.caption("Правки хранятся в черновике и не запускают пересборку PDF до нажатия «Применить».")
+        if baselines:
+            if st.button(
+                "🧹 Очистить историю цветов",
+                disabled=len(changes) > 0,
+                use_container_width=True,
+                key="proof_clear_baselines",
+                help="Сбросит подсветку уже применённых правок (текст статьи останется изменённым). Доступно, когда нет неприменённых черновиков.",
+            ):
+                st.session_state.proof_baselines = {}
+                st.rerun()
+
+        st.caption("Цвета видны только на этой вкладке и сохраняются в .zip проекта. В PDF и HTML всегда попадает чистый применённый текст.")
         st.divider()
 
-        if not changes:
-            st.info("Неприменённых правок нет.")
+        if not tracked_items:
+            st.info("Зафиксированных правок нет.")
         else:
-            del_target = None
-            for tid, rec in changes.items():
+            revert_target = None
+            for item in tracked_items:
+                tid = item["tid"]
+                badge = (
+                    "<span style='background:#fef3c7;color:#92400e;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Черновик</span>"
+                    if item["is_draft"]
+                    else "<span style='background:#e0e7ff;color:#1e40af;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Применено</span>"
+                )
                 with st.container(border=True):
                     hc1, hc2 = st.columns([5, 1])
-                    hc1.markdown(f"**{rec['label']}**")
-                    if hc2.button("🗑️", key=f"del_chg_{tid}", help="Удалить правку и вернуть исходный текст"):
-                        del_target = tid
-                    old_s = proof_markup_to_raw(rec["old_markup"])
-                    new_s = proof_markup_to_raw(rec["new_markup"])
-                    st.caption(f"Было: {old_s[:60]}{'…' if len(old_s) > 60 else ''}")
-                    st.caption(f"Стало: {new_s[:60]}{'…' if len(new_s) > 60 else ''}")
-            if del_target is not None:
-                st.session_state.proof_changes.pop(del_target, None)
-                if st.session_state.proof_editing_id == del_target:
-                    st.session_state.proof_editing_id = None
+                    hc1.markdown(f"**{item['label']}** {badge}", unsafe_allow_html=True)
+                    if hc2.button("🗑️", key=f"del_chg_{tid}", help="Откатить этот блок к исходному состоянию"):
+                        revert_target = tid
+                    if item["snippet_html"]:
+                        st.markdown(
+                            f"<div style='font-size:12.5px;line-height:1.45;margin-top:4px;'>{item['snippet_html']}</div>",
+                            unsafe_allow_html=True,
+                        )
+            if revert_target is not None:
+                _revert_proof_target(revert_target)
                 st.rerun()
 
     # ================= ЛЕВАЯ ПАНЕЛЬ: СКВОЗНОЙ ПОТОК СТАТЬИ =================
@@ -8322,9 +8456,19 @@ def render_tab_proof_view():
                             for c_i in range(len(row)):
                                 cell_tid = f"tbl:{idx_t}:cell:{r_i}:{c_i}"
                                 cell_val = _get_proof_effective_markup(cell_tid)
-                                is_chg = cell_tid in changes
+                                is_draft_cell = cell_tid in changes
+                                is_hist_cell = (
+                                    cell_tid in baselines
+                                    and baselines[cell_tid]["baseline_markup"] != cell_val
+                                )
                                 with cols[c_i]:
-                                    lbl = ("🟠 " if is_chg else "") + (proof_markup_to_raw(cell_val)[:22] or "—")
+                                    if is_draft_cell:
+                                        cell_mark = "🟠 "
+                                    elif is_hist_cell and st.session_state.get("proof_show_diff", True):
+                                        cell_mark = "🔵 "
+                                    else:
+                                        cell_mark = ""
+                                    lbl = cell_mark + (proof_markup_to_raw(cell_val)[:22] or "—")
                                     if st.button(lbl, key=f"btn_{cell_tid}", use_container_width=True, help=f"Строка {r_i + 1}, столбец {c_i + 1}"):
                                         st.session_state.pop(f"proof_ta_{cell_tid}", None)
                                         _render_proof_inline_editor(cell_tid, f"Table {idx_t + 1} [стр.{r_i + 1}, стлб.{c_i + 1}]")
