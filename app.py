@@ -869,13 +869,76 @@ def convert_unicode_scripts_to_typst(text: str) -> str:
     text = _UNICODE_SUP_RE.sub(_repl_sup, text)
     return text
     
+def _iter_aq_marks(text: str):
+    """Находит все #aq_mark([body], "comment"); с учётом вложенных [...] внутри body."""
+    if not text or "#aq_mark([" not in text:
+        return
+    needle = "#aq_mark(["
+    pos = 0
+    n = len(text)
+    while True:
+        start = text.find(needle, pos)
+        if start == -1:
+            break
+        i = start + len(needle)
+        depth = 1
+        in_str = False
+        esc = False
+        while i < n and depth > 0:
+            ch = text[i]
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = not in_str
+            elif not in_str:
+                if ch == "[":
+                    depth += 1
+                elif ch == "]":
+                    depth -= 1
+            i += 1
+        if depth != 0:
+            pos = start + len(needle)
+            continue
+        body_end = i - 1
+        m_tail = re.match(r'\s*,\s*"((?:\\.|[^"\\])*)"\s*\);?', text[i:])
+        if not m_tail:
+            pos = i
+            continue
+        end = i + m_tail.end()
+        yield start, end, text[start + len(needle) : body_end], m_tail.group(1)
+        pos = end
+
+
+def _stash_aq_comments(text: str) -> tuple[str, list[str]]:
+    """Прячет тексты комментариев внутри #aq_mark перед автоформатированием и кросс-ссылками."""
+    if not text or "#aq_mark([" not in text:
+        return text, []
+    stash: list[str] = []
+    parts: list[str] = []
+    last = 0
+    for start, end, body, comm_esc in _iter_aq_marks(text):
+        parts.append(text[last:start])
+        idx = len(stash)
+        stash.append(comm_esc)
+        parts.append(f'#aq_mark([{body}], "@@AQCOMM_{idx}@@");')
+        last = end
+    parts.append(text[last:])
+    return "".join(parts), stash
+
+
+def _restore_aq_comments(text: str, stash: list[str]) -> str:
+    for idx, comm_esc in enumerate(stash):
+        text = text.replace(f"@@AQCOMM_{idx}@@", comm_esc)
+    return text
 
 _AUTO_ITALIC_PROTECT_RE = re.compile(
     r'#emph\[[^\]]*\]'
     r'|#link\("[^"]*"\)\[[^\]]*\]'
     r'|#(?:mi|mitex)\("(?:\\.|[^"\\])*"\)'
     r'|#(?:sub|super)\("[^"]*"\);?'
-    r'|#aq_mark\([^)]*\)'
+    r'|@@AQCOMM_\d+@@'
     r'|https?://\S+'
 )
 
@@ -924,6 +987,7 @@ def apply_auto_italics_typst(typst_text: str) -> str:
 
 
 def bind_units_nbsp(typst_text: str) -> str:
+    safe_in, aq_stash = _stash_aq_comments(typst_text)
     unit_atom = rf"(?:mol|mmol|μmol|{UNITS_PATTERN})(?![A-Za-z])(?:#(?:super|sub)\(\"[^\"]*\"\);?)*"
 
     def _repl_unit(m):
@@ -936,11 +1000,11 @@ def bind_units_nbsp(typst_text: str) -> str:
     txt = re.sub(
         rf"(\d)\s+({unit_atom}(?:(?:[/·\-–—]|\s+)(?:{unit_atom}|-?\d+))*)",
         _repl_unit,
-        typst_text,
+        safe_in,
     )
     txt = re.sub(r"([±×=]|\\<|\\>)\s+(\d)", r"\1~\2", txt)
-    return apply_auto_italics_typst(txt)
-
+    txt = apply_auto_italics_typst(txt)
+    return _restore_aq_comments(txt, aq_stash)
 
 
 class _MTEFReader:
@@ -2635,7 +2699,7 @@ def process_text_crossrefs(
 ) -> str:
     valid_secs = valid_secs or set()
     valid_schs = valid_schs or set()
-    cleaned_in = typst_text.replace("\u200b", "")
+    cleaned_in, aq_stash = _stash_aq_comments(typst_text.replace("\u200b", ""))
     cleaned_in = cleaned_in.replace(r"#super[\*]", '#super("*");')
     cleaned_in = re.sub(r"_([^_\[\]#]+)_#(sub|super)", r"#emph[\1]#\2", cleaned_in)
     cleaned_in = re.sub(r"_([^_\[\]#]+)#(sub|super)\[([^\]]+)\]_", r"#emph[\1#\2[\3]]", cleaned_in)
@@ -2927,7 +2991,7 @@ def process_text_crossrefs(
         return prefix + format_citation_typst(nums, primary_color, valid_ref_count)
 
     txt = re.sub(r"([ \t]*)\\\[((?:(?!\\\[|\\\]).)+)\\\]", repl_cit, txt)
-    return txt
+    return _restore_aq_comments(txt, aq_stash)
 
 def _parse_caption_panels_cta(caption_text: str) -> dict[str, str]:
     panels: dict[str, str] = {"_all": caption_text}
@@ -6199,11 +6263,21 @@ def typst_to_proof_markup(typst_text: str) -> str:
     s = str(typst_text)
     s = re.sub(r"@@INLINEMATH_(\d+)@@", lambda m: f"[[MATH_{int(m.group(1)) + 1}]]", s)
     s = re.sub(r"@@FOOTNOTE_(\d+)@@", lambda m: f"[[FN_{int(m.group(1)) + 1}]]", s)
-    s = re.sub(
-        r'#aq_mark\(\[([^\[\]]*)\],\s*"((?:\\.|[^"\\])*)"\);?',
-        lambda m: f"[[AQ: {typst_to_proof_markup(m.group(1))} | {m.group(2).replace(chr(92) + chr(34), chr(34))}]]",
-        s,
-    )
+
+    aq_stash: list[str] = []
+    if "#aq_mark([" in s:
+        aq_parts: list[str] = []
+        last = 0
+        for start, end, body, comm_esc in _iter_aq_marks(s):
+            aq_parts.append(s[last:start])
+            comm_unesc = comm_esc.replace(r"\\", "\\").replace(r'\"', '"')
+            idx = len(aq_stash)
+            aq_stash.append(f"[[AQ: {typst_to_proof_markup(body)} | {comm_unesc}]]")
+            aq_parts.append(f"\x00AQMK{idx}\x00")
+            last = end
+        aq_parts.append(s[last:])
+        s = "".join(aq_parts)
+
     s = re.sub(r'#sub\("([^"]*)"\);?', r"_{\1}", s)
     s = re.sub(r'#super\("([^"]*)"\);?', r"^{\1}", s)
     s = re.sub(r"#strong\[([^\[\]]*)\]", r"**\1**", s)
@@ -6220,6 +6294,8 @@ def typst_to_proof_markup(typst_text: str) -> str:
     )
     s = re.sub(r"\s*\\\s*\n", "\n", s)
     s = re.sub(r"\\([#\$*_`<>@\[\]~{}\\\-])", r"\1", s)
+    for idx, val in enumerate(aq_stash):
+        s = s.replace(f"\x00AQMK{idx}\x00", val)
     return s
 
 def auto_format_chem_markup(text: str) -> str:
@@ -8303,6 +8379,95 @@ def _render_proof_block_row(target_id: str, label: str, html_wrapper: str = "<di
             st.session_state.pop(f"proof_ta_{target_id}", None)
             _render_proof_inline_editor(target_id, label, is_equation=is_equation)
 
+_PROOF_MARKUP_AQ_RE = re.compile(r"\[\[AQ:\s*(.*?)\s*\|\s*(.*?)\s*\]\]", re.DOTALL)
+
+
+def _collect_proof_view_aqs() -> list[dict]:
+    """Собирает все ручные [[AQ: ... | ...]] с вкладки 7 (включая черновики) в порядке чтения."""
+    targets: list[tuple[str, str]] = [
+        ("meta:title", "Title"),
+        ("fm:abstract", "Abstract"),
+        ("fm:keywords", "Keywords"),
+        ("fm:funding", "Funding"),
+    ]
+    for i, kf in enumerate(st.session_state.front_matter.get("key_findings", [])):
+        if str(kf).strip() or f"fm:kf:{i}" in st.session_state.proof_changes:
+            targets.append((f"fm:kf:{i}", f"Key finding {i + 1}"))
+
+    for b in st.session_state.parsed_blocks:
+        role = b.get("role")
+        bid = b.get("id")
+        if role in ("H1 (Section)", "H2 (Subsection)", "H3 (Sub-subsection)"):
+            targets.append((f"blk:{bid}", f"{role.split()[0]} #{bid}"))
+        elif role == "Body text":
+            targets.append((f"blk:{bid}", f"Абзац #{bid}"))
+
+    for i in range(len(st.session_state.figures)):
+        targets.append((f"fig:{i}:caption", f"Figure {i + 1} caption"))
+    for i in range(len(st.session_state.schemes)):
+        targets.append((f"sch:{i}:caption", f"Scheme {i + 1} caption"))
+    for i, tbl in enumerate(st.session_state.tables):
+        targets.append((f"tbl:{i}:caption", f"Table {i + 1} caption"))
+        for r_i, row in enumerate(tbl.get("rows", [])):
+            for c_i in range(len(row)):
+                targets.append((f"tbl:{i}:cell:{r_i}:{c_i}", f"Table {i + 1} [{r_i + 1},{c_i + 1}]"))
+        targets.append((f"tbl:{i}:footnote", f"Table {i + 1} footnote"))
+
+    for d_key, d_title in [
+        ("supplementary", "Supplementary materials"),
+        ("data_availability", "Data availability statement"),
+        ("acknowledgments", "Acknowledgments"),
+        ("conflict_of_interest", "Conflict of interest"),
+        ("additional_info", "Additional information"),
+    ]:
+        targets.append((f"disc:{d_key}", d_title))
+
+    ref_blocks = [b for b in st.session_state.parsed_blocks if b.get("role") == "References"]
+    for idx_r, rb in enumerate(ref_blocks, start=1):
+        targets.append((f"blk:{rb['id']}", f"Reference [{idx_r}]"))
+
+    found: list[dict] = []
+    for tid, lbl in targets:
+        eff = _get_proof_effective_markup(tid)
+        if "[[AQ:" not in eff:
+            continue
+        for occ_idx, m in enumerate(_PROOF_MARKUP_AQ_RE.finditer(eff)):
+            found.append({
+                "tid": tid,
+                "label": lbl,
+                "occ_idx": occ_idx,
+                "snippet": proof_markup_to_raw(m.group(1)),
+                "comment": m.group(2).strip(),
+                "is_draft": tid in st.session_state.proof_changes,
+            })
+    return found
+
+
+def _remove_aq_from_target(target_id: str, label: str, occ_idx: int):
+    """Удаляет конкретный [[AQ: snippet | comment]] из блока, оставляя чистый snippet (в черновик)."""
+    eff = _get_proof_effective_markup(target_id)
+    matches = list(_PROOF_MARKUP_AQ_RE.finditer(eff))
+    if occ_idx >= len(matches):
+        return
+    m = matches[occ_idx]
+    new_val = eff[: m.start()] + m.group(1) + eff[m.end() :]
+    orig = _get_proof_original_markup(target_id)
+    baselines = st.session_state.setdefault("proof_baselines", {})
+    if target_id not in baselines and new_val != orig:
+        baselines[target_id] = {
+            "label": label,
+            "baseline_markup": orig,
+            "is_equation": False,
+        }
+    if new_val == orig:
+        st.session_state.proof_changes.pop(target_id, None)
+    else:
+        st.session_state.proof_changes[target_id] = {
+            "label": label,
+            "old_markup": orig,
+            "new_markup": new_val,
+            "is_equation": False,
+        }
 
 def render_tab_proof_view():
     primary = st.session_state.theme.get("primary_color", "#6B1D1D")
@@ -8339,24 +8504,10 @@ def render_tab_proof_view():
 
     col_flow, col_hist = st.columns([2.7, 1.1])
 
-    # ================= ПРАВАЯ ПАНЕЛЬ: КНОПКИ И ИСТОРИЯ =================
+    all_aqs = _collect_proof_view_aqs()
+
+    # ================= ПРАВАЯ ПАНЕЛЬ: КНОПКИ, ИСТОРИЯ И ЗАМЕЧАНИЯ AQ =================
     with col_hist:
-        st.subheader(f"История правок ({len(tracked_items)})")
-        st.markdown(
-            "<div style='font-size:12px;margin:-6px 0 8px 0;line-height:1.6;'>"
-            f"<span style='background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:10px;font-weight:600;'>+{tot_add} доб.</span> "
-            f"<span style='background:#fee2e2;color:#b91c1c;padding:1px 6px;border-radius:10px;font-weight:600;'>−{tot_del} удал.</span> "
-            f"<span style='background:#dbeafe;color:#1d4ed8;padding:1px 6px;border-radius:10px;font-weight:600;'>~{tot_fmt} формат.</span>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
-        st.session_state.proof_show_diff = st.checkbox(
-            "👁️ Показывать цвета правок",
-            value=bool(st.session_state.get("proof_show_diff", True)),
-            key="proof_show_diff_cb",
-        )
-
         c_app, c_rev = st.columns(2)
         if c_app.button("✅ Применить", type="primary", disabled=len(changes) == 0, use_container_width=True, key="proof_apply_all"):
             _commit_proof_changes_to_session()
@@ -8370,44 +8521,88 @@ def render_tab_proof_view():
             st.session_state.proof_editing_id = None
             st.rerun()
 
-        if baselines:
-            if st.button(
-                "🧹 Очистить историю цветов",
-                disabled=len(changes) > 0,
-                use_container_width=True,
-                key="proof_clear_baselines",
-                help="Сбросит подсветку уже применённых правок (текст статьи останется изменённым). Доступно, когда нет неприменённых черновиков.",
-            ):
-                st.session_state.proof_baselines = {}
-                st.rerun()
+        tab_edits, tab_aqs = st.tabs([f"Правки ({len(tracked_items)})", f"Замечания AQ ({len(all_aqs)})"])
 
-        st.caption("Цвета видны только на этой вкладке и сохраняются в .zip проекта. В PDF и HTML всегда попадает чистый применённый текст.")
-        st.divider()
+        with tab_edits:
+            st.markdown(
+                "<div style='font-size:12px;margin:2px 0 8px 0;line-height:1.6;'>"
+                f"<span style='background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:10px;font-weight:600;'>+{tot_add} доб.</span> "
+                f"<span style='background:#fee2e2;color:#b91c1c;padding:1px 6px;border-radius:10px;font-weight:600;'>−{tot_del} удал.</span> "
+                f"<span style='background:#dbeafe;color:#1d4ed8;padding:1px 6px;border-radius:10px;font-weight:600;'>~{tot_fmt} формат.</span>"
+                "</div>",
+                unsafe_allow_html=True,
+            )
 
-        if not tracked_items:
-            st.info("Зафиксированных правок нет.")
-        else:
-            revert_target = None
-            for item in tracked_items:
-                tid = item["tid"]
-                badge = (
-                    "<span style='background:#fef3c7;color:#92400e;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Черновик</span>"
-                    if item["is_draft"]
-                    else "<span style='background:#e0e7ff;color:#1e40af;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Применено</span>"
-                )
-                with st.container(border=True):
-                    hc1, hc2 = st.columns([5, 1])
-                    hc1.markdown(f"**{item['label']}** {badge}", unsafe_allow_html=True)
-                    if hc2.button("🗑️", key=f"del_chg_{tid}", help="Откатить этот блок к исходному состоянию"):
-                        revert_target = tid
-                    if item["snippet_html"]:
-                        st.markdown(
-                            f"<div style='font-size:12.5px;line-height:1.45;margin-top:4px;'>{item['snippet_html']}</div>",
-                            unsafe_allow_html=True,
-                        )
-            if revert_target is not None:
-                _revert_proof_target(revert_target)
-                st.rerun()
+            st.session_state.proof_show_diff = st.checkbox(
+                "👁️ Показывать цвета правок",
+                value=bool(st.session_state.get("proof_show_diff", True)),
+                key="proof_show_diff_cb",
+            )
+
+            if baselines:
+                if st.button(
+                    "🧹 Очистить историю цветов",
+                    disabled=len(changes) > 0,
+                    use_container_width=True,
+                    key="proof_clear_baselines",
+                    help="Сбросит подсветку уже применённых правок (текст статьи останется изменённым). Доступно, когда нет неприменённых черновиков.",
+                ):
+                    st.session_state.proof_baselines = {}
+                    st.rerun()
+
+            st.caption("Цвета видны только на этой вкладке и сохраняются в .zip проекта. В PDF и HTML всегда попадает чистый применённый текст.")
+
+            if not tracked_items:
+                st.info("Зафиксированных правок нет.")
+            else:
+                revert_target = None
+                for item in tracked_items:
+                    tid = item["tid"]
+                    badge = (
+                        "<span style='background:#fef3c7;color:#92400e;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Черновик</span>"
+                        if item["is_draft"]
+                        else "<span style='background:#e0e7ff;color:#1e40af;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Применено</span>"
+                    )
+                    with st.container(border=True):
+                        hc1, hc2 = st.columns([5, 1])
+                        hc1.markdown(f"**{item['label']}** {badge}", unsafe_allow_html=True)
+                        if hc2.button("🗑️", key=f"del_chg_{tid}", help="Откатить этот блок к исходному состоянию"):
+                            revert_target = tid
+                        if item["snippet_html"]:
+                            st.markdown(
+                                f"<div style='font-size:12.5px;line-height:1.45;margin-top:4px;'>{item['snippet_html']}</div>",
+                                unsafe_allow_html=True,
+                            )
+                if revert_target is not None:
+                    _revert_proof_target(revert_target)
+                    st.rerun()
+
+        with tab_aqs:
+            st.caption("Все ручные Author Queries из текста. Чтобы они попали в Author Proof (вкладка 8), нажмите «✅ Применить».")
+            if not all_aqs:
+                st.info("Ручных замечаний `[AQ]` пока нет. Выделите фрагмент в редакторе блока и нажмите «💬 Комментарий (AQ)».")
+            else:
+                aq_to_remove = None
+                for q_i, aq in enumerate(all_aqs, start=1):
+                    aq_badge = (
+                        "<span style='background:#fef3c7;color:#92400e;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>Черновик</span>"
+                        if aq["is_draft"]
+                        else "<span style='background:#dcfce7;color:#15803d;font-size:10.5px;padding:1px 6px;border-radius:8px;font-weight:600;'>В Proof</span>"
+                    )
+                    with st.container(border=True):
+                        ac1, ac2, ac3 = st.columns([4.2, 0.9, 0.9])
+                        ac1.markdown(f"**AQ#{q_i}** · {aq['label']} {aq_badge}", unsafe_allow_html=True)
+                        if ac2.button("✏️", key=f"aq_ed_{q_i}_{aq['tid']}", help="Открыть блок в редакторе"):
+                            st.session_state.pop(f"proof_ta_{aq['tid']}", None)
+                            _render_proof_inline_editor(aq["tid"], aq["label"])
+                        if ac3.button("🗑️", key=f"aq_rm_{q_i}_{aq['tid']}", help="Удалить это замечание (оставив текст)"):
+                            aq_to_remove = (aq["tid"], aq["label"], aq["occ_idx"])
+                        st.markdown(f"<div style='font-size:12.5px;margin-top:2px;'>{aq['comment']}</div>", unsafe_allow_html=True)
+                        snip = aq["snippet"]
+                        st.caption(f"«{snip[:70]}{'…' if len(snip) > 70 else ''}»")
+                if aq_to_remove is not None:
+                    _remove_aq_from_target(*aq_to_remove)
+                    st.rerun()
 
     # ================= ЛЕВАЯ ПАНЕЛЬ: СКВОЗНОЙ ПОТОК СТАТЬИ =================
     with col_flow:
@@ -8570,8 +8765,20 @@ def render_tab_preview_and_export():
         st.session_state.tables,
         st.session_state.disclaimers,
     )
+
+    aq_state_preview = st.session_state.get("proof_aq_state", {"general_notes": "", "auto_overrides": {}})
+    overrides_preview = aq_state_preview.get("auto_overrides", {})
+    enabled_auto_cnt = sum(
+        1
+        for q_obj in auto_en_list
+        if overrides_preview.get(q_obj["raw_msg"], {}).get("use", True)
+        and str(overrides_preview.get(q_obj["raw_msg"], {}).get("text", q_obj["text"])).strip()
+    )
+    general_aq_cnt = sum(
+        1 for ln in str(aq_state_preview.get("general_notes", "")).splitlines() if ln.strip()
+    )
     inline_aq_cnt = len(manual_aqs_list)
-    total_aq_cnt = 1 + len(auto_en_list) + inline_aq_cnt
+    total_aq_cnt = 1 + enabled_auto_cnt + inline_aq_cnt + general_aq_cnt
 
     # Стилизация верхних карточек пульта под 3 цвета текущей темы
     st.markdown(
